@@ -140,6 +140,10 @@ Decisions 332-333: `sdlc/decisions/` (`sdlc/retros/2026-11-21-retro.md`); decisi
 
 Decisions 334-343: `sdlc/decisions/` (planning round 1; inventory `sdlc/spikes/S19-inventory.md`).
 
+## Round 28: lathe, many machines and a database; M6 by hand on sbx 0.54.1 (2026-11-30 to 2026-12-01)
+
+Decisions 344-352: `sdlc/decisions/` (M6 built by hand on 0.54.1 [344]; the factory splits out as `lathe` [345] with a database as its record [346], machines as peers on Postgres [347], machine logins [348], task ownership [349], slots [350], single-machine mode [351], the order [352]).
+
 ## Open research spikes
 - **S1–S4:** Done 2026-09-24; see "Spike results" below.
 - **S6:** Done 2026-09-24 (partial); spec `sdlc/spikes/S6.md`, evidence `sdlc/spikes/S6-results.md`, conclusions in decisions 48 and 49.
@@ -153,7 +157,8 @@ Decisions 334-343: `sdlc/decisions/` (planning round 1; inventory `sdlc/spikes/S
 - **S14 (#245, Docker Cloud Sandboxes):** Done 2026-10-23; write-up `sdlc/spikes/S14.md`, followed by milestone 4 (merged).
 - **S16 (#288, Google OAuth for throwaway Antigravity sandboxes):** Done (decision 270, PR #329).
 - **#199 (does a fresh reviewer sandbox per review round matter):** not run, waiting on its trigger (issue #199).
-- **S19 (#740, sbx 0.54):** not run yet; its spec comes next, for the user's approval. What it checks: [336]; where and how: [335]; the calls it covers: `sdlc/spikes/S19-inventory.md`.
+- **S19 (#740, sbx 0.54):** partly run by hand 2026-11-25 to 2026-11-30. What it checks: [336]; where and how: [335]; the calls it covers: `sdlc/spikes/S19-inventory.md`. Found: `sbx` 0.51+ can't create a local sandbox on this machine (0.46.0, 0.49.2, 0.50.1 work; 0.51.0, 0.53.0, 0.54.0, 0.55.0 fail with "failed to create shim task ... os error 2", on Windows 10 and again on Windows 11 26H2); cloud sandboxes and v3 kits work on 0.54 (env, root and agent installs, `CLAUDE.md`, managed settings, network allow and deny, a headless prompt). Two host needs for cloud v3 kits: they build locally (Docker Desktop running and a `docker-container` buildx builder, or the containerd image store), and `kit.yaml` must start with `# syntax=docker/sandbox-kit:3` (`kit validate` doesn't require it). The MSI refuses a downgrade: uninstall first. Consequences: [344]. Left: the other harness kits, templates, no-terminal runs, cloud TTL, policy and secrets, error texts and `run --name`, on the cloud side here and the local side on the second PC.
+- **S20 (lathe's database provider):** not run; picks Supabase, Neon or RDS [347]: latency from both machines, the cost when idle, a claim-with-lease race between two machines. Comes before the database milestone [352].
 
 ## Spike results (2026-09-24, sbx v0.43.0, Windows)
 
