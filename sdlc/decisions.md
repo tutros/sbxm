@@ -140,7 +140,7 @@ Decisions 332-333: `sdlc/decisions/` (`sdlc/retros/2026-11-21-retro.md`); decisi
 
 Decisions 334-343: `sdlc/decisions/` (planning round 1; inventory `sdlc/spikes/S19-inventory.md`).
 
-## Round 28: lathe, many machines and a database; M6 by hand on sbx 0.54.1 (2026-11-30 to 2026-12-01)
+## Round 28: lathe, many machines and a database; M6 by hand on sbx 0.54.1 (2026-11-30 to 2026-12-02)
 
 Decisions 344-352: `sdlc/decisions/` (M6 built by hand on 0.54.1 [344]; the factory splits out as `lathe` [345] with a database as its record [346], machines as peers on Postgres [347], machine logins [348], task ownership [349], slots [350], single-machine mode [351], the order [352]).
 
