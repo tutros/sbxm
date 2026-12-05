@@ -2,6 +2,7 @@
 //! command. A relative value is printed as the effective absolute dir when the block's `cd` goes
 //! elsewhere, and as given when it resolves to the same directory either way.
 
+#[cfg(unix)]
 use crate::common;
 
 use std::ffi::OsString;
