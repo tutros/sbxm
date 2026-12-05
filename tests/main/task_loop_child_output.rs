@@ -13,7 +13,9 @@ use sbxm::backend::FakeBackend;
 use sbxm::commands::task_loop::child::{Child, ChildSpawner, Exit, Spawner};
 use sbxm::commands::task_loop::{PhaseEnd, Steps, TaskSteps};
 use sbxm::github::fake::FakeGitHub;
-use sbxm::screen::{LOG_ENV, MaskedLog, Stream};
+#[cfg(unix)]
+use sbxm::screen::LOG_ENV;
+use sbxm::screen::{MaskedLog, Stream};
 use sbxm::task::gates::FakeHostRunner;
 use sbxm::task::outcome::Kind;
 use sbxm::task::record::{self, NewTask, Process, Record, Stage, Status};

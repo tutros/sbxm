@@ -254,9 +254,12 @@ fn a_batch_larger_than_both_pipes_resolves_every_answer_in_order() {
     let f = fixture();
     let main = git(&f.repo_git, &["rev-parse", "refs/heads/main"]);
     let repo_git = f.repo_git.clone();
+    let id = main.clone();
 
+    // Commit ids, not a branch name: what is tested is the batch's size, and on a Windows
+    // machine resolving a name 20 000 times took 44 s or more, near the hang bound.
     let found = within(60, move || {
-        let revs = vec!["refs/heads/main"; 20_000];
+        let revs = vec![id.as_str(); 20_000];
         repo::resolve_commits(&repo_git, &revs).unwrap()
     });
 
