@@ -63,7 +63,7 @@ fn the_spikes_that_were_run_read_as_done() {
 #[test]
 fn docs_status_2026_11_12_m5_done_the_project_state_names_milestone_5_as_merged() {
     let project = read("docs/project.md");
-    let state = section(&project, "## State (as of 2026-11-16)");
+    let state = section(&project, "## State (as of ");
 
     assert!(state.contains(
         "4 (cloud sandboxes, PR #322) and 5 (the loop runs local and cloud tasks at once"
