@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::Command;
 
 use clap::CommandFactory;
@@ -178,12 +179,14 @@ fn the_writer_rewrites_whole_lines_and_a_partial_one_on_flush_with_the_block_onc
 
 /// A temp dir holding `dir with 'quote` and, inside another such dir, an executable that prints
 /// its working directory, its arguments and `SBXM_CONFIG_DIR`, one per line.
+#[cfg(unix)]
 struct Fixture {
     _tmp: tempfile::TempDir,
     dir: PathBuf,
     exe: PathBuf,
 }
 
+#[cfg(unix)]
 fn fixture(exe_name: &str, script: &str) -> Fixture {
     let tmp = tempfile::TempDir::new().unwrap();
     let dir = tmp.path().join("work [dir] 'q");
@@ -205,6 +208,7 @@ fn fixture(exe_name: &str, script: &str) -> Fixture {
 }
 
 /// The lines a hint prints in `shell`: the context block's lines, then a rewritten command.
+#[cfg(unix)]
 fn printed(shell: Shell, fx: &Fixture, config_dir: &str) -> String {
     let context = Context {
         dir: Some(fx.dir.clone()),
@@ -224,6 +228,7 @@ fn printed(shell: Shell, fx: &Fixture, config_dir: &str) -> String {
     script
 }
 
+#[cfg(unix)]
 fn expected_output(fx: &Fixture, config_dir: &str) -> String {
     format!(
         "{}\ntask\nresume\n--issue\n4\n{config_dir}\n",
@@ -251,6 +256,7 @@ fn the_sh_lines_run_as_written() {
 
 /// `pwsh` when it is installed. The PowerShell lines run through it where it runs scripts with a
 /// `#!` line (not on Windows, where the string tests above stand for them).
+#[cfg(unix)]
 fn pwsh() -> Option<&'static str> {
     Command::new("pwsh")
         .args(["-NoProfile", "-Command", "exit 0"])
