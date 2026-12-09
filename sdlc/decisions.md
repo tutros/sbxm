@@ -148,6 +148,10 @@ Decisions 344-352: `sdlc/decisions/` (M6 built by hand on 0.54.1 [344]; the fact
 
 Decisions 353-361: `sdlc/decisions/` (cloud-only PCs [353][354]; sbxm's own buildx builder [355]; the two-kit layout in v3 [356]; templates out of M6 [357]; claude and codex only [358]; S19 part 2 and its results [359]; target `sbx` 0.55.2 [360]; cloud network allows per sandbox [361]).
 
+## Round 30: milestone 6's plan choices (2026-12-08, issue #740)
+
+Decision 362: `sdlc/decisions/` (P1-P5 of `sdlc/milestone-6.md`: provider hosts in the harness adapters, the 24-hour TTL cap, stopped cloud sandboxes never expire, `BUILDX_BUILDER` on every `sbx` call, 0.55.2 fixtures only; amended 2026-12-09 after PR 747's review with parts 6-9: `min_sbx_version` ignored, strict profiles refused, `doctor`'s deny-all check, the kit keeps its runtime allow list, four cloud errors recaptured).
+
 ## Open research spikes
 - **S1–S4:** Done 2026-09-24; see "Spike results" below.
 - **S6:** Done 2026-09-24 (partial); spec `sdlc/spikes/S6.md`, evidence `sdlc/spikes/S6-results.md`, conclusions in decisions 48 and 49.
