@@ -40,7 +40,7 @@ P1-P5 confirmed 2026-12-08, P6-P9 on 2026-12-09 (PR 747's review), all recorded 
 - **Local create** (second PC): `--no-input` added; network rules as today until checked there [361].
 - **`sandbox_slots = 0`** [353]: tasks, reviews and fixes without `--local` go to the cloud; `--local` is refused; `new`, `run` and `template build` are refused ("this PC runs no local sandboxes: sandbox_slots = 0 in <path>"); the loop skips `run-local` issues and says so in `sbxm status`; with `cloud_slots` unset the loop refuses to start [354].
 - **Refusals:** template commands, strict profiles (P7), Pi, Antigravity and `eval.jev`: "not on sbx 0.55 yet; follow-up #N" [357], [358].
-- **`doctor`:** `sbx` version against floor and tested-up-to; the `sbxm` buildx builder (`docker-container` driver), created when missing; Docker Desktop reachable (needed for kit builds, even for the cloud [355]); stopped sbxm cloud sandboxes (P3).
+- **`doctor`:** `sbx` version against floor and tested-up-to; the `sbxm` buildx builder (`docker-container` driver), created when missing; Docker Desktop reachable (needed for kit builds, even for the cloud [355]); stopped sbxm cloud sandboxes (P3); the ignored `min_sbx_version` (P6); the account's deny-all when `cloud_slots > 0` (P8).
 
 ## 4b. Failure modes and trust boundaries
 
