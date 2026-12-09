@@ -4,9 +4,8 @@
 use crate::common;
 
 use common::{Env, toml_path};
-use sbxm::backend::{FakeBackend, Location, SandboxDetail};
+use sbxm::backend::{FakeBackend, Location, SBX_MIN, SandboxDetail};
 use sbxm::commands::{doctor, new};
-use sbxm::task::record::{self, Kind, NewTask, Process, Record};
 
 const GIB: u64 = 1024 * 1024 * 1024;
 /// The clock of [`host`], in 2027.
@@ -169,25 +168,49 @@ fn healthy_setup_passes() {
     let text = report.render();
     assert!(text.contains("ok   config "), "{text}");
     assert!(
-        text.contains("ok   sbx 0.43.0 (min_sbx_version 0.43.0)"),
+        text.contains("ok   sbx 0.55.2 (sbxm needs 0.55.2, tested up to 0.55.2)\n"),
         "{text}"
     );
     assert!(text.contains("ok   sbx daemon answers"), "{text}");
+    assert!(!text.contains("min_sbx_version"), "{text}");
 }
 
 #[test]
-fn old_sbx_fails_with_the_fix() {
-    let env = Env::new();
-    add_to_config(&env, "min_sbx_version = \"0.44.0\"");
+fn the_version_floor_and_tested_up_to_are_0_55_2() {
+    assert_eq!(sbxm::backend::SBX_MIN, "0.55.2");
+    assert_eq!(sbxm::backend::SBX_TESTED, "0.55.2");
+}
 
-    let report = report(&env, &FakeBackend::default().with_version("0.43.0"));
+/// Decisions 343, 360: one below the floor fails.
+#[test]
+fn sbx_one_below_the_floor_fails_with_the_fix() {
+    let env = Env::new();
+
+    let report = report(&env, &FakeBackend::default().with_version("0.55.1"));
 
     assert!(report.failed());
     let text = report.render();
     assert!(
         text.contains(
-            "FAIL sbx 0.43.0 is older than min_sbx_version 0.44.0; upgrade sbx or lower \
-             min_sbx_version in "
+            "FAIL sbx 0.55.1 is older than 0.55.2, the version sbxm needs; upgrade sbx\n"
+        ),
+        "{text}"
+    );
+}
+
+/// Decision 343: a newer `sbx` warns without failing.
+#[test]
+fn sbx_newer_than_tested_warns_without_failing() {
+    let env = Env::new();
+
+    let report = report(&env, &FakeBackend::default().with_version("0.55.3"));
+
+    assert!(!report.failed(), "{}", report.render());
+    let text = report.render();
+    assert!(
+        text.contains(
+            "warn sbx 0.55.3 is newer than 0.55.2, the newest version sbxm was tested with; \
+             if something breaks, install sbx 0.55.2\n"
         ),
         "{text}"
     );
@@ -196,11 +219,35 @@ fn old_sbx_fails_with_the_fix() {
 #[test]
 fn versions_compare_numerically() {
     let env = Env::new();
-    add_to_config(&env, "min_sbx_version = \"0.9.0\"");
 
-    let report = report(&env, &FakeBackend::default().with_version("0.43.0"));
+    let report = report(&env, &FakeBackend::default().with_version("0.55.10"));
 
     assert!(!report.failed(), "{}", report.render());
+    assert!(report.render().contains("warn sbx 0.55.10 is newer"));
+}
+
+/// Decision 362 (6): a config's old `min_sbx_version` can't lower the floor, and is reported as
+/// ignored.
+#[test]
+fn config_min_sbx_version_is_ignored_and_cannot_lower_the_floor() {
+    let env = Env::new();
+    add_to_config(&env, "min_sbx_version = \"0.43.0\"");
+
+    let report = report(&env, &FakeBackend::default().with_version("0.54.1"));
+
+    assert!(report.failed());
+    let text = report.render();
+    assert!(
+        text.contains("FAIL sbx 0.54.1 is older than 0.55.2, the version sbxm needs"),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!(
+            "warn min_sbx_version in {} is ignored (sbxm needs sbx 0.55.2); remove the line\n",
+            env.config_dir().join("config.toml").display()
+        )),
+        "{text}"
+    );
 }
 
 #[test]
@@ -713,8 +760,8 @@ const TEMPLATE_PROFILE: &str = "[[setup.install]]\n\
      [template]\n\
      allow = []\n";
 
-fn sbx_046() -> FakeBackend {
-    FakeBackend::default().with_version("0.46.0")
+fn sbx_min() -> FakeBackend {
+    FakeBackend::default().with_version(SBX_MIN)
 }
 
 /// Builds the cold template of `default` for claude, saved at `at`, and returns its record.
@@ -743,17 +790,13 @@ fn build_template(env: &Env, backend: &FakeBackend, at: u64) -> sbxm::template::
 fn doctor_lists_each_template_with_its_size_and_age_and_the_total() {
     let env = Env::new();
     env.write_profile("default", TEMPLATE_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let record = build_template(&env, &backend, NOW - 2 * DAY);
 
     let report = report(&env, &backend);
 
     assert!(!report.failed(), "{}", report.render());
     let text = report.render();
-    assert!(
-        text.contains("ok   sbx 0.46.0 (templates need 0.46.0)\n"),
-        "{text}"
-    );
     let size = sbxm::disk::gib(record.size_bytes);
     assert!(
         text.contains(&format!(
@@ -773,10 +816,10 @@ fn doctor_lists_each_template_with_its_size_and_age_and_the_total() {
 fn a_template_whose_image_is_gone_warns() {
     let env = Env::new();
     env.write_profile("default", TEMPLATE_PROFILE);
-    let record = build_template(&env, &sbx_046(), NOW - DAY);
+    let record = build_template(&env, &sbx_min(), NOW - DAY);
 
     // A backend that never saved it: `sbx template ls` doesn't list the tag.
-    let report = report(&env, &sbx_046());
+    let report = report(&env, &sbx_min());
 
     assert!(!report.failed(), "{}", report.render());
     assert!(
@@ -794,7 +837,7 @@ fn a_template_whose_image_is_gone_warns() {
 fn a_template_whose_profile_changed_its_build_part_warns_that_it_is_stale() {
     let env = Env::new();
     env.write_profile("default", TEMPLATE_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let record = build_template(&env, &backend, NOW - DAY);
     env.write_profile(
         "default",
@@ -819,7 +862,7 @@ fn a_template_whose_profile_changed_its_build_part_warns_that_it_is_stale() {
 fn a_template_older_than_14_days_warns_and_does_not_fail() {
     let env = Env::new();
     env.write_profile("default", TEMPLATE_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let record = build_template(&env, &backend, NOW - 15 * DAY);
 
     let report = report(&env, &backend);
@@ -840,7 +883,7 @@ fn a_template_older_than_14_days_warns_and_does_not_fail() {
 fn a_template_of_exactly_14_days_does_not_warn() {
     let env = Env::new();
     env.write_profile("default", TEMPLATE_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend, NOW - 14 * DAY);
 
     let text = report(&env, &backend).render();
@@ -848,35 +891,23 @@ fn a_template_of_exactly_14_days_does_not_warn() {
     assert!(!text.contains("warn template"), "{text}");
 }
 
+/// Decision 362 (6): one floor. A template profile and a cloud repo add no version line of their
+/// own (they had 0.46.0 floors); an old `sbx` fails once, on the floor.
 #[test]
-fn an_sbx_older_than_the_template_minimum_fails_when_a_profile_has_a_template() {
+fn a_template_profile_or_a_cloud_repo_adds_no_version_check_of_its_own() {
     let env = Env::new();
     env.write_profile("default", TEMPLATE_PROFILE);
+    let (_repo, cloud_host) = repo_with(&env, &gates_toml("cloud", &["cargo test"]));
 
-    // The fake's default version, 0.43.0, passes the global minimum.
-    let report = report(&env, &FakeBackend::default());
+    for version in ["0.55.1", SBX_MIN] {
+        let backend = FakeBackend::default().with_version(version);
+        let text = doctor::run(&env.config_dir(), &backend, &cloud_host).render();
 
-    assert!(report.failed());
-    assert!(
-        report.render().contains(
-            "FAIL sbx 0.43.0 is older than 0.46.0, the version templates need (profile \
-             'default' has [template]); upgrade sbx, or remove [template] from the profile\n"
-        ),
-        "{}",
-        report.render()
-    );
-}
-
-#[test]
-fn an_sbx_older_than_the_template_minimum_passes_without_a_template_profile() {
-    let env = Env::new();
-
-    let report = report(&env, &FakeBackend::default());
-
-    assert!(!report.failed(), "{}", report.render());
-    let text = report.render();
-    assert!(!text.contains("templates need"), "{text}");
-    assert!(!text.contains("template"), "{text}");
+        let version_lines: Vec<&str> = text.lines().filter(|l| l.contains("sbx 0.")).collect();
+        assert_eq!(version_lines.len(), 1, "{text}");
+        assert!(!text.contains("templates need"), "{text}");
+        assert!(!text.contains("a cloud task needs"), "{text}");
+    }
 }
 
 /// Saves the `default-claude` record with `tag` and `previous`, its own size 2 GiB.
@@ -915,7 +946,7 @@ const OLD_1: &str = "sbxm-default-claude:bbbbbbbbbbbb-20261010t0000";
 const OLD_2: &str = "sbxm-default-claude:cccccccccccc-20261001t0000";
 
 fn total_line(env: &Env, images: Vec<sbxm::backend::TemplateImage>) -> String {
-    let text = report(env, &sbx_046().with_templates(images)).render();
+    let text = report(env, &sbx_min().with_templates(images)).render();
     text.lines()
         .find(|l| l.contains("in total"))
         .unwrap_or_else(|| panic!("no total line in {text}"))
@@ -974,7 +1005,7 @@ fn a_missing_current_image_is_not_counted_and_still_warns() {
     let env = Env::new();
     save_record(&env, CURRENT, &[OLD_1]);
 
-    let text = report(&env, &sbx_046().with_templates(vec![image(OLD_1, GIB)])).render();
+    let text = report(&env, &sbx_min().with_templates(vec![image(OLD_1, GIB)])).render();
 
     assert!(
         text.contains("ok   1 template (1 image), 1.0 GiB in total\n"),
@@ -994,7 +1025,7 @@ fn a_failing_template_ls_falls_back_to_the_recorded_sizes() {
     let env = Env::new();
     save_record(&env, CURRENT, &[OLD_1]);
 
-    let text = report(&env, &sbx_046().failing_template_ls()).render();
+    let text = report(&env, &sbx_min().failing_template_ls()).render();
 
     assert!(
         text.contains(
@@ -1107,9 +1138,7 @@ fn an_unreadable_cloud_leaves_a_failing_doctor_failing() {
     );
 }
 
-// P13 (a) with (i), decision 262: a cloud repo's gates naming `/tmp`; P12: the cloud version.
-
-const CLOUD_MIN: &str = "0.46.0";
+// P13 (a) with (i), decision 262: a cloud repo's gates naming `/tmp`.
 
 /// A repo folder holding `toml` as its `sbxm-task.toml`, and a host whose current directory it is.
 fn repo_with(env: &Env, toml: &str) -> (std::path::PathBuf, doctor::Host) {
@@ -1148,7 +1177,7 @@ fn tmp_lines(text: &str) -> Vec<&str> {
 fn a_cloud_repos_gates_naming_tmp_warn_each_and_doctor_still_passes() {
     let env = Env::new();
     let (repo, host) = repo_with(&env, &gates_toml("cloud", &BOUNDARY_GATES));
-    let backend = FakeBackend::default().with_version(CLOUD_MIN);
+    let backend = FakeBackend::default();
 
     let report = doctor::run(&env.config_dir(), &backend, &host);
 
@@ -1202,127 +1231,4 @@ fn a_local_repo_or_no_sbxm_task_toml_gets_no_tmp_warning() {
     .unwrap();
     let text = doctor::run(&env.config_dir(), &FakeBackend::default(), &no_location).render();
     assert!(tmp_lines(&text).is_empty(), "{text}");
-}
-
-fn cloud_version_lines(text: &str) -> Vec<&str> {
-    text.lines().filter(|l| l.contains(CLOUD_MIN)).collect()
-}
-
-#[test]
-fn an_old_sbx_warns_when_the_current_repo_is_a_cloud_repo() {
-    let env = Env::new();
-    let (repo, host) = repo_with(&env, &gates_toml("cloud", &["cargo test"]));
-    let backend = FakeBackend::default().with_version("0.45.9");
-
-    let report = doctor::run(&env.config_dir(), &backend, &host);
-
-    assert!(!report.failed(), "{}", report.render());
-    let text = report.render();
-    assert_eq!(
-        cloud_version_lines(&text),
-        [format!(
-            "warn sbx 0.45.9 is older than {CLOUD_MIN}, the version a cloud task needs (the \
-             cloud is in use: {} has location = \"cloud\"); upgrade sbx",
-            repo.join("sbxm-task.toml").display()
-        )],
-        "{text}"
-    );
-}
-
-#[test]
-fn an_old_sbx_warns_when_a_task_record_says_cloud() {
-    let env = Env::new();
-    let mut task = Record::new(
-        &NewTask {
-            kind: Kind::Issue,
-            number: 7,
-            repo: "o/r",
-            title: "t",
-            base: "main",
-            branch: "b",
-            config_hash: "h",
-            id: None,
-        },
-        NOW,
-        Process::new(1, NOW),
-    );
-    task.location = Location::Cloud;
-    record::write(&record::task_dir(&env.base_dir(), &task.id), &task).unwrap();
-    let backend = FakeBackend::default().with_version("0.45.0");
-
-    let report = report(&env, &backend);
-
-    assert!(!report.failed(), "{}", report.render());
-    let text = report.render();
-    assert_eq!(
-        cloud_version_lines(&text),
-        [format!(
-            "warn sbx 0.45.0 is older than {CLOUD_MIN}, the version a cloud task needs (the \
-             cloud is in use: task issue-7 runs in the cloud); upgrade sbx"
-        )],
-        "{text}"
-    );
-}
-
-#[test]
-fn a_malformed_sibling_record_does_not_hide_a_cloud_task_from_the_version_check() {
-    let env = Env::new();
-    let mut task = Record::new(
-        &NewTask {
-            kind: Kind::Issue,
-            number: 7,
-            repo: "o/r",
-            title: "t",
-            base: "main",
-            branch: "b",
-            config_hash: "h",
-            id: None,
-        },
-        NOW,
-        Process::new(1, NOW),
-    );
-    task.location = Location::Cloud;
-    record::write(&record::task_dir(&env.base_dir(), &task.id), &task).unwrap();
-    // Sorted before and after `issue-7`, so the scan meets a bad record whichever order it reads in.
-    for id in ["aaa-bad", "zzz-bad"] {
-        let dir = record::task_dir(&env.base_dir(), id);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("task.json"), "{ not json").unwrap();
-    }
-    let backend = FakeBackend::default().with_version("0.45.0");
-
-    let report = report(&env, &backend);
-
-    let text = report.render();
-    assert_eq!(
-        cloud_version_lines(&text),
-        [format!(
-            "warn sbx 0.45.0 is older than {CLOUD_MIN}, the version a cloud task needs (the \
-             cloud is in use: task issue-7 runs in the cloud); upgrade sbx"
-        )],
-        "{text}"
-    );
-}
-
-#[test]
-fn the_cloud_version_says_nothing_at_the_minimum_or_when_the_cloud_is_not_in_use() {
-    let env = Env::new();
-    let (_repo, cloud_host) = repo_with(&env, &gates_toml("cloud", &["cargo test"]));
-
-    let at_min = doctor::run(
-        &env.config_dir(),
-        &FakeBackend::default().with_version(CLOUD_MIN),
-        &cloud_host,
-    )
-    .render();
-    assert!(
-        !at_min.contains("the version a cloud task needs"),
-        "{at_min}"
-    );
-
-    let not_in_use = report(&env, &FakeBackend::default().with_version("0.45.0")).render();
-    assert!(
-        !not_in_use.contains("the version a cloud task needs"),
-        "{not_in_use}"
-    );
 }

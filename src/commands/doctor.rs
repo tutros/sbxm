@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use clap::ValueEnum;
 
 use super::new;
-use crate::backend::{Location, SandboxBackend, TemplateImage};
+use crate::backend::{Location, SBX_MIN, SBX_TESTED, SandboxBackend, TemplateImage};
 use crate::config::{self, GlobalConfig, Profile};
 use crate::disk::{self, gib};
 use crate::harness::Harness;
@@ -15,8 +15,6 @@ use crate::run::results::parse_timestamp;
 use crate::status::cloud::{self, Cloud, Left};
 use crate::status::tasks::format_duration;
 use crate::task::config::{self as task_config, TaskConfig};
-use crate::task::pipeline::CLOUD_MIN_SBX_VERSION;
-use crate::task::record;
 use crate::{kit, project, state, template};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -141,17 +139,23 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
     };
     report.pass(format!("config {}", config_path.display()));
 
+    if config.min_sbx_version.is_some() {
+        report.warn(format!(
+            "min_sbx_version in {} is ignored (sbxm needs sbx {SBX_MIN}); remove the line",
+            config_path.display()
+        ));
+    }
     let sbx_version = backend.version();
     match &sbx_version {
-        Ok(version) if older(version, &config.min_sbx_version) => report.fail(format!(
-            "sbx {version} is older than min_sbx_version {}; upgrade sbx or lower \
-             min_sbx_version in {}",
-            config.min_sbx_version,
-            config_path.display()
+        Ok(version) if older(version, SBX_MIN) => report.fail(format!(
+            "sbx {version} is older than {SBX_MIN}, the version sbxm needs; upgrade sbx"
+        )),
+        Ok(version) if older(SBX_TESTED, version) => report.warn(format!(
+            "sbx {version} is newer than {SBX_TESTED}, the newest version sbxm was tested with; \
+             if something breaks, install sbx {SBX_TESTED}"
         )),
         Ok(version) => report.pass(format!(
-            "sbx {version} (min_sbx_version {})",
-            config.min_sbx_version
+            "sbx {version} (sbxm needs {SBX_MIN}, tested up to {SBX_TESTED})"
         )),
         Err(err) => report.fail(format!("sbx version: {err:#}")),
     }
@@ -165,23 +169,12 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
         Err(err) => report.fail(format!("sbx daemon: {err:#}")),
     }
     check_cloud(&mut report, backend, host);
-    check_cloud_use(
-        &mut report,
-        &config.base_dir,
-        sbx_version.as_ref().ok().map(String::as_str),
-        host,
-    );
+    check_cloud_use(&mut report, host);
 
     check_base_dir(&mut report, &config.base_dir, &config_path, host);
     check_state_drive(&mut report, &config, &config_path, host);
     check_configs(&mut report, &config, &config_path, backend);
-    check_templates(
-        &mut report,
-        &config,
-        sbx_version.ok().as_deref(),
-        backend,
-        host,
-    );
+    check_templates(&mut report, &config, backend, host);
     report
 }
 
@@ -212,41 +205,16 @@ fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
     }
 }
 
-/// When the cloud is in use, the `sbx` version it needs (P12), and a cloud repo's sandbox gates
-/// that name `/tmp` (P13 (a) with (i), decision 262). The cloud is in use when the current
-/// directory's `sbxm-task.toml` says `location = "cloud"` or a task record runs in the cloud. The
-/// file is read only for this: one that doesn't load is left to the `task` commands to report,
-/// and so is a task record that doesn't load.
-fn check_cloud_use(report: &mut Report, base_dir: &Path, sbx_version: Option<&str>, host: &Host) {
+/// A cloud repo's sandbox gates that name `/tmp` (P13 (a) with (i), decision 262): the current
+/// directory's `sbxm-task.toml` says `location = "cloud"`. The file is read only for this: one
+/// that doesn't load is left to the `task` commands to report. The cloud's own `sbx` floor went
+/// into the single one (decision 362 (6)).
+fn check_cloud_use(report: &mut Report, host: &Host) {
     let cloud_repo = host.current_dir.as_deref().and_then(|dir| {
         let path = dir.join(task_config::FILE_NAME);
         let config = TaskConfig::load(dir).ok()?;
         (config.sandbox.location == Location::Cloud).then_some((path, config))
     });
-    let reason = match &cloud_repo {
-        Some((path, _)) => Some(format!("{} has location = \"cloud\"", path.display())),
-        // Each record is read on its own, so one that doesn't load hides no other.
-        None => {
-            let mut tasks: Vec<_> = record::task_folders(base_dir)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|dir| record::read(&dir.join("task.json")).ok())
-                .collect();
-            record::sort(&mut tasks);
-            tasks
-                .into_iter()
-                .find(|task| task.location == Location::Cloud)
-                .map(|task| format!("task {} runs in the cloud", task.id))
-        }
-    };
-    if let (Some(version), Some(reason)) = (sbx_version, reason)
-        && older(version, CLOUD_MIN_SBX_VERSION)
-    {
-        report.warn(format!(
-            "sbx {version} is older than {CLOUD_MIN_SBX_VERSION}, the version a cloud task \
-             needs (the cloud is in use: {reason}); upgrade sbx"
-        ));
-    }
     let Some((path, config)) = cloud_repo else {
         return;
     };
@@ -273,44 +241,14 @@ fn names_tmp(command: &str) -> bool {
 
 /// A template is listed with its size and age (decision 205(c)) and warned about when its image
 /// is gone, its profile's build part changed or it is over [`MAX_TEMPLATE_DAYS`] old (decision
-/// 203); only an `sbx` below the template minimum fails, and only when a profile has
-/// `[template]` (decision 213).
+/// 203). Templates' own `sbx` floor went into the single one (decision 362 (6)).
 fn check_templates(
     report: &mut Report,
     config: &GlobalConfig,
-    sbx_version: Option<&str>,
     backend: &dyn SandboxBackend,
     host: &Host,
 ) {
     let profiles_dir = config.profiles_dir();
-    let with_template: Vec<String> = profile_names(profiles_dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|name| Profile::load(profiles_dir, name).is_ok_and(|p| p.template.is_some()))
-        .collect();
-    if let (Some(version), false) = (sbx_version, with_template.is_empty()) {
-        if older(version, template::MIN_SBX_VERSION) {
-            let quoted: Vec<String> = with_template.iter().map(|n| format!("'{n}'")).collect();
-            let (who, them) = match quoted.len() {
-                1 => (format!("profile {} has", quoted[0]), "the profile"),
-                _ => (
-                    format!("profiles {} have", quoted.join(", ")),
-                    "those profiles",
-                ),
-            };
-            report.fail(format!(
-                "sbx {version} is older than {}, the version templates need ({who} \
-                 [template]); upgrade sbx, or remove [template] from {them}",
-                template::MIN_SBX_VERSION
-            ));
-        } else {
-            report.pass(format!(
-                "sbx {version} (templates need {})",
-                template::MIN_SBX_VERSION
-            ));
-        }
-    }
-
     let records = match template::records(&config.base_dir) {
         Ok(records) if records.is_empty() => return,
         Ok(records) => records,

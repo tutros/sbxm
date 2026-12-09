@@ -12,6 +12,12 @@ pub use fake::{ExecGate, FakeBackend, FakeCopy};
 
 pub use sbx::{SbxBackend, set_trailer_sink};
 
+/// The oldest `sbx` sbxm works with, and the only version floor (decisions 343, 360, 362 (6)).
+pub const SBX_MIN: &str = "0.55.2";
+/// The newest `sbx` sbxm was tested with; `doctor` warns, without failing, about a newer one
+/// (decision 343). Raised after S19's checklist passes on a new version.
+pub const SBX_TESTED: &str = "0.55.2";
+
 /// Where the output lines of an `sbx create` or `sbx rm` go besides the screen (issue 114): the
 /// calling task's own `run.log`, one line at a time, or nowhere (`None`, for a command with no
 /// task log). Each call names its own, so tasks running at once never mix their lines.

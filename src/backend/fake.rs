@@ -114,7 +114,7 @@ pub struct FakeBackend {
     fail_template_ls: bool,
     sandboxes: Vec<SandboxInfo>,
     secrets: Mutex<Vec<String>>,
-    /// `0.43.0` when `None`.
+    /// [`super::SBX_MIN`] when `None`.
     version: Option<String>,
     no_sbx: bool,
     fail_list: bool,
@@ -1038,7 +1038,10 @@ impl SandboxBackend for FakeBackend {
         if self.no_sbx {
             bail!("fake: sbx not found");
         }
-        Ok(self.version.clone().unwrap_or_else(|| "0.43.0".into()))
+        Ok(self
+            .version
+            .clone()
+            .unwrap_or_else(|| super::SBX_MIN.into()))
     }
 
     fn stop(&self, name: &str) -> Result<()> {
