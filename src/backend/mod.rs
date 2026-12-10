@@ -18,6 +18,12 @@ pub const SBX_MIN: &str = "0.55.2";
 /// (decision 343). Raised after S19's checklist passes on a new version.
 pub const SBX_TESTED: &str = "0.55.2";
 
+/// sbxm's own buildx builder (`docker-container` driver), named on every `sbx` call with
+/// `BUILDX_BUILDER`: `sbx` builds v3 kits on the host, and Docker Desktop's default `docker`
+/// driver can't export them (decision 355, P4). `doctor` creates it; Docker's global default
+/// builder stays untouched.
+pub const BUILDER: &str = "sbxm";
+
 /// Where the output lines of an `sbx create` or `sbx rm` go besides the screen (issue 114): the
 /// calling task's own `run.log`, one line at a time, or nowhere (`None`, for a command with no
 /// task log). Each call names its own, so tasks running at once never mix their lines.

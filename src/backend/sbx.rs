@@ -38,9 +38,11 @@ impl SbxBackend {
         }
     }
 
-    /// `sbx`, with `--cloud` before the subcommand in the cloud instance.
+    /// `sbx`, with `--cloud` before the subcommand in the cloud instance, building any kit with
+    /// sbxm's builder (P4: every call, though only kit builds read it).
     fn command(&self) -> Command {
         let mut command = Command::new("sbx");
+        command.env("BUILDX_BUILDER", super::BUILDER);
         if self.location == Location::Cloud {
             command.arg("--cloud");
         }
@@ -1212,6 +1214,33 @@ mod stop_tests {
             remove_args("sbxm-demo-claude"),
             ["rm", "-f", "sbxm-demo-claude"]
         );
+    }
+}
+
+#[cfg(test)]
+mod builder_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn builder(command: &Command) -> Option<&OsStr> {
+        command
+            .get_envs()
+            .find(|(name, _)| *name == "BUILDX_BUILDER")
+            .and_then(|(_, value)| value)
+    }
+
+    /// P4: every `sbx` call names sbxm's own buildx builder, which only kit builds read
+    /// (decision 355); the version call is one of them.
+    #[test]
+    fn every_sbx_call_local_and_cloud_names_sbxms_builder() {
+        for backend in [SbxBackend::LOCAL, SbxBackend::CLOUD] {
+            assert_eq!(builder(&backend.command()), Some(OsStr::new("sbxm")));
+            assert_eq!(
+                builder(&backend.version_command()),
+                Some(OsStr::new("sbxm"))
+            );
+        }
+        assert_eq!(crate::backend::BUILDER, "sbxm");
     }
 }
 
