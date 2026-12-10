@@ -114,7 +114,11 @@ pub fn common(profile_name: &str, profile: &Profile, config_hash: &str) -> Spec 
             .iter()
             .map(|step| Install::from_profile(step, &env_names))
             .collect(),
-        agent_instructions: profile.reference_instructions.clone(),
+        // sbx refuses an agent-context@2 with empty content.
+        agent_instructions: profile
+            .reference_instructions
+            .clone()
+            .filter(|text| !text.is_empty()),
         home_files: Vec::new(),
     }
 }

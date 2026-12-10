@@ -129,6 +129,19 @@ fn no_reference_instructions_means_no_agent_context() {
     assert!(reference_content(&env).is_null());
 }
 
+/// Slice 3 review SF2: `sbx` refuses an `agent-context@2` with empty content,
+/// so an empty file gives no entry (there is no text to lose).
+#[test]
+fn an_empty_reference_file_means_no_agent_context() {
+    let env = Env::new();
+    env.write_profile("default", "[instructions]\nreference = \"ref.md\"\n");
+    write_profile_file(&env, "ref.md", "");
+
+    env.run("demo", &FakeBackend::default()).unwrap();
+
+    assert!(reference_content(&env).is_null());
+}
+
 /// Runs `new demo` with `instructions.<field> = <path>`, expecting an
 /// error; checks nothing was created.
 fn rejected_instructions(env: &Env, field: &str, path: &str) -> String {
