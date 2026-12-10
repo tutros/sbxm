@@ -617,7 +617,8 @@ fn secret_gone(stdout: &[u8], stderr: &[u8]) -> bool {
 }
 
 /// The service names of `sbx secret ls --json`'s `secrets` entries scoped to `sandbox`
-/// (`sbx-cloud-secret-ls.json`, sbx 0.46.0); the masked values are never read. The `global`
+/// (`sbx-cloud-secret-ls.json`, sbx 0.46.0, the same shape on 0.55.2); the masked values are never
+/// read. The `global`
 /// scope is every sandbox's, never one sandbox's name, so nothing is ever listed for it: the
 /// caller removes what this lists.
 fn parse_scoped_secrets(json: &str, sandbox: &str) -> Result<Vec<String>> {
@@ -984,12 +985,12 @@ fn cloud_policy_deny_args<'a>(sandbox: &'a str, host: &'a str) -> [&'a str; 6] {
     ["policy", "deny", "network", "--sandbox", sandbox, host]
 }
 
-/// The `allowNetworks` of `sbx --cloud policy ls <sandbox> --json` (`sbx-cloud-policy-ls.json`,
-/// v0.46.0); a missing or mistyped field is an error, so the strict check fails closed.
+/// The `allow_networks` of `sbx --cloud policy ls <sandbox> --json` (`sbx-cloud-policy-ls.json`,
+/// the 0.55.2 shape; 0.46's `allowNetworks` is gone); a missing or mistyped field is an error, so
+/// the strict check fails closed.
 fn parse_cloud_policy_ls(json: &str) -> Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Ls {
-        #[serde(rename = "allowNetworks")]
         allow_networks: Vec<String>,
     }
     let ls: Ls = parse_json(json, "sbx --cloud policy ls --json")?;
@@ -1425,11 +1426,12 @@ mod secret_tests {
     }
 
     /// Captured from `sbx version --json`, sbx v0.43.0.
+    /// Captured from `sbx version --json` (v0.55.2, 2026-12-09).
     const VERSION: &str = include_str!("fixtures/sbx-version.json");
 
     #[test]
     fn parses_the_client_version() {
-        assert_eq!(parse_version(VERSION).unwrap(), "0.43.0");
+        assert_eq!(parse_version(VERSION).unwrap(), "0.55.2");
     }
 
     #[test]
@@ -2347,9 +2349,10 @@ mod cloud_policy_tests {
     use super::*;
     use crate::backend::Location;
 
-    /// `sbx --cloud policy ls <name> --json` (v0.46.0, the P2 capture run).
+    /// `sbx --cloud policy ls <name> --json`: the 0.46 capture's host in the account capture's
+    /// 0.55.2 shape; a sandbox's own list is not captured on 0.55.2 yet (milestone 6 slice 4).
     const CLOUD_POLICY_LS: &str = include_str!("fixtures/sbx-cloud-policy-ls.json");
-    /// `sbx --cloud policy ls --json`, the account default: nothing allowed.
+    /// `sbx --cloud policy ls --json` (v0.55.2, 2026-12-09), the account default: nothing allowed.
     const CLOUD_POLICY_LS_GLOBAL: &str = include_str!("fixtures/sbx-cloud-policy-ls-global.json");
 
     #[test]
@@ -2391,9 +2394,9 @@ mod cloud_policy_tests {
     /// The claude agent's built-in hosts as S17 saw them, in the same shape.
     #[test]
     fn parses_a_list_of_the_claude_agents_built_in_hosts() {
-        let json = r#"{"allowNetworks": ["api.anthropic.com", "claude.ai", "console.anthropic.com",
-            "api.github.com", "github.com", "api.x.ai", "openrouter.ai"], "denyNetworks": [],
-            "mode": "deny-all"}"#;
+        let json = r#"{"mode": "deny-all", "allow_networks": ["api.anthropic.com", "claude.ai",
+            "console.anthropic.com", "api.github.com", "github.com", "api.x.ai", "openrouter.ai"],
+            "deny_networks": [], "http": []}"#;
 
         let hosts = parse_cloud_policy_ls(json).unwrap();
 
@@ -2407,8 +2410,10 @@ mod cloud_policy_tests {
     fn an_unparsable_or_incomplete_cloud_list_is_an_error() {
         for json in [
             "not json",
-            r#"{"denyNetworks": [], "mode": "deny-all"}"#,
-            r#"{"allowNetworks": "github.com"}"#,
+            r#"{"deny_networks": [], "mode": "deny-all"}"#,
+            r#"{"allow_networks": "github.com"}"#,
+            // The 0.46 key: a list in the old shape is not read as empty.
+            r#"{"allowNetworks": ["github.com"], "mode": "deny-all"}"#,
             "",
         ] {
             let err = parse_cloud_policy_ls(json).unwrap_err();

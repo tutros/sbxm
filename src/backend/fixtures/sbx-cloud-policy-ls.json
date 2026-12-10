@@ -1,7 +1,8 @@
 {
-  "allowNetworks": [
+  "mode": "deny-all",
+  "allow_networks": [
     "postman-echo.com"
   ],
-  "denyNetworks": [],
-  "mode": "deny-all"
+  "deny_networks": [],
+  "http": []
 }

@@ -582,9 +582,9 @@ fn classify_policy(
         Ok(json) => json,
         Err(e) => return PolicyRead::Failed(format!("not JSON: {e}")),
     };
-    let (allow, deny) = (&json["allowNetworks"], &json["denyNetworks"]);
+    let (allow, deny) = (&json["allow_networks"], &json["deny_networks"]);
     if !allow.is_array() || !deny.is_array() {
-        return PolicyRead::Failed(format!("no allowNetworks and denyNetworks lists: {json}"));
+        return PolicyRead::Failed(format!("no allow_networks and deny_networks lists: {json}"));
     }
     PolicyRead::Rules(allow.clone(), deny.clone())
 }
@@ -957,11 +957,18 @@ fn a_policy_read_counts_only_when_it_was_read_or_names_the_sandbox_absent() {
         // A success that isn't the lists.
         (None, true, "not json", ""),
         (Some(captured), true, "", ""),
-        (None, true, r#"{"denyNetworks": []}"#, ""),
+        (None, true, r#"{"deny_networks": []}"#, ""),
         (
             None,
             true,
-            r#"{"allowNetworks": "github.com", "denyNetworks": []}"#,
+            r#"{"allow_networks": "github.com", "deny_networks": []}"#,
+            "",
+        ),
+        // 0.46's keys.
+        (
+            None,
+            true,
+            r#"{"allowNetworks": [], "denyNetworks": []}"#,
             "",
         ),
     ] {

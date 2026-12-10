@@ -1,13 +1,14 @@
 {
   "client": {
-    "version": "v0.43.0",
-    "revision": "79805a6e3c6667520dc2da4f6bdeddae9b700969",
-    "build_tags": "cloud"
+    "version": "v0.55.2",
+    "revision": "08e84cf232d3af69a90325910bc5a94c316e9d10",
+    "build_id": "48069260912.1"
   },
   "server": {
     "state": "running",
-    "version": "v0.43.0",
-    "revision": "79805a6e3c6667520dc2da4f6bdeddae9b700969",
-    "api_version": "0.31.0"
+    "version": "v0.55.2",
+    "revision": "08e84cf232d3af69a90325910bc5a94c316e9d10",
+    "build_id": "48069260912.1",
+    "api_version": "0.58.0"
   }
 }
