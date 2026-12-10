@@ -1089,6 +1089,41 @@ fn doctor_lists_the_running_sbxm_cloud_sandboxes() {
     assert_eq!(backend.locations(), [Location::Cloud]);
 }
 
+/// Milestone 6 slice 2 (P3): a stopped sbxm cloud sandbox never expires on `sbx` 0.55.2, so
+/// `doctor` warns about it with the command that removes it; it removes nothing itself.
+#[test]
+fn a_stopped_sbxm_cloud_sandbox_warns_that_it_never_expires_with_the_rm_command() {
+    let env = Env::new();
+    let stopped = |name: &str| SandboxDetail {
+        status: "stopped".to_owned(),
+        expires_at: None,
+        ttl_paused: true,
+        ..cloud_box(name, IN_1H05M)
+    };
+    let backend = FakeBackend::default().with_cloud_sandboxes(vec![
+        stopped("sbxm-task-issue-7-claude"),
+        cloud_box("sbxm-pr-3-codex", IN_1H05M),
+        stopped("someone-else"),
+    ]);
+
+    let report = report(&env, &backend);
+
+    assert!(!report.failed(), "{}", report.render());
+    let text = report.render();
+    let cloud: Vec<&str> = text.lines().filter(|l| l.contains("cloud")).collect();
+    assert_eq!(
+        cloud,
+        [
+            "warn cloud sandbox sbxm-task-issue-7-claude: stopped, 2 CPUs, 4 GiB, never expires; \
+             remove it once its work is saved with `sbx --cloud rm sbxm-task-issue-7-claude`",
+            "ok   cloud sandbox sbxm-pr-3-codex: running, 2 CPUs, 4 GiB, 1h05m left",
+        ],
+        "{text}"
+    );
+    assert!(!text.contains("someone-else"), "{text}");
+    assert!(backend.removes().is_empty());
+}
+
 #[test]
 fn doctor_with_an_empty_cloud_says_nothing_about_it() {
     let env = Env::new();

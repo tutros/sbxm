@@ -178,8 +178,10 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
     report
 }
 
-/// The running cloud sandboxes named `sbxm-`, one line each (decision 259). A cloud that can't
-/// be read only warns (P17 (a)): a user who never uses the cloud must not see `doctor` fail.
+/// The cloud sandboxes named `sbxm-`, one line each (decision 259). A cloud that can't be read
+/// only warns (P17 (a)): a user who never uses the cloud must not see `doctor` fail. A stopped one
+/// never expires (milestone 6, P3): a warning with the command that removes it; `doctor` removes
+/// nothing.
 fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
     match cloud::read(backend) {
         Cloud::Sandboxes(sandboxes) => {
@@ -189,13 +191,22 @@ fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
                     Left::Secs(secs) => format!("{} left", format_duration(secs)),
                     Left::Expiring => "expiring".to_owned(),
                     Left::Unknown => "expiry unknown".to_owned(),
+                    Left::Never => cloud::NEVER.to_owned(),
                 };
-                report.pass(format!(
+                let line = format!(
                     "cloud sandbox {}: {}, {}, {left}",
                     sandbox.name,
                     sandbox.status,
                     cloud::shape(sandbox)
-                ));
+                );
+                if sandbox.ttl_paused {
+                    report.warn(format!(
+                        "{line}; remove it once its work is saved with `sbx --cloud rm {}`",
+                        sandbox.name
+                    ));
+                } else {
+                    report.pass(line);
+                }
             }
         }
         Cloud::Unreadable(error) => report.warn(format!(

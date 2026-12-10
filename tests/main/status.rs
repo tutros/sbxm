@@ -748,6 +748,25 @@ fn cloud_sandboxes_are_a_table_of_name_status_shape_and_time_left() {
     );
 }
 
+/// Milestone 6 slice 2 (P3): a stopped cloud sandbox's TTL is paused on `sbx` 0.55.2, so it has no
+/// `expires_at` and never expires; it says so instead of a dash.
+#[test]
+fn a_stopped_cloud_sandbox_never_expires() {
+    let stopped = SandboxDetail {
+        status: "stopped".to_owned(),
+        ttl_paused: true,
+        ..cloud_box("sbxm-issue-7-claude", Some(2), Some(4096), None)
+    };
+    let listing = Cloud::Sandboxes(vec![stopped]);
+
+    assert_eq!(
+        cloud::render(&listing, T0, None),
+        "\n\
+         CLOUD SANDBOX        STATUS   SHAPE          LEFT\n\
+         sbxm-issue-7-claude  stopped  2 CPUs, 4 GiB  never expires\n"
+    );
+}
+
 #[test]
 fn a_cloud_sandbox_at_its_expiry_is_expiring_never_a_negative_time() {
     for at in ["2026-09-21T14:13:20Z", PAST, "2020-01-01T00:00:00Z"] {
