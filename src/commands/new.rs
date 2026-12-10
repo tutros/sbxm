@@ -169,6 +169,7 @@ pub fn run(
             kits: kits.into_iter().map(|(dir, _)| dir).collect(),
             template: template.clone(),
             deny_network: deny_network.clone().unwrap_or_default(),
+            allow_network: Vec::new(),
             ttl: None,
         },
         None,

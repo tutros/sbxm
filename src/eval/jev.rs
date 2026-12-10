@@ -997,6 +997,7 @@ pub fn evaluate_repeat(
                     kits: kit.dirs.clone(),
                     template: None,
                     deny_network: Vec::new(),
+                    allow_network: Vec::new(),
                     ttl: None,
                 },
                 None,

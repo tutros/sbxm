@@ -360,6 +360,10 @@ pub struct CreateSpec {
     /// Hosts passed as `--deny-network`, which win over the agent kit's own allow rule (decision
     /// 221).
     pub deny_network: Vec<String>,
+    /// Hosts passed as `--allow-network` to a cloud create, `:443` added to a host without a
+    /// port: under the account's deny-all a cloud sandbox reaches nothing else, its kits' allow
+    /// lists included (decision 361). Empty for a local create.
+    pub allow_network: Vec<String>,
     /// `--ttl` with `--on-timeout delete` (decisions 259, 263): every cloud sandbox has one, a
     /// local sandbox none.
     pub ttl: Option<std::time::Duration>,

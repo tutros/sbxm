@@ -1062,6 +1062,20 @@ fn create_args(spec: &CreateSpec, location: Location) -> Result<Vec<OsString>> {
         args.push("--kit".into());
         args.push(kit.into());
     }
+    if location == Location::Local && !spec.allow_network.is_empty() {
+        bail!(
+            "a local create takes no --allow-network: a local sandbox reads its allows from its kit \
+             (milestone 6, section 4)"
+        );
+    }
+    for host in &spec.allow_network {
+        let host = if host.contains(':') {
+            host.clone()
+        } else {
+            format!("{host}:443")
+        };
+        args.extend(["--allow-network".into(), host.into()]);
+    }
     for host in &spec.deny_network {
         args.extend(["--deny-network".into(), host.into()]);
     }
@@ -1139,6 +1153,7 @@ mod tests {
             kits: vec![PathBuf::from("/k/common")],
             template: None,
             deny_network: Vec::new(),
+            allow_network: Vec::new(),
             ttl: None,
         };
 
@@ -1495,6 +1510,7 @@ mod template_tests {
             kits: vec![PathBuf::from("/k/common")],
             template: Some("sbxm-dev-claude:2a9974ee6210-20261015t2210".into()),
             deny_network: Vec::new(),
+            allow_network: Vec::new(),
             ttl: None,
         };
 
@@ -1773,6 +1789,7 @@ mod policy_tests {
             kits: vec![PathBuf::from("/k/common")],
             template: None,
             deny_network: vec!["github.com".into(), "registry.npmjs.org".into()],
+            allow_network: Vec::new(),
             ttl: None,
         };
 
@@ -1917,6 +1934,7 @@ mod cloud_tests {
             ],
             template: None,
             deny_network: Vec::new(),
+            allow_network: Vec::new(),
             // A cloud sandbox has a TTL, a local one none.
             ttl: workspace
                 .is_none()
@@ -1980,6 +1998,42 @@ mod cloud_tests {
             ]
             .map(OsString::from)
         );
+    }
+
+    /// Under the account's deny-all a cloud sandbox reaches only what `--allow-network` names
+    /// (decision 361): each host after the kits, on port 443 unless it names its own.
+    #[test]
+    fn a_cloud_create_allows_each_host_after_the_kits_on_443_unless_it_names_a_port() {
+        let mut allowed = spec(None);
+        allowed.allow_network = vec!["api.anthropic.com".into(), "example.com:8080".into()];
+
+        let args = create_args(&allowed, Location::Cloud).unwrap();
+
+        assert_eq!(
+            args[args.len() - 7..],
+            [
+                "--kit",
+                "/k/harness-claude",
+                "--allow-network",
+                "api.anthropic.com:443",
+                "--allow-network",
+                "example.com:8080",
+                "claude"
+            ]
+            .map(OsString::from)
+        );
+    }
+
+    /// A local sandbox keeps its network rules in its kit until the second PC checks the flags
+    /// there (milestone 6, section 4), so a local create with allows is refused, not dropped.
+    #[test]
+    fn a_local_create_with_network_allows_is_refused() {
+        let mut local = spec(Some("/work/x"));
+        local.allow_network = vec!["example.com".into()];
+
+        let err = create_args(&local, Location::Local).unwrap_err();
+
+        assert!(format!("{err:#}").contains("--allow-network"), "{err:#}");
     }
 
     #[test]

@@ -666,6 +666,7 @@ impl Build {
                 kits: kits.into_iter().map(|(dir, _)| dir).collect(),
                 template: None,
                 deny_network: Vec::new(),
+                allow_network: Vec::new(),
                 ttl: None,
             },
             None,

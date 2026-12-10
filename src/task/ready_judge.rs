@@ -320,6 +320,7 @@ pub fn run(
                     kits: harness_kits.dirs.clone(),
                     template: None,
                     deny_network: harness_kits.deny_network.clone().unwrap_or_default(),
+                    allow_network: Vec::new(),
                     ttl: None,
                 },
                 None,
