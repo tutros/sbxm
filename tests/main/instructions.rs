@@ -271,6 +271,61 @@ fn mandatory_instructions_file_itself_a_link_is_refused() {
     );
 }
 
+/// Decision 365: v3 carries the file as text in `kit.yaml`, where `sbx`
+/// expands `${{`; both kinds of instructions are refused before any write.
+#[test]
+fn instructions_with_a_kit_expression_are_refused() {
+    for field in ["mandatory", "reference"] {
+        let env = Env::new();
+        write_profile_file(&env, "rules.md", "Use ${{ secrets.TOKEN }} in CI.\n");
+
+        let message = rejected_instructions(&env, field, "rules.md");
+
+        assert!(
+            message.contains(&format!(
+                "instructions.{field} file {} (profile 'default') contains '${{{{', which sbx \
+                 reads as a kit expression; remove it from the file",
+                env.profiles_dir()
+                    .join("default")
+                    .join("rules.md")
+                    .display()
+            )),
+            "{field}: {message}"
+        );
+    }
+}
+
+#[test]
+fn instructions_that_are_not_utf8_are_refused() {
+    let env = Env::new();
+    let path = env.profiles_dir().join("default").join("rules.md");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, [b'a', 0xff, b'\n']).unwrap();
+
+    let message = rejected_mandatory(&env, "rules.md");
+
+    assert!(
+        message.contains(&format!(
+            "instructions.mandatory file {} (profile 'default') is not UTF-8 text, which kits \
+             carry files as; save it as UTF-8",
+            path.display()
+        )),
+        "{message}"
+    );
+}
+
+/// One under the limit: `${` and `{{` on their own are not kit expressions.
+#[test]
+fn instructions_with_a_shell_variable_or_double_braces_are_kept() {
+    let env = Env::new();
+    env.write_profile("default", "[instructions]\nmandatory = \"rules.md\"\n");
+    write_profile_file(&env, "rules.md", "Use ${HOME} and {{ name }}.\n");
+
+    env.run("demo", &FakeBackend::default()).unwrap();
+
+    assert_eq!(harness_files(&env)[0].1, "Use ${HOME} and {{ name }}.\n");
+}
+
 /// Runs `new <project>` and returns the config hash from its state.
 fn created_hash(env: &Env, project: &str) -> String {
     env.run(project, &FakeBackend::default()).unwrap();

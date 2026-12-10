@@ -250,6 +250,56 @@ fn claude_md_with_mandatory_instructions_is_refused() {
     assert!(message.contains("instructions.mandatory"), "{message}");
 }
 
+/// Decision 365: v3 carries home files as text in `kit.yaml`.
+#[test]
+fn a_home_file_with_a_kit_expression_is_refused() {
+    let env = Env::new();
+    with_home_files(&env);
+    write_profile_file(&env, "home/.claude/agents/ci.md", "${{ github.sha }}");
+
+    let message = refused(&env);
+
+    let path = env
+        .profiles_dir()
+        .join("default")
+        .join("home")
+        .join(".claude")
+        .join("agents")
+        .join("ci.md");
+    assert!(
+        message.contains(&format!(
+            "home file {} contains '${{{{', which sbx reads as a kit expression; remove it \
+             from the file",
+            path.display()
+        )),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_home_file_that_is_not_utf8_is_refused() {
+    let env = Env::new();
+    with_home_files(&env);
+    let path = env
+        .profiles_dir()
+        .join("default")
+        .join("home")
+        .join("x.bin");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+
+    let message = refused(&env);
+
+    assert!(
+        message.contains(&format!(
+            "home file {} is not UTF-8 text, which kits carry files as; save it as UTF-8 or \
+             remove it",
+            path.display()
+        )),
+        "{message}"
+    );
+}
+
 #[test]
 fn home_file_contents_change_the_hash() {
     let env = Env::new();

@@ -713,9 +713,25 @@ fn read_instructions(
             file.display()
         );
     }
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("cannot read {}", path.display()))?;
-    Ok(Some(text))
+    let bytes = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let label = format!("instructions.{key} file {} ({source})", path.display());
+    Ok(Some(kit_text(&label, bytes, "save it as UTF-8")?))
+}
+
+/// `bytes` as the text a v3 kit carries the file as (decision 365): UTF-8,
+/// without `${{`, which `sbx` would expand as a kit expression. `label` names
+/// the file; `utf8_fix` says how to fix a file that isn't UTF-8.
+fn kit_text(label: &str, bytes: Vec<u8>, utf8_fix: &str) -> Result<String> {
+    let Ok(text) = String::from_utf8(bytes) else {
+        bail!("{label} is not UTF-8 text, which kits carry files as; {utf8_fix}");
+    };
+    if text.contains("${{") {
+        bail!(
+            "{label} contains '${{{{', which sbx reads as a kit expression; remove it from the \
+             file"
+        );
+    }
+    Ok(text)
 }
 
 /// `dir.join(relative)`, where `relative` must stay inside `dir`, so a
@@ -812,7 +828,9 @@ fn collect_files(dir: &Path, prefix: &str, files: &mut BTreeMap<String, Vec<u8>>
         } else {
             let bytes =
                 std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
-            files.insert(key, bytes);
+            let label = format!("home file {}", path.display());
+            let text = kit_text(&label, bytes, "save it as UTF-8 or remove it")?;
+            files.insert(key, text.into_bytes());
         }
     }
     Ok(())
