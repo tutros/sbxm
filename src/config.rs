@@ -545,6 +545,30 @@ impl Profile {
                 );
             }
         }
+        for step in &self.setup.install {
+            check_no_kit_expression("setup.install command", &step.command, source, path)?;
+            for (key, value) in [
+                ("setup.install description", &step.description),
+                ("setup.install user", &step.user),
+            ] {
+                if let Some(value) = value {
+                    check_no_kit_expression(key, value, source, path)?;
+                }
+            }
+        }
+        for (key, hosts) in [
+            ("network.allow entry", &self.network.allow),
+            ("network.deny entry", &self.network.deny),
+        ] {
+            for host in hosts {
+                check_no_kit_expression(key, host, source, path)?;
+            }
+        }
+        if let Some(hosts) = self.template_table.as_ref().and_then(|t| t.allow.as_ref()) {
+            for host in hosts {
+                check_no_kit_expression("template.allow entry", host, source, path)?;
+            }
+        }
         Ok(())
     }
 }
@@ -718,6 +742,19 @@ fn read_instructions(
     Ok(Some(kit_text(&label, bytes, "save it as UTF-8")?))
 }
 
+/// v3 expands `${{ ... }}` in every string of `kit.yaml`, with no escape
+/// (decision 365), so a profile string sbxm copies there must not hold one.
+fn check_no_kit_expression(key: &str, value: &str, source: &str, path: &Path) -> Result<()> {
+    if value.contains("${{") {
+        bail!(
+            "{key} in {source} contains '${{{{', which sbx reads as a kit expression; remove it \
+             from {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 /// `bytes` as the text a v3 kit carries the file as (decision 365): UTF-8,
 /// without `${{`, which `sbx` would expand as a kit expression. `label` names
 /// the file; `utf8_fix` says how to fix a file that isn't UTF-8.
@@ -808,6 +845,9 @@ fn read_home_files(
     }
     let mut files = BTreeMap::new();
     collect_files(&root, "", &mut files)?;
+    for name in files.keys() {
+        check_no_kit_expression(&format!("home file name {name}"), name, source, file)?;
+    }
     Ok((root, files))
 }
 

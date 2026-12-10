@@ -276,6 +276,24 @@ fn a_home_file_with_a_kit_expression_is_refused() {
     );
 }
 
+/// Slice 3 review SF1: a home file's name becomes a path string in `kit.yaml`.
+#[test]
+fn a_home_file_name_with_a_kit_expression_is_refused() {
+    let env = Env::new();
+    with_home_files(&env);
+    write_profile_file(&env, "home/.claude/agents/${{x}}.md", "text");
+
+    let message = refused(&env);
+
+    assert!(
+        message.contains(
+            "home file name .claude/agents/${{x}}.md in profile 'default' contains '${{', which \
+             sbx reads as a kit expression"
+        ),
+        "{message}"
+    );
+}
+
 #[test]
 fn a_home_file_that_is_not_utf8_is_refused() {
     let env = Env::new();

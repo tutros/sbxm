@@ -166,6 +166,63 @@ fn env_value_with_kit_expression_is_rejected() {
     assert_nothing_created(&env, &backend);
 }
 
+/// Decision 365 (slice 3 review SF1): v3 expands `${{ ... }}` in every
+/// string of `kit.yaml`, so each profile string sbxm copies there is checked.
+#[test]
+fn profile_strings_with_a_kit_expression_are_rejected() {
+    let cases = [
+        (
+            "[[setup.install]]\ncommand = \"echo ${{ kit.args.SBXM_PROFILE }}\"\n",
+            "setup.install command",
+        ),
+        (
+            "[[setup.install]]\ncommand = \"true\"\ndescription = \"${{ x }}\"\n",
+            "setup.install description",
+        ),
+        (
+            "[[setup.install]]\ncommand = \"true\"\nuser = \"${{ x }}\"\n",
+            "setup.install user",
+        ),
+        ("[network]\nallow = [\"${{ x }}\"]\n", "network.allow entry"),
+        ("[network]\ndeny = [\"${{ x }}\"]\n", "network.deny entry"),
+        (
+            "[template]\nallow = [\"${{ x }}\"]\n",
+            "template.allow entry",
+        ),
+    ];
+    for (profile, key) in cases {
+        let env = Env::new();
+        env.write_profile("default", profile);
+        let backend = FakeBackend::default();
+
+        let err = new_with_profile(&env, None, &backend).unwrap_err();
+
+        let message = format!("{err:#}");
+        assert!(
+            message.contains(&format!(
+                "{key} in profile 'default' contains '${{{{', which sbx reads as a kit expression"
+            )),
+            "{key}: {message}"
+        );
+        assert_nothing_created(&env, &backend);
+    }
+}
+
+/// One under the limit: `${` and `{{` on their own are not kit expressions.
+#[test]
+fn profile_strings_with_dollar_brace_alone_are_accepted() {
+    let env = Env::new();
+    env.write_profile(
+        "default",
+        "[[setup.install]]\ncommand = \"echo ${HOME} {{x}}\"\n",
+    );
+    let backend = FakeBackend::default();
+
+    new_with_profile(&env, None, &backend).unwrap();
+
+    assert_eq!(backend.creates().len(), 1);
+}
+
 #[test]
 fn env_name_with_reserved_sbxm_prefix_is_rejected() {
     let env = Env::new();
