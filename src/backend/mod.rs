@@ -210,15 +210,14 @@ pub struct NetworkRule {
     pub resources: Vec<String>,
 }
 
-/// One entry of `sbx template ls --json`.
+/// One entry of `sbx template ls --json`; other fields (`digest`, and `flavor`, which a kit source
+/// image lacks on 0.55.2) are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct TemplateImage {
     pub id: String,
     /// `docker.io/library/<name>` for a saved template (S11).
     pub repository: String,
     pub tag: String,
-    /// The agent image it came from, e.g. `claude-code-docker`.
-    pub flavor: String,
     pub created_at: String,
     /// Bytes, as `sbx` reports them.
     pub size: u64,

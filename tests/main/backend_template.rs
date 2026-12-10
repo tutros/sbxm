@@ -7,7 +7,6 @@ fn image(repository: &str, tag: &str) -> TemplateImage {
         id: "0123456789ab".into(),
         repository: repository.into(),
         tag: tag.into(),
-        flavor: "claude-code-docker".into(),
         created_at: "2026-10-16T00:00:00Z".into(),
         size: 1,
     }

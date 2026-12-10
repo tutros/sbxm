@@ -996,13 +996,9 @@ fn parse_cloud_policy_ls(json: &str) -> Result<Vec<String>> {
     Ok(ls.allow_networks)
 }
 
+/// A bare array on 0.55.2 (S19 part 2).
 fn parse_template_ls(json: &str) -> Result<Vec<TemplateImage>> {
-    #[derive(Deserialize)]
-    struct Ls {
-        images: Vec<TemplateImage>,
-    }
-    let ls: Ls = parse_json(json, "sbx template ls --json")?;
-    Ok(ls.images)
+    parse_json(json, "sbx template ls --json")
 }
 
 /// `sbx ls --json` (local or `--cloud`) is a bare array on 0.55.2 (S19 part 2).
@@ -1449,9 +1445,8 @@ mod template_tests {
     use super::*;
     use crate::backend::TemplateImage;
 
-    /// The first four entries captured from `sbx template ls --json` (v0.46.0, 2026-10-16). The
-    /// fifth is a saved template in the shape spike S15 recorded (repository, tag, flavor and size
-    /// as reported; id and created_at made up).
+    /// Captured from `sbx template ls --json` (v0.55.2, 2026-12-09): a bare array; an assembled
+    /// kit image has a `flavor`, a kit source image has none (S19 part 2).
     const TEMPLATE_LS: &str = include_str!("fixtures/sbx-template-ls.json");
 
     #[test]
@@ -1555,15 +1550,25 @@ mod template_tests {
 
         assert_eq!(images.len(), 5);
         assert_eq!(
-            images[4],
+            images[1],
             TemplateImage {
-                id: "3f1b2c4d5e6a".into(),
-                repository: "docker.io/library/sbxm-spike-s15".into(),
-                tag: "pi-1".into(),
-                flavor: "pi".into(),
-                created_at: "2026-10-16T21:04:12Z".into(),
-                size: 734_437_048,
+                id: "sha256:94e4281c9037b467161ffb81238fe0fb4b9b3dd1c963b128994682d0f07555f4"
+                    .into(),
+                repository: "docker.io/library/sbx-kit-src".into(),
+                tag: "kit-002c4b30b674".into(),
+                created_at: "2026-12-08T15:55:05Z".into(),
+                size: 7796,
             }
+        );
+        assert_eq!(images[0].size, 365_642_227);
+    }
+
+    #[test]
+    fn the_0_46_template_ls_wrapper_is_refused() {
+        let err = parse_template_ls(r#"{"images": []}"#).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("unexpected `sbx template ls --json` output"),
+            "{err:#}"
         );
     }
 
@@ -1695,9 +1700,14 @@ mod template_tests {
     fn a_saved_template_is_named_as_it_was_saved() {
         let images = parse_template_ls(TEMPLATE_LS).unwrap();
 
-        assert_eq!(images[4].reference(), "sbxm-spike-s15:pi-1");
+        assert_eq!(images[1].reference(), "sbx-kit-src:kit-002c4b30b674");
+        let other = parse_template_ls(
+            r#"[{"id": "i", "repository": "docker.io/docker/sandbox-templates",
+                "tag": "claude-code-docker", "created_at": "c", "size": 1}]"#,
+        )
+        .unwrap();
         assert_eq!(
-            images[0].reference(),
+            other[0].reference(),
             "docker.io/docker/sandbox-templates:claude-code-docker"
         );
     }

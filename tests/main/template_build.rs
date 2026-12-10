@@ -355,7 +355,6 @@ fn a_tag_that_already_exists_is_refused_before_any_write() {
         id: "x".into(),
         repository: format!("docker.io/library/{name}"),
         tag: version.into(),
-        flavor: "claude-code-docker".into(),
         created_at: "2023-11-14T22:13:00Z".into(),
         size: 1,
     }]);

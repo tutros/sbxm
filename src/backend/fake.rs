@@ -1172,7 +1172,6 @@ impl SandboxBackend for FakeBackend {
             id: "fake".into(),
             repository: format!("docker.io/library/{name}"),
             tag: version.into(),
-            flavor: "fake".into(),
             created_at: "2026-10-16T00:00:00Z".into(),
             size: 1_234_567,
         });

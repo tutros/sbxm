@@ -19,7 +19,6 @@ fn image(reference: &str) -> TemplateImage {
         id: "sha256:1".into(),
         repository: format!("docker.io/library/{repository}"),
         tag: tag.into(),
-        flavor: "claude-code-docker".into(),
         created_at: "2023-11-14T22:13:20Z".into(),
         size: 1_500_000_000,
     }
