@@ -101,11 +101,11 @@ fn reference_instructions_on_pi_warn() {
     )
     .unwrap();
 
+    // Decision 367: on sbx 0.55 no harness gets it, Pi included.
     assert_eq!(
         pi_warnings(&env),
-        "warning: instructions.reference is set, and pi sandboxes always load it (sbx writes it \
-         as AGENTS.md above the workspace, and Pi reads parent folders): it takes up context in \
-         every prompt in sbxm-demo-pi, not only on demand\n"
+        "warning: instructions.reference is set, but sbx 0.55 doesn't deliver it to the agent: \
+         it doesn't reach sbxm-demo-pi (issue #748); remove it to silence this\n"
     );
 }
 

@@ -510,10 +510,19 @@ fn check_configs(
                 None,
                 backend,
                 &mut stored,
-            )
+            )?;
+            Ok(profile.reference_instructions.is_some())
         });
         match result {
-            Ok(()) => report.pass(format!("profile '{name}'")),
+            Ok(reference) => {
+                report.pass(format!("profile '{name}'"));
+                if reference {
+                    report.warn(format!(
+                        "profile '{name}': {} (issue #748); remove it to silence this",
+                        crate::harness::REFERENCE_UNDELIVERED
+                    ));
+                }
+            }
             Err(err) => report.fail(format!("profile '{name}': {err:#}")),
         }
     }

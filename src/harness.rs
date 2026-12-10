@@ -40,6 +40,11 @@ const ANTIGRAVITY_KIT: &str =
 /// 2026-10-24): without `--model`, `agy` picks its own and its output never names it.
 const ANTIGRAVITY_DEFAULT_MODEL: &str = "gemini-3.8-flash-medium";
 
+/// `sbx` 0.55 writes a kit's `agent-context@2` body to a file nothing links into what the agent
+/// reads (decision 367); every create and `doctor` say so.
+pub const REFERENCE_UNDELIVERED: &str =
+    "instructions.reference is set, but sbx 0.55 doesn't deliver it to the agent";
+
 impl Harness {
     /// The `sbx` agent name, also used in sandbox names and state keys.
     pub fn as_str(self) -> &'static str {
@@ -245,13 +250,10 @@ impl Harness {
                 profile.skills_store.as_arg()
             ));
         }
-        // sbx writes agentInstructions above the workspace, and Pi reads
-        // parent folders (decision 75).
-        if self == Harness::Pi && profile.reference_instructions.is_some() {
+        if profile.reference_instructions.is_some() {
             warnings.push(format!(
-                "instructions.reference is set, and {name} sandboxes always load it (sbx writes \
-                 it as AGENTS.md above the workspace, and Pi reads parent folders): it takes up \
-                 context in every prompt in {sandbox}, not only on demand"
+                "{REFERENCE_UNDELIVERED}: it doesn't reach {sandbox} (issue #748); remove it to \
+                 silence this"
             ));
         }
         warnings

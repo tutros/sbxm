@@ -61,6 +61,30 @@ fn doctor_text(docker: fn(&[&str]) -> Result<String, String>) -> (bool, String) 
     (report.failed(), report.render())
 }
 
+/// Decision 367: `sbx` 0.55 writes reference instructions where the agent doesn't read them.
+#[test]
+fn doctor_warns_about_a_profiles_reference_instructions() {
+    let env = Env::new();
+    env.write_profile("default", "[instructions]\nreference = \"ref.md\"\n");
+    std::fs::write(
+        env.profiles_dir().join("default").join("ref.md"),
+        "Style guide.\n",
+    )
+    .unwrap();
+
+    let report = report(&env, &FakeBackend::default());
+
+    assert!(!report.failed(), "{}", report.render());
+    assert!(
+        report.render().contains(
+            "warn profile 'default': instructions.reference is set, but sbx 0.55 doesn't \
+             deliver it to the agent (issue #748); remove it to silence this\n"
+        ),
+        "{}",
+        report.render()
+    );
+}
+
 #[test]
 fn doctor_passes_the_docker_engine_and_sbxms_builder() {
     let (_, text) = doctor_text(docker_ready);

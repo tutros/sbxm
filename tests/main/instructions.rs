@@ -96,6 +96,30 @@ fn reference_instructions_become_agent_context() {
     assert_eq!(reference_content(&env), "Style guide.\n");
 }
 
+/// Decision 367: `sbx` 0.55 writes the body where the agent doesn't read it.
+#[test]
+fn reference_instructions_warn_that_they_dont_reach_the_agent() {
+    let env = Env::new();
+    env.write_profile("default", "[instructions]\nreference = \"ref.md\"\n");
+    write_profile_file(&env, "ref.md", "Style guide.\n");
+    let mut warn = Vec::new();
+
+    sbxm::commands::new::run(
+        &env.config_dir(),
+        "demo",
+        &sbxm::commands::new::Options::default(),
+        &FakeBackend::default(),
+        &mut warn,
+    )
+    .unwrap();
+
+    assert_eq!(
+        String::from_utf8(warn).unwrap(),
+        "warning: instructions.reference is set, but sbx 0.55 doesn't deliver it to the agent: \
+         it doesn't reach sbxm-demo-claude (issue #748); remove it to silence this\n"
+    );
+}
+
 #[test]
 fn no_reference_instructions_means_no_agent_context() {
     let env = Env::new();
