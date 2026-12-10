@@ -1053,6 +1053,8 @@ fn create_args(spec: &CreateSpec, location: Location) -> Result<Vec<OsString>> {
         (Location::Local, Some(_)) => bail!("a local sandbox takes no TTL"),
         (Location::Local, None) => {}
     }
+    // An unattended create must fail at once on a new `sbx` prompt, not wait on it (decision 342).
+    args.push("--no-input".into());
     if let Some(tag) = &spec.template {
         args.extend(["-t".into(), tag.into(), "--pull".into(), "never".into()]);
     }
@@ -1152,6 +1154,7 @@ mod tests {
                 "8g",
                 "--skills",
                 "off",
+                "--no-input",
                 "--kit",
                 "/k/common",
                 "claude",
@@ -1507,6 +1510,7 @@ mod template_tests {
                 "8g",
                 "--skills",
                 "readonly",
+                "--no-input",
                 "-t",
                 "sbxm-dev-claude:2a9974ee6210-20261015t2210",
                 "--pull",
@@ -1967,6 +1971,7 @@ mod cloud_tests {
                 "3h15m",
                 "--on-timeout",
                 "delete",
+                "--no-input",
                 "--kit",
                 "/k/common",
                 "--kit",
