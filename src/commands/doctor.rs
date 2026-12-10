@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use clap::ValueEnum;
 
 use super::new;
-use crate::backend::{Location, SBX_MIN, SBX_TESTED, SandboxBackend, TemplateImage};
+use crate::backend::{BUILDER, Location, SBX_MIN, SBX_TESTED, SandboxBackend, TemplateImage};
 use crate::config::{self, GlobalConfig, Profile};
 use crate::disk::{self, gib};
 use crate::harness::Harness;
@@ -40,6 +40,28 @@ pub struct Host {
     /// The folder `doctor` runs in, whose `sbxm-task.toml` says whether it is a cloud repo
     /// (P13 (a), decision 262); `None` when it can't be read.
     pub current_dir: Option<PathBuf>,
+    /// Runs `docker <args>`: its stdout, or on failure its error text (stderr, else why it
+    /// didn't start).
+    pub docker: fn(&[&str]) -> Result<String, String>,
+}
+
+/// `docker <args>` with stdin closed, for [`Host::docker`].
+fn run_docker(args: &[&str]) -> Result<String, String> {
+    let output = std::process::Command::new("docker")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run docker: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    if output.status.success() {
+        return Ok(stdout);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    Err(if stderr.is_empty() {
+        format!("{} ({})", stdout.trim(), output.status)
+    } else {
+        stderr
+    })
 }
 
 impl Host {
@@ -65,6 +87,7 @@ impl Host {
                     .map_or(0, |d| d.as_secs())
             },
             current_dir: std::env::current_dir().ok(),
+            docker: run_docker,
         }
     }
 }
@@ -125,8 +148,9 @@ impl Report {
     }
 }
 
-/// Checks the setup without changing anything. The config comes first: the
-/// other checks depend on it, so they're skipped when it doesn't load.
+/// Checks the setup, changing only one thing: it creates sbxm's buildx builder when it is missing
+/// (decision 355). The config comes first: the other checks depend on it, so they're skipped when
+/// it doesn't load.
 pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Report {
     let mut report = Report::default();
     let config_path = config_dir.join("config.toml");
@@ -168,6 +192,7 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
         }
         Err(err) => report.fail(format!("sbx daemon: {err:#}")),
     }
+    check_docker(&mut report, host);
     check_cloud(&mut report, backend, host);
     check_cloud_use(&mut report, host);
 
@@ -176,6 +201,76 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
     check_configs(&mut report, &config, &config_path, backend);
     check_templates(&mut report, &config, backend, host);
     report
+}
+
+/// The only driver whose builds `sbx` can export as kits (S19).
+const BUILDER_DRIVER: &str = "docker-container";
+
+/// Docker's engine, which `sbx` builds v3 kits with even for a cloud sandbox, and sbxm's own
+/// buildx builder, created here when missing, never as Docker's default (decision 355).
+fn check_docker(report: &mut Report, host: &Host) {
+    match (host.docker)(&["version", "--format", "{{.Server.Version}}"]) {
+        Ok(version) => report.pass(format!(
+            "Docker engine {} answers (sbx builds kits with it)",
+            version.trim()
+        )),
+        Err(err) => {
+            report.fail(format!(
+                "Docker engine doesn't answer ({err}); start Docker Desktop: sbx builds kits on \
+                 this PC, even for cloud sandboxes"
+            ));
+            report.skip(format!(
+                "buildx builder {BUILDER}; start Docker Desktop and run `sbxm doctor` again"
+            ));
+            return;
+        }
+    }
+    match (host.docker)(&["buildx", "inspect", BUILDER]) {
+        Ok(text) => match builder_driver(&text) {
+            Some(BUILDER_DRIVER) => {
+                report.pass(format!("buildx builder {BUILDER} ({BUILDER_DRIVER})"))
+            }
+            Some(driver) => report.fail(format!(
+                "buildx builder {BUILDER} uses the {driver} driver, which can't build kits; \
+                 remove it with `docker buildx rm {BUILDER}` and run `sbxm doctor` again"
+            )),
+            None => report.fail(format!(
+                "buildx builder {BUILDER} can't be read (no driver in its details); check \
+                 `docker buildx inspect {BUILDER}`"
+            )),
+        },
+        Err(err) if err.contains(&format!("no builder \"{BUILDER}\" found")) => {
+            let create = [
+                "buildx",
+                "create",
+                "--name",
+                BUILDER,
+                "--driver",
+                BUILDER_DRIVER,
+            ];
+            match (host.docker)(&create) {
+                Ok(_) => report.pass(format!(
+                    "created buildx builder {BUILDER} ({BUILDER_DRIVER}); Docker's default \
+                     builder is unchanged"
+                )),
+                Err(err) => report.fail(format!(
+                    "cannot create buildx builder {BUILDER} ({err}); run `docker {}`",
+                    create.join(" ")
+                )),
+            }
+        }
+        Err(err) => report.fail(format!(
+            "buildx builder {BUILDER} can't be read ({err}); check `docker buildx inspect \
+             {BUILDER}`"
+        )),
+    }
+}
+
+/// The `Driver:` value of `docker buildx inspect`'s output.
+fn builder_driver(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Driver:"))
+        .map(str::trim)
 }
 
 /// The cloud sandboxes named `sbxm-`, one line each (decision 259). A cloud that can't be read

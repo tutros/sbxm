@@ -19,6 +19,7 @@ fn setup(dir: &Path, trailer: &str) -> (std::path::PathBuf, std::path::PathBuf) 
     let sbx = bin.join("sbx");
     std::fs::write(&sbx, script).unwrap();
     std::fs::set_permissions(&sbx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::common::fake_docker_down(&bin);
     std::fs::write(
         config.join("config.toml"),
         format!(

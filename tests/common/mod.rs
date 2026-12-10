@@ -113,6 +113,32 @@ impl Env {
     }
 }
 
+/// `doctor`'s `docker` with the engine up and sbxm's builder made; any other call is an error.
+pub fn docker_ready(args: &[&str]) -> Result<String, String> {
+    match args {
+        ["version", "--format", "{{.Server.Version}}"] => Ok("29.1.2\n".into()),
+        ["buildx", "inspect", "sbxm"] => {
+            Ok("Name:          sbxm\nDriver:        docker-container\n".into())
+        }
+        _ => Err(format!("unexpected docker call {args:?}")),
+    }
+}
+
+/// A `docker` in `bin` whose every call fails as if the engine were down, for a test that runs
+/// the real `sbxm doctor` with `bin` first on `PATH`: `doctor` then never creates a builder on
+/// the machine running the tests.
+#[cfg(unix)]
+pub fn fake_docker_down(bin: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let docker = bin.join("docker");
+    std::fs::write(
+        &docker,
+        "#!/bin/sh\necho 'fake docker: engine down' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
 /// A generated kit's `kit.yaml`, parsed.
 pub fn kit_yaml(dir: &Path) -> serde_norway::Value {
     let text = std::fs::read_to_string(dir.join("kit.yaml")).unwrap();

@@ -13,7 +13,7 @@ const NOW: u64 = 1_800_000_000;
 const DAY: u64 = 86_400;
 
 /// A host with 20 GiB free, a writable base dir and no temp dirs (the test
-/// dirs themselves are under `%TEMP%`).
+/// dirs themselves are under `%TEMP%`), Docker up and sbxm's builder made.
 fn host() -> doctor::Host {
     doctor::Host {
         free_space: |_| Ok(20 * GIB),
@@ -22,7 +22,161 @@ fn host() -> doctor::Host {
         sandbox_state_dir: None,
         now: || NOW,
         current_dir: None,
+        docker: common::docker_ready,
     }
+}
+
+/// `docker version --format`'s answer with the engine up.
+const ENGINE_VERSION: [&str; 3] = ["version", "--format", "{{.Server.Version}}"];
+/// The engine down, as Docker Desktop's CLI says it (captured 2026-12-10).
+const ENGINE_DOWN: &str = "failed to connect to the docker API at \
+     npipe:////./pipe/dockerDesktopLinuxEngine; check if the path is correct and if the daemon \
+     is running";
+const INSPECT: [&str; 3] = ["buildx", "inspect", "sbxm"];
+/// Exactly what `doctor` may run to make the builder: no `--use`, so Docker's global default
+/// builder stays as it was (decision 355).
+const CREATE: [&str; 6] = [
+    "buildx",
+    "create",
+    "--name",
+    "sbxm",
+    "--driver",
+    "docker-container",
+];
+use common::docker_ready;
+
+/// The builder is missing; only the exact create succeeds.
+fn docker_without_builder(args: &[&str]) -> Result<String, String> {
+    match args {
+        a if a == INSPECT => Err("ERROR: no builder \"sbxm\" found".into()),
+        a if a == CREATE => Ok("sbxm\n".into()),
+        _ => docker_ready(args),
+    }
+}
+
+fn doctor_text(docker: fn(&[&str]) -> Result<String, String>) -> (bool, String) {
+    let env = Env::new();
+    let host = doctor::Host { docker, ..host() };
+    let report = report_with(&env, &host);
+    (report.failed(), report.render())
+}
+
+#[test]
+fn doctor_passes_the_docker_engine_and_sbxms_builder() {
+    let (_, text) = doctor_text(docker_ready);
+
+    assert!(
+        text.contains("ok   Docker engine 29.1.2 answers (sbx builds kits with it)\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("ok   buildx builder sbxm (docker-container)\n"),
+        "{text}"
+    );
+}
+
+#[test]
+fn doctor_fails_when_the_docker_engine_is_down_and_skips_the_builder() {
+    fn down(args: &[&str]) -> Result<String, String> {
+        match args {
+            a if a == ENGINE_VERSION => Err(ENGINE_DOWN.into()),
+            _ => Err(format!("unexpected docker call {args:?}")),
+        }
+    }
+
+    let (failed, text) = doctor_text(down);
+
+    assert!(failed);
+    assert!(
+        text.contains(&format!(
+            "FAIL Docker engine doesn't answer ({ENGINE_DOWN}); start Docker Desktop: sbx builds \
+             kits on this PC, even for cloud sandboxes\n"
+        )),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "skip buildx builder sbxm; start Docker Desktop and run `sbxm doctor` again\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn doctor_creates_a_missing_builder_without_making_it_the_default() {
+    let (failed, text) = doctor_text(docker_without_builder);
+
+    assert!(!failed, "{text}");
+    assert!(
+        text.contains(
+            "ok   created buildx builder sbxm (docker-container); Docker's default builder is \
+             unchanged\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn doctor_fails_with_the_command_when_the_builder_cant_be_made() {
+    fn refused(args: &[&str]) -> Result<String, String> {
+        match args {
+            a if a == CREATE => Err("ERROR: permission denied".into()),
+            _ => docker_without_builder(args),
+        }
+    }
+
+    let (failed, text) = doctor_text(refused);
+
+    assert!(failed);
+    assert!(
+        text.contains(
+            "FAIL cannot create buildx builder sbxm (ERROR: permission denied); run `docker \
+             buildx create --name sbxm --driver docker-container`\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn doctor_fails_a_builder_with_another_driver() {
+    fn other_driver(args: &[&str]) -> Result<String, String> {
+        match args {
+            a if a == INSPECT => Ok("Name:          sbxm\nDriver:        docker\n".into()),
+            _ => docker_ready(args),
+        }
+    }
+
+    let (failed, text) = doctor_text(other_driver);
+
+    assert!(failed);
+    assert!(
+        text.contains(
+            "FAIL buildx builder sbxm uses the docker driver, which can't build kits; remove it \
+             with `docker buildx rm sbxm` and run `sbxm doctor` again\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn doctor_fails_when_the_builder_cant_be_read() {
+    fn unreadable(args: &[&str]) -> Result<String, String> {
+        match args {
+            a if a == INSPECT => Err("ERROR: config is corrupt".into()),
+            _ => docker_ready(args),
+        }
+    }
+
+    let (failed, text) = doctor_text(unreadable);
+
+    assert!(failed);
+    assert!(
+        text.contains(
+            "FAIL buildx builder sbxm can't be read (ERROR: config is corrupt); check `docker \
+             buildx inspect sbxm`\n"
+        ),
+        "{text}"
+    );
 }
 
 fn report(env: &Env, backend: &FakeBackend) -> doctor::Report {

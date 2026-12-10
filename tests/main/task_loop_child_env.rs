@@ -32,6 +32,7 @@ fn fake_sbx(dir: &Path) -> std::path::PathBuf {
     let sbx = bin.join("sbx");
     std::fs::write(&sbx, script).unwrap();
     std::fs::set_permissions(&sbx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::fake_docker_down(&bin);
     bin
 }
 

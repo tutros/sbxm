@@ -40,6 +40,7 @@ fn host(dir: std::path::PathBuf) -> doctor::Host {
         sandbox_state_dir: None,
         now: || 1_800_000_000,
         current_dir: Some(dir),
+        docker: crate::common::docker_ready,
     }
 }
 
