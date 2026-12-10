@@ -599,8 +599,8 @@ fn a_cloud_start_that_fails_before_or_at_its_create_removes_no_sandbox() {
 // decisions 256, 261, 262, 267). Every refusal comes before any write, delete or changing backend
 // call, before the task folder exists, and ends with "or run it here with `--local`".
 
-/// The cloud minimum (P12).
-const CLOUD_MIN: &str = "0.46.0";
+/// The cloud minimum (P12), now the one floor (decision 362 (6)).
+const CLOUD_MIN: &str = sbxm::backend::SBX_MIN;
 
 /// A fake cloud that passes every preflight check: `sbx` at the cloud minimum, the cloud
 /// answering `ls` with no sandboxes, and the worker's `anthropic` login stored globally.
@@ -630,17 +630,17 @@ fn assert_preflight_refusal(
 #[test]
 fn an_sbx_under_the_cloud_minimum_is_refused_and_at_or_over_it_is_accepted() {
     let f = fixture_with(LOCAL_TOML);
-    let backend = cloud_ready().with_version("0.45.9");
+    let backend = cloud_ready().with_version("0.55.1");
 
     let (result, _) = start_spec(&f, &backend, Some(Location::Cloud));
 
     let message = assert_preflight_refusal(result, &f, &backend);
     assert!(
-        message.contains("sbx 0.45.9") && message.contains(CLOUD_MIN),
+        message.contains("sbx 0.55.1 is older than 0.55.2"),
         "{message}"
     );
 
-    for version in [CLOUD_MIN, "0.46.1"] {
+    for version in [CLOUD_MIN, "0.55.3"] {
         let f = fixture_with(LOCAL_TOML);
         let id = spec_id(&f);
         let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id).with_version(version);

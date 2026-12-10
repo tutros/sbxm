@@ -45,8 +45,8 @@ fn refused(env: &Env, options: &template_build::Options, backend: &FakeBackend) 
     format!("{err:#}")
 }
 
-fn sbx_046() -> FakeBackend {
-    FakeBackend::default().with_version("0.46.0")
+fn sbx_min() -> FakeBackend {
+    FakeBackend::default().with_version(sbxm::backend::SBX_MIN)
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn an_unsupported_harness_is_refused() {
     env.write_profile("default", OPTED_IN);
 
     let harness = Harness::Antigravity;
-    let message = refused(&env, &options(harness), &sbx_046());
+    let message = refused(&env, &options(harness), &sbx_min());
 
     assert!(
         message.contains(&format!(
@@ -70,7 +70,7 @@ fn an_unsupported_harness_is_refused() {
 fn a_profile_without_template_table_is_refused() {
     let env = Env::new();
 
-    let message = refused(&env, &options(Harness::Claude), &sbx_046());
+    let message = refused(&env, &options(Harness::Claude), &sbx_min());
 
     let path = env.profiles_dir().join("default").join("profile.toml");
     assert!(
@@ -87,13 +87,13 @@ fn a_profile_without_template_table_is_refused() {
 fn an_sbx_older_than_the_template_minimum_is_refused() {
     let env = Env::new();
     env.write_profile("default", OPTED_IN);
-    let backend = FakeBackend::default().with_version("0.45.9");
+    let backend = FakeBackend::default().with_version("0.55.1");
 
     let message = refused(&env, &options(Harness::Claude), &backend);
 
     assert!(
         message
-            .contains("sbx 0.45.9 is older than 0.46.0, the version templates need; upgrade sbx"),
+            .contains("sbx 0.55.1 is older than 0.55.2, the version templates need; upgrade sbx"),
         "{message}"
     );
 }
@@ -107,7 +107,7 @@ fn too_little_free_disk_is_refused_before_any_write() {
         ..options(Harness::Claude)
     };
 
-    let message = refused(&env, &options, &sbx_046());
+    let message = refused(&env, &options, &sbx_min());
 
     assert!(message.contains(LOW_DISK), "{message}");
 }
@@ -123,7 +123,7 @@ fn no_free_slot_with_no_wait_is_refused_before_any_write() {
         ..options(Harness::Claude)
     };
 
-    let message = refused(&env, &options, &sbx_046());
+    let message = refused(&env, &options, &sbx_min());
 
     assert!(message.starts_with(&common::slot::refusal()), "{message}");
 }
@@ -197,7 +197,7 @@ fn record(env: &Env) -> serde_json::Value {
 fn a_cold_build_creates_stops_saves_and_removes_the_build_sandbox() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     build(&env, &at_now(Harness::Claude), &backend).unwrap();
 
@@ -222,7 +222,7 @@ fn the_build_sandbox_gets_the_install_steps_and_the_build_allow_list() {
     env.write_profile("default", BUILD_PROFILE);
     let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let hook_seen = seen.clone();
-    let backend = sbx_046().with_create_hook(move |spec| {
+    let backend = sbx_min().with_create_hook(move |spec| {
         let common = std::fs::read_to_string(spec.kits[0].join("spec.yaml")).unwrap();
         *hook_seen.lock().unwrap() = common;
         let ws = spec.workspace.as_ref().unwrap();
@@ -252,7 +252,7 @@ fn the_build_sandbox_gets_the_install_steps_and_the_build_allow_list() {
 fn a_cold_build_writes_its_record() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     build(&env, &at_now(Harness::Claude), &backend).unwrap();
 
@@ -274,7 +274,7 @@ fn a_cold_build_writes_its_record() {
             "warm": false,
             "lock_files": [],
             "lock_hash": null,
-            "sbx_version": "0.46.0",
+            "sbx_version": sbxm::backend::SBX_MIN,
             "size_bytes": size,
             "created_at": "2023-11-14T22:13:20Z",
             "previous": [],
@@ -287,7 +287,7 @@ fn a_cold_build_leaves_no_workspace_or_kits_behind() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
 
-    build(&env, &at_now(Harness::Claude), &sbx_046()).unwrap();
+    build(&env, &at_now(Harness::Claude), &sbx_min()).unwrap();
 
     let left: Vec<_> = std::fs::read_dir(build_dir(&env))
         .map(|d| d.map(|e| e.unwrap().file_name()).collect())
@@ -304,7 +304,7 @@ fn a_cold_build_prints_its_tag() {
     template_build::run(
         &env.config_dir(),
         &at_now(Harness::Codex),
-        &sbx_046(),
+        &sbx_min(),
         &SystemProbe,
         &sbxm::task::TemplateTasks,
         &mut out,
@@ -338,7 +338,7 @@ fn ignore_disk_reaches_sandbox_creation_on_a_low_disk() {
         disk,
         ..at_now(Harness::Claude)
     };
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     build(&env, &options, &backend).unwrap();
 
@@ -351,7 +351,7 @@ fn a_tag_that_already_exists_is_refused_before_any_write() {
     env.write_profile("default", BUILD_PROFILE);
     let tag = expected_tag(&env, Harness::Claude);
     let (name, version) = tag.split_once(':').unwrap();
-    let backend = sbx_046().with_templates(vec![sbxm::backend::TemplateImage {
+    let backend = sbx_min().with_templates(vec![sbxm::backend::TemplateImage {
         id: "x".into(),
         repository: format!("docker.io/library/{name}"),
         tag: version.into(),
@@ -392,7 +392,7 @@ fn assert_nothing_left(env: &Env, backend: &FakeBackend) {
 fn a_failed_create_removes_the_build_sandbox_and_folders() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_create().with_version("0.46.0");
+    let backend = FakeBackend::failing_create().with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -414,7 +414,7 @@ fn a_failed_create_removes_the_build_sandbox_and_folders() {
 fn a_failed_stop_removes_the_build_sandbox_and_folders() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_stop().with_version("0.46.0");
+    let backend = FakeBackend::failing_stop().with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -430,7 +430,7 @@ fn a_failed_stop_removes_the_build_sandbox_and_folders() {
 fn a_failed_save_removes_the_build_sandbox_and_folders() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_template_save().with_version("0.46.0");
+    let backend = FakeBackend::failing_template_save().with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -446,7 +446,7 @@ fn a_failed_save_removes_the_build_sandbox_and_folders() {
 fn an_invalid_kit_removes_the_kits_without_a_sandbox_call() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::with_invalid_kit("bad kit").with_version("0.46.0");
+    let backend = FakeBackend::with_invalid_kit("bad kit").with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -463,7 +463,7 @@ fn an_invalid_kit_removes_the_kits_without_a_sandbox_call() {
 fn a_failure_after_the_save_removes_the_saved_tag_and_names_the_leftover_sandbox() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_remove().with_version("0.46.0");
+    let backend = FakeBackend::failing_remove().with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -586,7 +586,7 @@ fn template_tags(backend: &FakeBackend) -> Vec<String> {
 fn a_rebuild_removes_the_unused_previous_tag() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_at(&env, NOW, &backend);
 
     let out = build_at(&env, LATER, &backend);
@@ -602,7 +602,7 @@ fn a_rebuild_removes_the_unused_previous_tag() {
 fn a_rebuild_with_an_unchanged_hash_keeps_a_previous_tag_a_sandbox_uses() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_at(&env, NOW, &backend);
     let old = tag_at(&env, NOW);
     sandbox_uses(&env, &old);
@@ -627,7 +627,7 @@ fn a_rebuild_with_an_unchanged_hash_keeps_a_previous_tag_a_sandbox_uses() {
 fn a_rebuild_keeps_a_previous_tag_a_task_uses() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_at(&env, NOW, &backend);
     let old = tag_at(&env, NOW);
     let id = task_uses(&env, &old);
@@ -643,7 +643,7 @@ fn a_rebuild_keeps_a_previous_tag_a_task_uses() {
 fn a_kept_tag_goes_with_a_later_build_once_unused() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_at(&env, NOW, &backend);
     let old = tag_at(&env, NOW);
     sandbox_uses(&env, &old);
@@ -666,7 +666,7 @@ fn a_kept_tag_goes_with_a_later_build_once_unused() {
 fn a_previous_tag_already_gone_is_skipped() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_at(&env, NOW, &backend);
     backend.template_rm(&tag_at(&env, NOW)).unwrap();
     let removals = backend.log().len();
@@ -688,10 +688,10 @@ fn a_previous_tag_already_gone_is_skipped() {
 fn a_previous_tag_that_cannot_be_removed_stays_in_the_record() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let first = sbx_046();
+    let first = sbx_min();
     build_at(&env, NOW, &first);
     let old = tag_at(&env, NOW);
-    let backend = sbx_046()
+    let backend = sbx_min()
         .with_templates(first.template_ls().unwrap())
         .failing_template_rm();
 
@@ -711,7 +711,7 @@ fn a_previous_tag_that_cannot_be_removed_stays_in_the_record() {
 fn a_previous_tag_is_kept_when_a_task_record_cannot_be_read() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_at(&env, NOW, &backend);
     let old = tag_at(&env, NOW);
     let task = env.base_dir().join(".sbxm").join("tasks").join("broken");
@@ -738,7 +738,7 @@ fn a_missing_base_dir_is_refused_before_any_write() {
     env.write_profile("default", BUILD_PROFILE);
     std::fs::remove_dir_all(env.base_dir()).unwrap();
 
-    let message = refused(&env, &at_now(Harness::Claude), &sbx_046());
+    let message = refused(&env, &at_now(Harness::Claude), &sbx_min());
 
     assert!(
         message.contains(&format!(
@@ -754,7 +754,7 @@ fn a_missing_base_dir_is_refused_before_any_write() {
 fn kit_warnings_are_shown() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046().with_kit_warning("unknown field x");
+    let backend = sbx_min().with_kit_warning("unknown field x");
     let mut warn = Vec::new();
 
     template_build::run(
@@ -827,7 +827,7 @@ fn a_build_is_refused_while_the_locking_process_is_alive() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     write_lock(&env);
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     let (result, _) = build_with(&env, &Probe(Some(NOW)), &backend);
 
@@ -859,7 +859,7 @@ fn an_interrupted_builds_leftovers_are_removed_and_the_build_goes_on() {
         agent: "claude".into(),
         status: "stopped".into(),
     }])
-    .with_version("0.46.0");
+    .with_version(sbxm::backend::SBX_MIN);
 
     let (result, warn) = build_with(&env, &Probe(None), &backend);
 
@@ -879,7 +879,7 @@ fn a_lock_whose_pid_was_reused_counts_as_interrupted() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     write_lock(&env);
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     let (result, _) = build_with(&env, &Probe(Some(NOW + 1)), &backend);
 
@@ -898,7 +898,7 @@ fn the_lock_names_this_process_during_the_build() {
     let path = lock_path(&env);
     let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let hook_seen = seen.clone();
-    let backend = sbx_046().with_create_hook(move |_| {
+    let backend = sbx_min().with_create_hook(move |_| {
         *hook_seen.lock().unwrap() = std::fs::read_to_string(&path).unwrap();
     });
 
@@ -917,7 +917,7 @@ fn the_lock_names_this_process_during_the_build() {
 fn the_lock_is_removed_after_a_failed_build() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_create().with_version("0.46.0");
+    let backend = FakeBackend::failing_create().with_version(sbxm::backend::SBX_MIN);
 
     let (result, _) = build_with(&env, &Probe(Some(NOW)), &backend);
 
@@ -931,7 +931,7 @@ fn an_unreadable_lock_is_refused_with_how_to_clear_it() {
     env.write_profile("default", BUILD_PROFILE);
     std::fs::create_dir_all(lock_path(&env).parent().unwrap()).unwrap();
     std::fs::write(lock_path(&env), "not json").unwrap();
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     let (result, _) = build_with(&env, &Probe(None), &backend);
 
@@ -974,7 +974,7 @@ fn a_lock_another_build_took_over_meanwhile_is_left_alone() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     write_lock(&env);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let probe = RacingProbe {
         path: lock_path(&env),
     };
@@ -1009,7 +1009,7 @@ fn a_build_is_refused_while_another_takes_over_an_interrupted_one() {
     write_lock(&env);
     let takeover = lock_path(&env).with_file_name("default-claude.build.takeover");
     std::fs::write(&takeover, "").unwrap();
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     let (result, _) = build_with(&env, &Probe(None), &backend);
 
@@ -1047,7 +1047,7 @@ impl sbxm::task::record::ProcessProbe for SavingProbe<'_> {
 fn a_tag_saved_while_waiting_for_the_lock_is_refused() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let tag = expected_tag(&env, Harness::Claude);
     let probe = SavingProbe {
         backend: &backend,
@@ -1090,7 +1090,7 @@ fn an_interrupted_builds_folders_are_gone_before_the_new_build_creates() {
         std::fs::write(old, "x").unwrap();
     }
     let seen = olds.clone();
-    let backend = sbx_046().with_create_hook(move |_| {
+    let backend = sbx_min().with_create_hook(move |_| {
         for old in &seen {
             assert!(!old.exists(), "{}", old.display());
         }
@@ -1112,7 +1112,7 @@ fn an_unreadable_record_is_refused_with_how_to_fix_it() {
         .join("default-claude.json");
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "{\"tag\": ").unwrap();
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     let (result, _) = build_with(&env, &Probe(Some(NOW)), &backend);
 
@@ -1154,7 +1154,7 @@ fn warm(repo: &std::path::Path) -> template_build::Options {
 }
 
 fn warm_backend() -> FakeBackend {
-    sbx_046().with_exec_output_matching(
+    sbx_min().with_exec_output_matching(
         "cargo metadata",
         sbxm::backend::ExecOutput {
             stdout: METADATA.into(),
@@ -1342,7 +1342,7 @@ fn a_package_name_cargo_would_not_allow_is_refused() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     let repo = cargo_repo(&env);
-    let backend = sbx_046().with_exec_output_matching(
+    let backend = sbx_min().with_exec_output_matching(
         "cargo metadata",
         sbxm::backend::ExecOutput {
             stdout: r#"{"packages":[{"name":"app; rm -rf ~"}]}"#.into(),
@@ -1374,7 +1374,7 @@ fn a_warm_repo_without_cargo_toml_is_refused_naming_warm() {
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("package.json"), "{}").unwrap();
 
-    let message = refused(&env, &warm(&repo), &sbx_046());
+    let message = refused(&env, &warm(&repo), &sbx_min());
 
     assert!(
         message.contains(&format!(
@@ -1393,7 +1393,7 @@ fn a_warm_repo_without_cargo_lock_is_refused() {
     let repo = cargo_repo(&env);
     std::fs::remove_file(repo.join("Cargo.lock")).unwrap();
 
-    let message = refused(&env, &warm(&repo), &sbx_046());
+    let message = refused(&env, &warm(&repo), &sbx_min());
 
     assert!(
         message.contains(&format!(
@@ -1411,7 +1411,7 @@ fn a_missing_warm_repo_is_refused() {
     env.write_profile("default", BUILD_PROFILE);
     let repo = env.tmp.path().join("nowhere");
 
-    let message = refused(&env, &warm(&repo), &sbx_046());
+    let message = refused(&env, &warm(&repo), &sbx_min());
 
     assert!(
         message.contains(&format!(
@@ -1431,7 +1431,7 @@ fn a_warm_repo_with_a_link_is_refused_before_any_write() {
     std::fs::create_dir_all(&outside).unwrap();
     common::dir_link(&repo.join("src").join("linked"), &outside);
 
-    let message = refused(&env, &warm(&repo), &sbx_046());
+    let message = refused(&env, &warm(&repo), &sbx_min());
 
     assert!(message.contains("is a symlink or junction"), "{message}");
 }
@@ -1493,7 +1493,7 @@ fn a_repo_with_warm_runs_its_commands_in_order_before_the_stop() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     let repo = warm_repo(&env, NPM_WARM);
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     build(&env, &warm(&repo), &backend).unwrap();
 
@@ -1520,7 +1520,7 @@ fn warm_replaces_the_cargo_steps_in_a_rust_repo() {
         "[warm]\ncommands = [\"cargo fetch\"]\nlock_files = [\"Cargo.lock\"]\n",
     )
     .unwrap();
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     build(&env, &warm(&repo), &backend).unwrap();
 
@@ -1534,7 +1534,7 @@ fn a_repo_with_warm_records_its_lock_files_and_hash() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     let repo = warm_repo(&env, NPM_WARM);
-    let backend = sbx_046();
+    let backend = sbx_min();
 
     build(&env, &warm(&repo), &backend).unwrap();
 
@@ -1554,7 +1554,7 @@ fn a_failing_warm_command_saves_nothing() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     let repo = warm_repo(&env, NPM_WARM);
-    let backend = sbx_046().with_exec_output_matching(
+    let backend = sbx_min().with_exec_output_matching(
         "npm ci",
         sbxm::backend::ExecOutput {
             stdout: String::new(),
@@ -1579,7 +1579,7 @@ fn warm_refused(toml: &str) -> (String, std::path::PathBuf) {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     let repo = warm_repo(&env, toml);
-    let message = refused(&env, &warm(&repo), &sbx_046());
+    let message = refused(&env, &warm(&repo), &sbx_min());
     (message, repo)
 }
 
@@ -1769,7 +1769,7 @@ fn a_single_warm_command_prints_one_of_one_before_its_exec() {
         "[warm]\ncommands = [\"npm ci\"]\nlock_files = [\"package-lock.json\"]\n",
     );
 
-    let (result, events, _, _) = traced_build(&env, &warm(&repo), sbx_046());
+    let (result, events, _, _) = traced_build(&env, &warm(&repo), sbx_min());
 
     result.unwrap();
     assert_eq!(events, ["err: warm-up 1 of 1: npm ci", "exec: npm ci"]);
@@ -1781,7 +1781,7 @@ fn several_warm_commands_print_each_line_before_its_exec() {
     env.write_profile("default", BUILD_PROFILE);
     let repo = warm_repo(&env, NPM_WARM);
 
-    let (result, events, _, _) = traced_build(&env, &warm(&repo), sbx_046());
+    let (result, events, _, _) = traced_build(&env, &warm(&repo), sbx_min());
 
     result.unwrap();
     assert_eq!(
@@ -1800,7 +1800,7 @@ fn a_failing_first_warm_command_prints_no_later_line() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     let repo = warm_repo(&env, NPM_WARM);
-    let backend = sbx_046().with_exec_output_matching(
+    let backend = sbx_min().with_exec_output_matching(
         "npm ci",
         sbxm::backend::ExecOutput {
             stdout: String::new(),
@@ -1845,7 +1845,7 @@ fn the_built_in_warm_up_with_one_package_prints_one_clean_line() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
     let repo = cargo_repo(&env);
-    let backend = sbx_046().with_exec_output_matching(
+    let backend = sbx_min().with_exec_output_matching(
         "cargo metadata",
         sbxm::backend::ExecOutput {
             stdout: r#"{"packages":[{"name":"app"}],"version":1}"#.into(),

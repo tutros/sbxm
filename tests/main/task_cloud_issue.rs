@@ -24,7 +24,7 @@ const HOME: &str = "/home/agent";
 const CLEAN: &str = "Must-fix findings: 0\n\nRisk: low\n\n## Not run\n\n- none\n\nNothing found.\n";
 
 /// The cloud minimum (P12).
-const CLOUD_MIN: &str = "0.46.0";
+const CLOUD_MIN: &str = sbxm::backend::SBX_MIN;
 
 fn identity() -> sbxm::task::repo::Identity {
     sbxm::task::repo::Identity {
@@ -1125,12 +1125,12 @@ fn gates_of_a_cloud_task_whose_rebuild_fails_preflight_change_nothing() {
     let f = fixture_with(LOCAL_TOML);
     started_cloud_issue(&f);
     let before = task_record(&f, "issue-41");
-    let gone = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &[]).with_version("0.45.0");
+    let gone = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &[]).with_version("0.55.1");
 
     let ran = task_gates(&f, &gone);
 
     let err = format!("{:#}", ran.result.unwrap_err());
-    assert!(err.contains("0.46.0"), "{err}");
+    assert!(err.contains("older than 0.55.2"), "{err}");
     assert!(gone.log().is_empty(), "{:?}", gone.log());
     assert_eq!(task_record(&f, "issue-41"), before);
 }

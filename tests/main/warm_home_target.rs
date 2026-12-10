@@ -51,7 +51,7 @@ fn tmp_warnings(env: &Env, toml: &str) -> Vec<String> {
     std::fs::write(repo.join("sbxm-task.toml"), toml).unwrap();
     let config = TaskConfig::load(&repo).unwrap();
     assert_eq!(config.sandbox.location, Location::Cloud, "{toml}");
-    let backend = FakeBackend::default().with_version("0.46.0");
+    let backend = FakeBackend::default().with_version(sbxm::backend::SBX_MIN);
     doctor::run(&env.config_dir(), &backend, &host(repo))
         .render()
         .lines()

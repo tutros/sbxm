@@ -20,7 +20,7 @@ const ONE: &str = "Must-fix findings: 1\n\nRisk: low\n\n## Must fix\n\n### M-1 -
                    wrong thing.\n";
 
 /// The cloud minimum (P12).
-const CLOUD_MIN: &str = "0.46.0";
+const CLOUD_MIN: &str = sbxm::backend::SBX_MIN;
 
 fn identity() -> sbxm::task::repo::Identity {
     sbxm::task::repo::Identity {

@@ -6,8 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-/// A temporary `sbx` that prints valid JSON and then `trailer`, on every call, and a config dir
-/// whose `min_sbx_version` makes `doctor` fail on its own.
+/// A temporary `sbx` that prints valid JSON and then `trailer`, on every call, and whose version,
+/// 0.46.0, is under sbxm's floor, so `doctor` fails on its own.
 fn setup(dir: &Path, trailer: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let bin = dir.join("bin");
     let config = dir.join("config");
@@ -22,7 +22,7 @@ fn setup(dir: &Path, trailer: &str) -> (std::path::PathBuf, std::path::PathBuf) 
     std::fs::write(
         config.join("config.toml"),
         format!(
-            "base_dir = \"{}\"\nprofiles_dir = \"{}\"\ndefault_profile = \"default\"\nmin_sbx_version = \"99.0.0\"\n\n[resources]\ncpus = 4\nmemory = \"8g\"\n",
+            "base_dir = \"{}\"\nprofiles_dir = \"{}\"\ndefault_profile = \"default\"\n\n[resources]\ncpus = 4\nmemory = \"8g\"\n",
             dir.join("base").display(),
             dir.join("profiles").display()
         ),

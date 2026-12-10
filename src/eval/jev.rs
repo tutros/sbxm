@@ -26,8 +26,9 @@ use crate::shared::files::{AgentFile, read_file_in};
 pub const HOST: &str = "api.typesafe.ai";
 /// The env var holding the placeholder inside the evaluator sandbox.
 pub const ENV: &str = "JEV_API_KEY";
-/// The `sbx` that spike S12 verified `secret set-custom` on (it is experimental).
-pub const MIN_SBX_VERSION: &str = "0.46.0";
+/// The `sbx` floor Jev checks (its custom secrets are experimental, spike S12): the one floor since
+/// decision 362 (6).
+pub const MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 
 /// What `sbxm run` checks for `[eval.jev]` before anything is written or created: the `sbx`
 /// version, the helper's existence (not run: `sbx` verifies it at `set-custom`), and that no

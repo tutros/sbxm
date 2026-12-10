@@ -103,7 +103,7 @@ fn worker_commits_lock(lock: &'static str) -> (String, FakeBackend) {
     let main = main_with_lock(&f);
     let workspace = f.env.base_dir().join("tasks").join("issue-41");
     let backend = FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE))
         .with_exec_output_matching(
             "cargo metadata",

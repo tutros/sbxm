@@ -1520,10 +1520,10 @@ mod cloud {
         let before = fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap();
         // Gone, and the cloud preflight of its rebuild now fails (`sbx` under the cloud minimum).
         let gone = cloud_backend_listing(&f.env.tmp.path().join("cloud-fs"), &id, &[CLEAN], false)
-            .with_version("0.45.0");
+            .with_version("0.55.1");
         let (result, _) = release(&f, spec, &gone);
         let err = format!("{:#}", result.unwrap_err());
-        assert!(err.contains("0.46.0"), "{err}");
+        assert!(err.contains("older than 0.55.2"), "{err}");
         assert!(gone.creates().is_empty());
         assert_eq!(
             fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap(),

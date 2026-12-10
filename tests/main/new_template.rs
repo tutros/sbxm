@@ -22,8 +22,8 @@ fn strict(profile: &str) -> String {
     profile.replace("[template]\n", "[template]\nstrict = true\n")
 }
 
-fn sbx_046() -> FakeBackend {
-    FakeBackend::default().with_version("0.46.0")
+fn sbx_min() -> FakeBackend {
+    FakeBackend::default().with_version(sbxm::backend::SBX_MIN)
 }
 
 /// Builds the template of `default` for claude and returns its tag.
@@ -80,7 +80,7 @@ fn last_common_kit(backend: &FakeBackend) -> String {
 fn a_matching_template_is_used_with_the_runtime_kit() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let tag = build_template(&env, &backend);
 
     let (result, warn) = new_demo(&env, &backend);
@@ -153,7 +153,7 @@ fn a_missing_template_is_refused_when_strict_and_installs_otherwise() {
 
     check_unusable(
         &env,
-        &sbx_046(),
+        &sbx_min(),
         "profile 'default' has no template for claude",
         "build one with `sbxm template build default`",
     );
@@ -163,12 +163,12 @@ fn a_missing_template_is_refused_when_strict_and_installs_otherwise() {
 fn a_template_whose_image_is_gone_counts_as_missing() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let built = sbx_046();
+    let built = sbx_min();
     build_template(&env, &built);
 
     check_unusable(
         &env,
-        &sbx_046(),
+        &sbx_min(),
         "profile 'default' has no template for claude",
         "build one with `sbxm template build default`",
     );
@@ -178,7 +178,7 @@ fn a_template_whose_image_is_gone_counts_as_missing() {
 fn a_template_with_a_changed_build_part_is_stale() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
     env.write_profile("default", &PROFILE.replace("ripgrep", "ripgrep jq"));
 
@@ -195,7 +195,7 @@ fn a_template_with_a_changed_build_part_is_stale() {
 fn a_runtime_change_does_not_make_the_template_stale() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let tag = build_template(&env, &backend);
     env.write_profile(
         "default",
@@ -218,14 +218,14 @@ fn a_runtime_change_does_not_make_the_template_stale() {
 fn an_sbx_older_than_the_template_minimum_counts_as_missing() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
-    let old = backend.with_version("0.45.0");
+    let old = backend.with_version("0.55.1");
 
     check_unusable(
         &env,
         &old,
-        "sbx 0.45.0 is older than 0.46.0, the version templates need",
+        "sbx 0.55.1 is older than 0.55.2, the version templates need",
         "upgrade sbx",
     );
 }
@@ -242,7 +242,7 @@ fn a_project_override_adding_build_inputs_cannot_use_the_template() {
     ] {
         let env = Env::new();
         env.write_profile("default", PROFILE);
-        let backend = sbx_046();
+        let backend = sbx_min();
         build_template(&env, &backend);
         let project = env.base_dir().join(".sbxm").join("demo");
         std::fs::create_dir_all(&project).unwrap();
@@ -305,7 +305,7 @@ fn a_template_sandbox_hashes_the_runtime_allow_list_and_an_install_one_does_not(
     env.write_profile("default", PROFILE);
     let without = FakeBackend::default();
     let install = hash_of(&env, &without, "one");
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
     let from_template = hash_of(&env, &backend, "two");
     assert_ne!(install, from_template, "the two variants differ");
@@ -327,7 +327,7 @@ fn a_template_sandbox_hashes_the_runtime_allow_list_and_an_install_one_does_not(
 fn strict_is_part_of_the_hash_of_both_variants() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
     let lax = hash_of(&env, &backend, "one");
 
@@ -373,7 +373,7 @@ fn running() -> Vec<SandboxInfo> {
 fn open_checks_a_template_sandbox_against_the_template_variant() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
     new_demo(&env, &backend).0.unwrap();
     let backend = backend.and_sandboxes(running());
@@ -389,7 +389,7 @@ fn open_checks_a_template_sandbox_against_the_template_variant() {
 fn open_hints_at_a_rebuild_once_a_template_is_ready_and_rebuild_uses_it() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     new_demo(&env, &backend).0.unwrap();
     let backend = backend.and_sandboxes(running());
     let (result, warn) = open_demo(&env, &backend, false);
@@ -418,7 +418,7 @@ fn open_hints_at_a_rebuild_once_a_template_is_ready_and_rebuild_uses_it() {
 fn a_strict_rebuild_without_a_usable_template_keeps_the_old_sandbox() {
     // Issue 272: the refusal comes before `new` removes the sandbox it replaces.
     let env = Env::new();
-    let backend = install_sandbox(&env, sbx_046());
+    let backend = install_sandbox(&env, sbx_min());
     let state_path = env.base_dir().join(".sbxm").join("demo").join("state.json");
     let state = std::fs::read_to_string(&state_path).unwrap();
     env.write_profile("default", &strict(PROFILE));
@@ -452,7 +452,7 @@ fn install_sandbox(env: &Env, backend: FakeBackend) -> FakeBackend {
 fn open_attaches_when_the_template_record_is_invalid() {
     // Issue 270: the readiness lookup only decides a hint (decision 208).
     let env = Env::new();
-    let backend = install_sandbox(&env, sbx_046());
+    let backend = install_sandbox(&env, sbx_min());
     let templates = env.base_dir().join(".sbxm").join("templates");
     std::fs::create_dir_all(&templates).unwrap();
     std::fs::write(templates.join("default-claude.json"), "not json").unwrap();
@@ -492,7 +492,7 @@ impl std::io::Write for BrokenPipe {
 fn open_attaches_when_the_recovery_warning_cannot_be_written() {
     // Issue 282: the warning is best-effort, so a failed write doesn't stop the attach.
     let env = Env::new();
-    let backend = install_sandbox(&env, sbx_046());
+    let backend = install_sandbox(&env, sbx_min());
     let templates = env.base_dir().join(".sbxm").join("templates");
     std::fs::create_dir_all(&templates).unwrap();
     std::fs::write(templates.join("default-claude.json"), "not json").unwrap();
@@ -513,7 +513,7 @@ fn open_attaches_when_the_recovery_warning_cannot_be_written() {
 fn open_attaches_when_template_ls_fails() {
     // Issue 270.
     let env = Env::new();
-    let backend = install_sandbox(&env, sbx_046());
+    let backend = install_sandbox(&env, sbx_min());
     build_template(&env, &backend);
     let backend = backend.failing_template_ls();
 
@@ -533,7 +533,7 @@ fn list_checks_a_template_sandbox_against_the_template_variant() {
     use sbxm::commands::list::{self, ConfigStatus};
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
     new_demo(&env, &backend).0.unwrap();
     let backend = backend.and_sandboxes(running());
@@ -569,7 +569,7 @@ fn a_strict_profile_refuses_a_harness_templates_do_not_support() {
     let harness = Harness::Antigravity;
     let env = Env::new();
     env.write_profile("default", &strict(PROFILE));
-    let backend = sbx_046().and_secrets(&["google"]);
+    let backend = sbx_min().and_secrets(&["google"]);
 
     let (result, _) = new_demo_with(&env, &backend, harness);
 
@@ -591,7 +591,7 @@ fn a_non_strict_profile_warns_and_installs_for_a_harness_templates_do_not_suppor
     let harness = Harness::Antigravity;
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046().and_secrets(&["google"]);
+    let backend = sbx_min().and_secrets(&["google"]);
 
     let (result, warn) = new_demo_with(&env, &backend, harness);
 
@@ -635,7 +635,7 @@ fn config_show_explains_a_template_sandbox_with_the_template_variant() {
     // Review PR 269 round 2 M-2.
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
     new_demo(&env, &backend).0.unwrap();
 
@@ -659,7 +659,7 @@ fn config_show_explains_a_template_sandbox_with_the_template_variant() {
 fn config_show_explains_an_install_sandbox_with_the_install_variant() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     new_demo(&env, &backend).0.unwrap();
 
     let (output, recorded) = show_demo(&env);
@@ -677,7 +677,7 @@ fn config_show_explains_an_install_sandbox_with_the_install_variant() {
 fn a_template_sandbox_whose_runtime_allow_list_changed_is_drift() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     build_template(&env, &backend);
     new_demo(&env, &backend).0.unwrap();
     let backend = backend.and_sandboxes(running());
@@ -698,7 +698,7 @@ fn build_warm_template(env: &Env, lock: &str) -> FakeBackend {
     std::fs::create_dir_all(&repo).unwrap();
     std::fs::write(repo.join("Cargo.toml"), "[package]\nname = \"app\"\n").unwrap();
     std::fs::write(repo.join("Cargo.lock"), lock).unwrap();
-    let backend = sbx_046().with_exec_output_matching(
+    let backend = sbx_min().with_exec_output_matching(
         "cargo metadata",
         sbxm::backend::ExecOutput {
             stdout: r#"{"packages":[{"name":"app"}],"version":1}"#.into(),
@@ -861,7 +861,7 @@ fn a_strict_codex_sandbox_denies_the_kits_extra_hosts_not_in_its_allow_list() {
         &strict(&PROFILE.replace("[\"crates.io\"]", "[\"crates.io\", \"github.com\"]")),
     );
     let denied: Vec<&str> = CODEX_EXTRA[1..].to_vec();
-    let backend = sbx_046().with_network_rules(codex_rules(&[], &denied));
+    let backend = sbx_min().with_network_rules(codex_rules(&[], &denied));
     build_codex_template(&env, &backend);
 
     new_codex(&env, &backend).unwrap();
@@ -882,7 +882,7 @@ fn a_strict_codex_sandbox_whose_kit_allows_an_unknown_host_is_removed_and_refuse
     let env = Env::new();
     env.write_profile("default", &strict(PROFILE));
     let backend =
-        sbx_046().with_network_rules(codex_rules(&["telemetry.example.com:443"], &CODEX_EXTRA));
+        sbx_min().with_network_rules(codex_rules(&["telemetry.example.com:443"], &CODEX_EXTRA));
     build_codex_template(&env, &backend);
 
     let err = new_codex(&env, &backend).unwrap_err();
@@ -918,7 +918,7 @@ fn a_host_the_kit_allows_but_a_rule_denies_or_the_allow_list_names_passes() {
             "[\"crates.io\", \"telemetry.example.com\"]",
         )),
     );
-    let backend = sbx_046().with_network_rules(codex_rules(
+    let backend = sbx_min().with_network_rules(codex_rules(
         &["telemetry.example.com:443", "crates.io:443"],
         &CODEX_EXTRA,
     ));
@@ -945,7 +945,7 @@ fn a_wildcard_in_the_allow_list_keeps_its_hosts_out_of_the_deny_rules() {
         "security.ubuntu.com",
         "ports.ubuntu.com",
     ];
-    let backend = sbx_046().with_network_rules(codex_rules(&[], &denied));
+    let backend = sbx_min().with_network_rules(codex_rules(&[], &denied));
     build_codex_template(&env, &backend);
 
     new_codex(&env, &backend).unwrap();
@@ -961,7 +961,7 @@ fn a_wildcard_in_the_allow_list_does_not_pass_an_unrelated_kit_host() {
         &strict(&PROFILE.replace("[\"crates.io\"]", WILDCARD_ALLOW)),
     );
     let denied = ["github.com", "registry.npmjs.org", "download.docker.com"];
-    let backend = sbx_046().with_network_rules(codex_rules(
+    let backend = sbx_min().with_network_rules(codex_rules(
         &["archive.ubuntu.com", "telemetry.example.com"],
         &denied,
     ));
@@ -978,9 +978,9 @@ fn a_wildcard_in_the_allow_list_does_not_pass_an_unrelated_kit_host() {
 fn strict_codex_template(env: &Env) -> FakeBackend {
     use sbxm::backend::SandboxBackend;
     env.write_profile("default", &strict(PROFILE));
-    let builder = sbx_046();
+    let builder = sbx_min();
     build_codex_template(env, &builder);
-    sbx_046().with_templates(builder.template_ls().unwrap())
+    sbx_min().with_templates(builder.template_ls().unwrap())
 }
 
 fn assert_removal_failed(message: &str) {
@@ -1061,7 +1061,7 @@ fn only_a_strict_codex_sandbox_gets_deny_rules_and_the_check() {
     ] {
         let env = Env::new();
         env.write_profile("default", &profile);
-        let backend = sbx_046();
+        let backend = sbx_min();
         template_build::run(
             &env.config_dir(),
             &template_build::Options {
@@ -1112,7 +1112,7 @@ fn a_strict_codex_sandbox_allowing_every_extra_host_is_still_checked() {
         "default",
         &strict(&PROFILE.replace("[\"crates.io\"]", &format!("[\"crates.io\", {all}]"))),
     );
-    let backend = sbx_046().with_network_rules(codex_rules(&["telemetry.example.com:443"], &[]));
+    let backend = sbx_min().with_network_rules(codex_rules(&["telemetry.example.com:443"], &[]));
     build_codex_template(&env, &backend);
 
     let err = new_codex(&env, &backend).unwrap_err();
@@ -1131,7 +1131,7 @@ fn a_strict_codex_sandbox_allowing_every_extra_host_is_still_checked() {
 fn strict_codex_with(rules: Vec<NetworkRule>) -> (Env, FakeBackend, anyhow::Result<()>) {
     let env = Env::new();
     env.write_profile("default", &strict(PROFILE));
-    let backend = sbx_046().with_network_rules(rules);
+    let backend = sbx_min().with_network_rules(rules);
     build_codex_template(&env, &backend);
     let result = new_codex(&env, &backend);
     (env, backend, result)

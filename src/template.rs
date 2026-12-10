@@ -15,9 +15,8 @@ use crate::kit;
 use crate::run::results::format_timestamp;
 use crate::shared::kind::Kind;
 
-/// The `sbx` version templates were tested with (spike S11); older is unsupported (decision 213).
-/// The global `min_sbx_version` stays for everything else.
-pub const MIN_SBX_VERSION: &str = "0.46.0";
+/// The `sbx` floor templates check (decision 213): the one floor since decision 362 (6).
+pub const MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 
 /// The largest lock file read from a commit (decision 236): a PR's head is written by someone
 /// else, so it is never read into memory whole without a bound.

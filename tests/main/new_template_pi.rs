@@ -65,7 +65,7 @@ fn rules_without_denies(hosts: &[&str]) -> Vec<NetworkRule> {
 
 fn backend(rules: Vec<NetworkRule>) -> FakeBackend {
     FakeBackend::default()
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_network_rules(rules)
 }
 

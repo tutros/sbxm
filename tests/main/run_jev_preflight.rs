@@ -1,5 +1,5 @@
 //! Issue 285 (decision 241): what `sbxm run` refuses for `[eval.jev]` before it writes anything
-//! or creates a sandbox: an `sbx` older than 0.46.0, a missing token helper, and a global custom
+//! or creates a sandbox: an `sbx` older than sbxm's floor, a missing token helper, and a global custom
 //! secret with the evaluator's env name and host.
 
 use crate::common;
@@ -59,16 +59,16 @@ fn refused(env: &Env, helper: &Path, backend: &FakeBackend) -> String {
 }
 
 fn fine() -> FakeBackend {
-    FakeBackend::with_secrets(&["anthropic"]).with_version("0.46.0")
+    FakeBackend::with_secrets(&["anthropic"]).with_version(sbxm::backend::SBX_MIN)
 }
 
 #[test]
-fn an_sbx_older_than_0_46_0_is_refused() {
+fn an_sbx_older_than_the_floor_is_refused() {
     let env = Env::new();
-    let backend = FakeBackend::with_secrets(&["anthropic"]).with_version("0.45.9");
+    let backend = FakeBackend::with_secrets(&["anthropic"]).with_version("0.55.1");
     let err = refused(&env, &helper(&env), &backend);
     assert!(
-        err.contains("0.45.9") && err.contains("0.46.0") && err.contains("eval.jev"),
+        err.contains("0.55.1") && err.contains("0.55.2") && err.contains("eval.jev"),
         "{err}"
     );
 }

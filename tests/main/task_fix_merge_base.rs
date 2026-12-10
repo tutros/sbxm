@@ -633,7 +633,7 @@ fn strict_backend(f: &Fixture, head: &str) -> FakeBackend {
         record::fix_id(7, head).unwrap()
     );
     backend(f, head, true, 0)
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching(
             "cargo metadata",
             ok(r#"{"packages":[{"name":"x"}],"version":1}"#),

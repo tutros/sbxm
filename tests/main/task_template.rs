@@ -105,8 +105,8 @@ fn strict(profile: &str) -> String {
     profile.replace("[template]\n", "[template]\nstrict = true\n")
 }
 
-fn sbx_046() -> FakeBackend {
-    task_fixture::backend().with_version("0.46.0")
+fn sbx_min() -> FakeBackend {
+    task_fixture::backend().with_version(sbxm::backend::SBX_MIN)
 }
 
 /// Builds the cold template of `default` for claude and returns its tag.
@@ -138,7 +138,7 @@ fn build_template(env: &Env, backend: &FakeBackend) -> String {
 fn an_issue_worker_is_created_from_the_profiles_template() {
     let f = task_fixture::fixture();
     f.env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let tag = build_template(&f.env, &backend);
     let (github, source) = (FakeGitHub::default(), task_fixture::source(&f));
 
@@ -166,7 +166,7 @@ fn an_issue_worker_is_created_from_the_profiles_template() {
 fn a_strict_profile_without_a_template_refuses_the_worker_before_its_sandbox() {
     let f = task_fixture::fixture();
     f.env.write_profile("default", &strict(PROFILE));
-    let backend = sbx_046();
+    let backend = sbx_min();
     let (github, source) = (FakeGitHub::default(), task_fixture::source(&f));
 
     let err = pipeline::prepare(
@@ -279,7 +279,7 @@ fn pr_7() -> PrInfo {
 
 fn pr_backend(f: &task_fixture::Fixture) -> FakeBackend {
     FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching("codex", task_fixture::ok(task_fixture::CODEX_DONE))
         // The warm build's own step, as in `tests/template_build.rs`.
         .with_exec_output_matching(
@@ -488,7 +488,7 @@ fn a_strict_codex_worker_whose_kit_widens_is_removed() {
     f.env.write_profile("default", &strict(PROFILE));
     // The kit allows `github.com` and no rule denies it.
     let backend = FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_network_rules(codex_rules(CODEX_WORKER, &[]));
     template_build::run(
         &f.env.config_dir(),
@@ -574,7 +574,7 @@ fn resume_backend(f: &task_fixture::Fixture) -> FakeBackend {
         vec!["Must-fix findings: 0\n\nNothing found.\n".to_owned()],
     );
     FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE))
         .with_exec_output_matching("codex", task_fixture::ok(task_fixture::CODEX_DONE))
         .with_exec_hook(move |sandbox, spec| {
@@ -732,7 +732,7 @@ fn a_worker_that_changes_the_lock_file_keeps_its_sandbox_and_a_strict_reviewer_i
         },
     );
     let backend = FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE))
         .with_exec_output_matching(
             "cargo metadata",
@@ -798,7 +798,7 @@ fn a_pr_head_with_a_lock_file_over_the_limit_refuses_a_strict_reviewer() {
 fn a_spec_worker_is_created_from_the_profiles_template() {
     let f = task_fixture::fixture();
     f.env.write_profile("default", PROFILE);
-    let backend = sbx_046();
+    let backend = sbx_min();
     let tag = build_template(&f.env, &backend);
     let spec = f.env.tmp.path().join("idea.md");
     fs::write(&spec, "Build a thing.\n").unwrap();
@@ -823,7 +823,7 @@ fn a_continued_pr_worker_whose_head_changes_the_lock_file_is_refused_when_strict
     let f = task_fixture::fixture();
     f.env.write_profile("default", &strict(PROFILE));
     let main = push_lock(&f, "main-lock", "version = 4\n", "refs/heads/main");
-    let backend = sbx_046().with_exec_output_matching(
+    let backend = sbx_min().with_exec_output_matching(
         "cargo metadata",
         task_fixture::ok(r#"{"packages":[{"name":"x"}],"version":1}"#),
     );
@@ -875,7 +875,7 @@ fn a_strict_reviewer_whose_template_differs_from_the_base_too_gets_it_rebuilt_fr
         vec!["Must-fix findings: 0\n\nNothing found.\n".to_owned()],
     );
     let backend = FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE))
         .with_exec_output_matching("codex", task_fixture::ok(task_fixture::CODEX_DONE))
         .with_exec_output_matching(

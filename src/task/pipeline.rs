@@ -52,10 +52,8 @@ pub const AGENT_DIR: &str = ".sbxm-task";
 /// A should-fix round's input in the task's folder (issue 510), for a retry of the round.
 const SHOULD_FIX_COPY: &str = "should-fix.md";
 
-/// The `sbx` version the cloud was spiked with (S14, S17, P2); older is refused for a cloud task
-/// (P12, decision 262). The counterpart of `template::MIN_SBX_VERSION`; the global
-/// `min_sbx_version` stays for everything else.
-pub const CLOUD_MIN_SBX_VERSION: &str = "0.46.0";
+/// The `sbx` floor a cloud task checks (P12, decision 262): the one floor since decision 362 (6).
+pub const CLOUD_MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 
 /// What every refusal of [`cloud_preflight`] ends with (decision 261).
 const LOCAL_INSTEAD: &str = "or run it here with `--local`";

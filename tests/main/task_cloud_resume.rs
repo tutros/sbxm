@@ -156,12 +156,12 @@ fn resume_of_a_cloud_task_whose_preflight_now_fails_changes_nothing() {
     let (f, spec, id) = failed_cloud_task();
     let before = std::fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap();
     let gone = cloud_backend_listing(&f.env.tmp.path().join("cloud-fs"), &id, &[CLEAN], false)
-        .with_version("0.45.0");
+        .with_version("0.55.1");
 
     let ran = resume(&f, spec, &gone);
 
     let err = format!("{:#}", ran.result.unwrap_err());
-    assert!(err.contains("0.46.0"), "{err}");
+    assert!(err.contains("older than 0.55.2"), "{err}");
     assert!(gone.log().is_empty(), "{:?}", gone.log());
     assert_eq!(
         std::fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap(),

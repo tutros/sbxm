@@ -32,7 +32,7 @@ fn strict(profile: &str) -> String {
 
 fn backend() -> FakeBackend {
     FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_default_exec_output(ExecOutput {
             stdout: CLAUDE_PONG.into(),
             stderr: String::new(),
