@@ -6104,8 +6104,9 @@ fn release_cloud_sandbox(env: &TaskEnv, prepared: &mut Prepared, sandbox: &str) 
 /// The task stops (ready, or for any reason): its cloud worker sandbox goes now (P5 (d),
 /// decision 263), then its scoped secrets; nothing for a local task.
 /// [`stop_cloud_worker`], except for a task held before its review (issue 727): its cloud worker
-/// sandbox is only stopped, and kept for its release within its lifetime; one gone by then is
-/// made again from the saved branch, as `task resume` makes it.
+/// sandbox is only stopped, and kept for its release; one gone by then is made again from the
+/// saved branch, as `task resume` makes it. On `sbx` 0.55.2 a stopped cloud sandbox's TTL is
+/// paused, so it never expires, and the task's log says so (milestone 6, P3).
 pub(super) fn stop_or_keep_cloud_worker(env: &TaskEnv, prepared: &mut Prepared) {
     if super::hold::waiting(&prepared.record).is_none() {
         return stop_cloud_worker(env, prepared);
@@ -6118,7 +6119,8 @@ pub(super) fn stop_or_keep_cloud_worker(env: &TaskEnv, prepared: &mut Prepared) 
     }
     match env.backend.stop(&sandbox) {
         Ok(()) => prepared.events.push(format!(
-            "{}: its cloud sandbox {sandbox} is stopped and kept while it is held",
+            "{}: its cloud sandbox {sandbox} is stopped and kept while it is held; a stopped \
+             cloud sandbox never expires: its release or `sbxm task rm` removes it",
             prepared.record.id
         )),
         Err(e) => prepared.warnings.push(format!(

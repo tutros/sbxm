@@ -1460,6 +1460,16 @@ mod cloud {
         let held = task_record(&f, &id);
         assert_eq!(held.stage, Stage::Held);
         assert!(held.has_open_sandbox(&worker), "{:?}", held.sandboxes);
+        // Milestone 6 slice 2 (P3): a stopped cloud sandbox never expires on `sbx` 0.55.2, and the
+        // task's log says so, with what removes it.
+        let said = prepared.events.join("\n");
+        assert!(
+            said.contains(&format!(
+                "{id}: its cloud sandbox {worker} is stopped and kept while it is held; a stopped \
+                 cloud sandbox never expires: its release or `sbxm task rm` removes it"
+            )),
+            "{said}"
+        );
         (f, spec, id)
     }
 
