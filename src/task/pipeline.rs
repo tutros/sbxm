@@ -2725,6 +2725,19 @@ fn plan_cloud_sandbox(
     })
 }
 
+/// What a cloud create allows (decision 361, P1 of milestone 6): the profile's whole allow list,
+/// which its kit's install steps need too, then `harness`'s provider hosts, each host once.
+fn cloud_allows(profile: &Profile, harness: Harness) -> Vec<String> {
+    let mut allows: Vec<String> = Vec::new();
+    let provider = harness.provider_hosts().iter().map(|h| (*h).to_owned());
+    for host in profile.network.allow.iter().cloned().chain(provider) {
+        if !allows.contains(&host) {
+            allows.push(host);
+        }
+    }
+    allows
+}
+
 impl SandboxPlan {
     /// Creates the cloud sandbox `sandbox`: no workspace, the profile's two kits in order
     /// (decision 254), deleted by the cloud after `ttl` (decision 259).
@@ -2748,7 +2761,7 @@ impl SandboxPlan {
                     kits: self.kits.dirs.clone(),
                     template: None,
                     deny_network: Vec::new(),
-                    allow_network: Vec::new(),
+                    allow_network: cloud_allows(&self.profile, harness),
                     ttl: Some(ttl),
                 },
                 Some(log),

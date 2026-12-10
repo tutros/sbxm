@@ -316,6 +316,34 @@ fn the_config_alone_starts_a_cloud_task() {
     assert_eq!(backend.creates()[0].workspace, None);
 }
 
+/// Under the account's deny-all a cloud sandbox reaches only what its create allows (decision
+/// 361, P1): the profile's whole allow list, which the kit's install steps need too, then the
+/// worker harness's provider hosts, each host once.
+#[test]
+fn a_cloud_create_allows_the_profiles_hosts_then_the_harness_provider_hosts_once() {
+    let f = fixture_with(LOCAL_TOML);
+    f.env.write_profile(
+        "default",
+        "[network]\nallow = [\"crates.io\", \"api.anthropic.com\", \"example.com:8080\"]\n",
+    );
+    let id = spec_id(&f);
+    let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id);
+
+    let (result, _) = start_spec(&f, &backend, Some(Location::Cloud));
+
+    result.unwrap();
+    assert_eq!(
+        backend.creates()[0].allow_network,
+        [
+            "crates.io",
+            "api.anthropic.com",
+            "example.com:8080",
+            "claude.ai",
+            "console.anthropic.com"
+        ]
+    );
+}
+
 /// The biggest `result.md` brought to the host (the pipeline's `RESULT_CAP`).
 const RESULT_CAP: usize = 1024 * 1024;
 

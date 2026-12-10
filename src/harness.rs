@@ -40,6 +40,25 @@ const ANTIGRAVITY_KIT: &str =
 /// 2026-10-24): without `--model`, `agy` picks its own and its output never names it.
 const ANTIGRAVITY_DEFAULT_MODEL: &str = "gemini-3.8-flash-medium";
 
+/// The Anthropic hosts of the `claude` agent's built-in list (S17, decision 264).
+const CLAUDE_PROVIDER_HOSTS: [&str; 3] =
+    ["api.anthropic.com", "claude.ai", "console.anthropic.com"];
+
+/// The OpenAI hosts the built-in `codex` kit allows (decision 221); S19 part 2 reached the
+/// provider with all six under deny-all.
+const CODEX_PROVIDER_HOSTS: [&str; 6] = [
+    "api.openai.com",
+    "openai.com",
+    "auth.openai.com",
+    "chatgpt.com",
+    "files.openai.com",
+    "releases.openai.com",
+];
+
+/// The Anthropic hosts the built-in `pi` kit allows: the provider host (decision 323; provider
+/// secret `anthropic`) and the host Pi refreshes its OAuth token on (decision 324).
+const PI_PROVIDER_HOSTS: [&str; 2] = ["api.anthropic.com", "platform.claude.com"];
+
 /// `sbx` 0.55 writes a kit's `agent-context@2` body to a file nothing links into what the agent
 /// reads (decision 367); every create and `doctor` say so.
 pub const REFERENCE_UNDELIVERED: &str =
@@ -70,6 +89,18 @@ impl Harness {
             Harness::Claude | Harness::Pi => "anthropic",
             Harness::Codex => "openai",
             Harness::Antigravity => "google",
+        }
+    }
+
+    /// The hosts this harness's provider calls reach, without a port (P1 of milestone 6): a cloud
+    /// sandbox under deny-all reaches them only through its create's allows (decision 361). None
+    /// for Antigravity, which sbxm knows no list for.
+    pub fn provider_hosts(self) -> &'static [&'static str] {
+        match self {
+            Harness::Claude => &CLAUDE_PROVIDER_HOSTS,
+            Harness::Codex => &CODEX_PROVIDER_HOSTS,
+            Harness::Pi => &PI_PROVIDER_HOSTS,
+            Harness::Antigravity => &[],
         }
     }
 

@@ -496,17 +496,6 @@ fn added_build_input(profile: &Profile, merged: &Profile) -> Option<&'static str
     }
 }
 
-/// The OpenAI hosts the built-in `codex` kit allows, which a strict `codex` sandbox keeps (decision
-/// 221).
-const CODEX_PROVIDER_HOSTS: [&str; 6] = [
-    "api.openai.com",
-    "openai.com",
-    "auth.openai.com",
-    "chatgpt.com",
-    "files.openai.com",
-    "releases.openai.com",
-];
-
 /// The other hosts the built-in `codex` kit allows (`sbx` 0.46.0, decision 221(a)). They can't be
 /// read before the sandbox exists, so sbxm keeps the list; [`check_kit_rules`] catches a newer
 /// kit that adds one.
@@ -522,24 +511,20 @@ const CODEX_EXTRA_HOSTS: [&str; 9] = [
     "ports.ubuntu.com",
 ];
 
-/// The Anthropic hosts the built-in `pi` kit allows, which a strict `pi` sandbox keeps: the
-/// provider host (decision 323; provider secret `anthropic`) and the host Pi refreshes its OAuth
-/// token on (decision 324). Hosts without a port, as [`check_kit_rules`] compares them.
-const PI_PROVIDER_HOSTS: [&str; 2] = ["api.anthropic.com", "platform.claude.com"];
-
 /// The other host the built-in `pi` kit allows (`sbx` 0.46.0, the real check of issue #266,
 /// decisions 323 and 324), written as the kit's rule writes it. Like [`CODEX_EXTRA_HOSTS`], sbxm
 /// keeps the list and [`check_kit_rules`] catches a newer kit that adds one.
 const PI_EXTRA_HOSTS: [&str; 1] = ["registry.npmjs.org"];
 
-/// The provider hosts and the extra hosts of the kit of a harness whose strict sandboxes sbxm
-/// can hold to their allow list (decisions 221, 323); `None` for any other harness.
+/// The provider hosts ([`Harness::provider_hosts`]) and the extra hosts of the kit of a harness
+/// whose strict sandboxes sbxm can hold to their allow list (decisions 221, 323); `None` for any
+/// other harness.
 fn strict_kit_hosts(
     harness: Harness,
 ) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match harness {
-        Harness::Codex => Some((&CODEX_PROVIDER_HOSTS, &CODEX_EXTRA_HOSTS)),
-        Harness::Pi => Some((&PI_PROVIDER_HOSTS, &PI_EXTRA_HOSTS)),
+        Harness::Codex => Some((harness.provider_hosts(), &CODEX_EXTRA_HOSTS)),
+        Harness::Pi => Some((harness.provider_hosts(), &PI_EXTRA_HOSTS)),
         Harness::Claude | Harness::Antigravity => None,
     }
 }
@@ -650,17 +635,11 @@ pub fn check_kit_rules(
     Ok(())
 }
 
-/// The Anthropic hosts of the `claude` agent's built-in list (S17), which a strict `claude` cloud
-/// sandbox keeps (P9 (a), decision 264).
-const CLAUDE_PROVIDER_HOSTS: [&str; 3] =
-    ["api.anthropic.com", "claude.ai", "console.anthropic.com"];
-
 /// The provider hosts a strict cloud sandbox of `harness` keeps besides `[template].allow` (P9
 /// (a), decision 264); `None` for a harness sbxm knows no list for.
 fn cloud_provider_hosts(harness: Harness) -> Option<&'static [&'static str]> {
     match harness {
-        Harness::Claude => Some(&CLAUDE_PROVIDER_HOSTS),
-        Harness::Codex => Some(&CODEX_PROVIDER_HOSTS),
+        Harness::Claude | Harness::Codex => Some(harness.provider_hosts()),
         Harness::Pi | Harness::Antigravity => None,
     }
 }
