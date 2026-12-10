@@ -23,7 +23,7 @@ fn fake_sbx(dir: &Path) -> std::path::PathBuf {
          printf '%s' \"${LOG_ENV}\" > \"{seen}\"\n\
          case \"$*\" in\n\
          *version*) echo '{{\"client\":{{\"version\":\"v0.55.2\"}}}}';;\n\
-         *) echo '{{\"sandboxes\":[]}}';;\n\
+         *) echo '[]';;\n\
          esac\n",
         sbxm = env!("CARGO_BIN_EXE_sbxm"),
         captured = dir.join("captured").display(),

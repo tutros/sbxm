@@ -1005,22 +1005,13 @@ fn parse_template_ls(json: &str) -> Result<Vec<TemplateImage>> {
     Ok(ls.images)
 }
 
+/// `sbx ls --json` (local or `--cloud`) is a bare array on 0.55.2 (S19 part 2).
 fn parse_ls(json: &str) -> Result<Vec<SandboxInfo>> {
-    #[derive(Deserialize)]
-    struct Ls {
-        sandboxes: Vec<SandboxInfo>,
-    }
-    let ls: Ls = parse_json(json, "sbx ls --json")?;
-    Ok(ls.sandboxes)
+    parse_json(json, "sbx ls --json")
 }
 
 fn parse_ls_detailed(json: &str) -> Result<Vec<SandboxDetail>> {
-    #[derive(Deserialize)]
-    struct Ls {
-        sandboxes: Vec<SandboxDetail>,
-    }
-    let ls: Ls = parse_json(json, "sbx ls --json")?;
-    Ok(ls.sandboxes)
+    parse_json(json, "sbx ls --json")
 }
 
 /// A local create mounts the workspace and names the skills store; a cloud create has neither (S14
@@ -1176,7 +1167,9 @@ mod tests {
 mod ls_tests {
     use super::*;
 
-    /// First entry captured from `sbx ls --json` (v0.43.0); second added in the same shape.
+    /// `sbx ls --json` is a bare array on 0.55.2 (S19 part 2). The entry fields are from a 0.43.0
+    /// capture: a local entry can't be captured on 0.55.2 on this PC (decision 344), so the
+    /// second PC's checks confirm them (milestone 6, §6).
     const SBX_LS: &str = include_str!("fixtures/sbx-ls.json");
 
     #[test]
@@ -1854,6 +1847,7 @@ mod cloud_tests {
 
     const CLOUD_LS: &str = include_str!("fixtures/sbx-cloud-ls.json");
     const CLOUD_LS_EMPTY: &str = include_str!("fixtures/sbx-cloud-ls-empty.json");
+    const CLOUD_LS_STOPPED: &str = include_str!("fixtures/sbx-cloud-ls-stopped.json");
     const CP_NOT_FOUND: &str = include_str!("fixtures/sbx-cloud-cp-not-found.txt");
     const CP_SYMLINK: &str = include_str!("fixtures/sbx-cloud-cp-symlink-refused.txt");
 
@@ -2022,7 +2016,7 @@ mod cloud_tests {
         assert_eq!(
             parse_ls(CLOUD_LS).unwrap(),
             [SandboxInfo {
-                name: "sbxm-p2-capture".into(),
+                name: "sbxm-m6-capture".into(),
                 agent: "shell".into(),
                 status: "running".into(),
             }]
@@ -2037,21 +2031,39 @@ mod cloud_tests {
         assert_eq!(
             parse_ls_detailed(CLOUD_LS).unwrap(),
             [SandboxDetail {
-                name: "sbxm-p2-capture".into(),
+                name: "sbxm-m6-capture".into(),
                 status: "running".into(),
                 cpus: Some(2),
                 memory_mib: Some(4096),
-                expires_at: Some("2026-10-24T09:02:21.604457Z".into()),
-                created_at: Some("2026-10-24T08:02:25.656712Z".into()),
+                expires_at: Some("2026-12-10T01:34:12.431484Z".into()),
+                created_at: Some("2026-12-10T01:19:11.368035Z".into()),
+                ttl_paused: false,
             }]
         );
         assert_eq!(parse_ls_detailed(CLOUD_LS_EMPTY).unwrap(), []);
     }
 
+    // Milestone 6 slice 2 (P3): a stopped cloud sandbox has `ttl_paused: true` and no
+    // `expires_at` on 0.55.2; captured while it was still `stopping`.
+    #[test]
+    fn a_stopped_cloud_ls_entry_has_its_ttl_paused_and_no_expiry() {
+        assert_eq!(
+            parse_ls_detailed(CLOUD_LS_STOPPED).unwrap(),
+            [SandboxDetail {
+                name: "sbxm-m6-capture".into(),
+                status: "stopping".into(),
+                cpus: Some(2),
+                memory_mib: Some(4096),
+                expires_at: None,
+                created_at: Some("2026-12-10T01:19:11.368035Z".into()),
+                ttl_paused: true,
+            }]
+        );
+    }
+
     #[test]
     fn a_local_ls_entry_without_shape_or_expiry_parses_with_none() {
-        let json = r#"{"sandboxes": [{"name": "sbxm-a-claude", "agent": "claude",
-            "status": "running"}]}"#;
+        let json = r#"[{"name": "sbxm-a-claude", "agent": "claude", "status": "running"}]"#;
         assert_eq!(
             parse_ls_detailed(json).unwrap(),
             [SandboxDetail {
@@ -2061,7 +2073,17 @@ mod cloud_tests {
                 memory_mib: None,
                 expires_at: None,
                 created_at: None,
+                ttl_paused: false,
             }]
+        );
+    }
+
+    #[test]
+    fn the_0_46_ls_wrapper_is_refused() {
+        let err = parse_ls(r#"{"sandboxes": []}"#).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("unexpected `sbx ls --json` output"),
+            "{err:#}"
         );
     }
 

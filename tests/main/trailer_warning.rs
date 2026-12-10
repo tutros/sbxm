@@ -14,7 +14,7 @@ fn setup(dir: &Path, trailer: &str) -> (std::path::PathBuf, std::path::PathBuf) 
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(&config).unwrap();
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in\n*version*) echo '{{\"client\":{{\"version\":\"v0.46.0\"}}}}';;\n*) echo '{{\"sandboxes\":[]}}';;\nesac\nprintf '%s\\n' '{trailer}'\n"
+        "#!/bin/sh\ncase \"$*\" in\n*version*) echo '{{\"client\":{{\"version\":\"v0.46.0\"}}}}';;\n*) echo '[]';;\nesac\nprintf '%s\\n' '{trailer}'\n"
     );
     let sbx = bin.join("sbx");
     std::fs::write(&sbx, script).unwrap();

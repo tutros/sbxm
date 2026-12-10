@@ -49,6 +49,7 @@ pub trait SandboxBackend: Send + Sync {
                 cpus: None,
                 memory_mib: None,
                 expires_at: None,
+                ttl_paused: false,
                 created_at: None,
             })
             .collect())
@@ -65,6 +66,7 @@ pub trait SandboxBackend: Send + Sync {
                 cpus: None,
                 memory_mib: None,
                 expires_at: None,
+                ttl_paused: false,
                 created_at: None,
             })
             .collect())
@@ -319,6 +321,10 @@ pub struct SandboxDetail {
     /// shows a local sandbox's age from (issue 92).
     #[serde(default)]
     pub created_at: Option<String>,
+    /// A stopped cloud sandbox's TTL is paused (`sbx` 0.55.2, S19 part 2): it has no
+    /// `expires_at` and never expires (milestone 6, P3). `false` when `sbx` leaves it out.
+    #[serde(default)]
+    pub ttl_paused: bool,
 }
 
 /// What [`SandboxBackend::copy_out`] found at the sandbox's path.

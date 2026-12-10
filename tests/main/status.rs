@@ -724,6 +724,7 @@ fn cloud_box(
         memory_mib,
         expires_at: expires.map(str::to_owned),
         created_at: None,
+        ttl_paused: false,
     }
 }
 

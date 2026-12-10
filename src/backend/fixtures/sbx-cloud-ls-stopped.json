@@ -1,0 +1,13 @@
+[
+  {
+    "name": "sbxm-m6-capture",
+    "id": "sbx_001fakefakefakefakefakefake0",
+    "agent": "shell",
+    "status": "stopping",
+    "cpus": 2,
+    "memory_mib": 4096,
+    "image": "docker.io/sbx/shell@sha256:ce1041974cb91f1337116e91ff16675d298f1e158e2b79c2cd7c2dac72dcc280",
+    "created_at": "2026-12-10T01:19:11.368035Z",
+    "ttl_paused": true
+  }
+]

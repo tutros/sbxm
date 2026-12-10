@@ -48,6 +48,7 @@ fn local(name: &str, status: &str, created_at: Option<&str>) -> SandboxDetail {
         memory_mib: None,
         expires_at: None,
         created_at: created_at.map(str::to_owned),
+        ttl_paused: false,
     }
 }
 

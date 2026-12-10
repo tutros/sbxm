@@ -1008,6 +1008,7 @@ impl SandboxBackend for FakeBackend {
                     cpus: None,
                     memory_mib: None,
                     expires_at: None,
+                    ttl_paused: false,
                     created_at: None,
                 });
             }
@@ -1030,6 +1031,7 @@ impl SandboxBackend for FakeBackend {
                 cpus: None,
                 memory_mib: None,
                 expires_at: None,
+                ttl_paused: false,
             })
             .collect())
     }

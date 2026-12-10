@@ -1060,6 +1060,7 @@ fn cloud_box(name: &str, expires_at: &str) -> SandboxDetail {
         memory_mib: Some(4096),
         expires_at: Some(expires_at.to_owned()),
         created_at: None,
+        ttl_paused: false,
     }
 }
 
