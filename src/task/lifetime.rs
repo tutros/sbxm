@@ -76,9 +76,16 @@ pub fn reviewer_ttl(config: &TaskConfig) -> Result<Duration> {
         })
 }
 
-/// `ttl` rounded up to whole minutes; `None` past what a `Duration` holds.
+/// The longest TTL `sbx` 0.55 takes (S19 part 2): a longer one is capped there, and the task's
+/// own time limits still apply (P2 of milestone 6).
+const MAX_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// `ttl` rounded up to whole minutes, at most [`MAX_TTL`]; `None` past what a `Duration` holds.
 fn rounded(ttl: Duration) -> Option<Duration> {
-    whole_minutes(ttl).checked_mul(60).map(Duration::from_secs)
+    let minutes = whole_minutes(ttl)
+        .checked_mul(60)
+        .map(Duration::from_secs)?;
+    Some(minutes.min(MAX_TTL))
 }
 
 /// The waits before each retry of a removal that `sbx` says to retry (P6 (a), decision 262): up
@@ -128,10 +135,16 @@ pub fn remove_sandbox(
     }
 }
 
-/// The line the screen and `run.log` show at a cloud create (decision 265).
+/// The line the screen and `run.log` show at a cloud create (decision 265); at [`MAX_TTL`] it says
+/// that is `sbx`'s limit (P2 of milestone 6).
 pub fn created_line(name: &str, role: SandboxRole, ttl: Duration) -> String {
+    let limit = if ttl >= MAX_TTL {
+        ", sbx's limit; the task's time limits still apply"
+    } else {
+        ""
+    };
     format!(
-        "cloud sandbox {name} created ({}, TTL {})",
+        "cloud sandbox {name} created ({}, TTL {}{limit})",
         role.name(),
         ttl_arg(ttl)
     )
