@@ -508,8 +508,9 @@ fn pi_mandatory_instructions_against_real_sbx() {
     .unwrap();
 
     let ls = Command::new("sbx").args(["ls", "--json"]).output().unwrap();
+    // A bare array on sbx 0.55.2 (S19 part 2).
     let ls: serde_json::Value = serde_json::from_slice(&ls.stdout).unwrap();
-    let entry = ls["sandboxes"]
+    let entry = ls
         .as_array()
         .unwrap()
         .iter()
@@ -965,8 +966,9 @@ fn antigravity_sandbox_against_real_sbx() {
     .unwrap();
 
     let ls = Command::new("sbx").args(["ls", "--json"]).output().unwrap();
+    // A bare array on sbx 0.55.2 (S19 part 2).
     let ls: serde_json::Value = serde_json::from_slice(&ls.stdout).unwrap();
-    let entry = ls["sandboxes"]
+    let entry = ls
         .as_array()
         .unwrap()
         .iter()
