@@ -654,6 +654,32 @@ fn projects_are_checked_with_their_recorded_profile() {
     );
 }
 
+/// Decision 367, slice 3 review SF3: a project's `sandbox.toml` can set
+/// reference instructions too, and `new` warns for that sandbox.
+#[test]
+fn doctor_warns_about_a_projects_reference_instructions() {
+    let env = Env::new();
+    env.run("demo", &FakeBackend::default()).unwrap();
+    write_project_config(&env, "[instructions]\nreference = \"ref.md\"\n");
+    std::fs::write(
+        env.base_dir().join(".sbxm").join("demo").join("ref.md"),
+        "Style guide.\n",
+    )
+    .unwrap();
+
+    let report = report(&env, &FakeBackend::default());
+
+    assert!(!report.failed(), "{}", report.render());
+    assert!(
+        report.render().contains(
+            "warn project demo (claude, profile 'default'): instructions.reference is set, but \
+             sbx 0.55 doesn't deliver it to the agent (issue #748); remove it to silence this\n"
+        ),
+        "{}",
+        report.render()
+    );
+}
+
 #[test]
 fn broken_project_config_fails() {
     let env = Env::new();

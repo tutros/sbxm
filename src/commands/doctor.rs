@@ -562,10 +562,19 @@ fn check_configs(
                         Some(&metadata_dir),
                         backend,
                         &mut stored,
-                    )
+                    )?;
+                    Ok(p.reference_instructions.is_some())
                 });
             match result {
-                Ok(()) => report.pass(label),
+                Ok(reference) => {
+                    report.pass(label.clone());
+                    if reference {
+                        report.warn(format!(
+                            "{label}: {} (issue #748); remove it to silence this",
+                            crate::harness::REFERENCE_UNDELIVERED
+                        ));
+                    }
+                }
                 Err(err) => report.fail(format!("{label}: {err:#}")),
             }
         }
