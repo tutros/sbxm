@@ -1,6 +1,6 @@
 # Milestone 6: move sbxm to `sbx` 0.55.2
 
-Issue #740. Decisions [334]-[344] and [353]-[362]. Planned 2026-12-08. Built by hand in sessions on this PC, cloud only [344](3); local checks on the second PC [344](2).
+Issue #740. Decisions [334]-[344] and [353]-[363]. Planned 2026-12-08. Slices 1-4 built by hand in sessions on this PC, cloud only [344](3); slices 5-7 as cloud tasks into the milestone branch, 5 and 6 at once [363]; local checks on the second PC [344](2).
 
 ## 1. Goal
 
@@ -65,7 +65,7 @@ P1-P5 confirmed 2026-12-08, P6-P9 on 2026-12-09 (PR 747's review), all recorded 
 6. **Refusals for what's deferred** (S): templates and strict profiles (P7), Pi, Antigravity, Jev; the three follow-up issues filed first so the messages name them. Done: a test per refusal.
 7. **Docs** (S): `README.md`, `docs/workflow.md`, `AGENTS.md`'s architecture lines (v3 kits, 0.55.2), the S19 write-up (#740's follow-up). Done: the docs review finds no stale 0.46/v2 claim.
 
-Then one full review of the branch, the user merges, then the switch-over day.
+From slice 5 on, each slice is an `sbxm task run --base milestone-6` cloud task from a binary built from the branch, finished as a PR into `milestone-6` [363]; slices 5 and 6 run at once, and slice 7 waits for both. Then one full review of the branch, the user merges, then the switch-over day.
 
 ## 6. Manual end-to-end checklist (switch-over day [344](5))
 

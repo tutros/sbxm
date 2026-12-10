@@ -152,6 +152,10 @@ Decisions 353-361: `sdlc/decisions/` (cloud-only PCs [353][354]; sbxm's own buil
 
 Decision 362: `sdlc/decisions/` (P1-P5 of `sdlc/milestone-6.md`: provider hosts in the harness adapters, the 24-hour TTL cap, stopped cloud sandboxes never expire, `BUILDX_BUILDER` on every `sbx` call, 0.55.2 fixtures only; amended 2026-12-09 after PR 747's review with parts 6-9: `min_sbx_version` ignored, strict profiles refused, `doctor`'s deny-all check, the kit keeps its runtime allow list, four cloud errors recaptured).
 
+## Round 31: milestone 6 moves to cloud workers (2026-12-09, issue #740)
+
+Decision 363: `sdlc/decisions/` (after slice 4, the remaining slices run as cloud tasks with `--base milestone-6`, each a PR into the milestone branch; slices 5 and 6 at once, 7 after; amends 344 (3)).
+
 ## Open research spikes
 - **S1–S4:** Done 2026-09-24; see "Spike results" below.
 - **S6:** Done 2026-09-24 (partial); spec `sdlc/spikes/S6.md`, evidence `sdlc/spikes/S6-results.md`, conclusions in decisions 48 and 49.
