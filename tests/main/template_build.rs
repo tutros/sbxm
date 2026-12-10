@@ -223,7 +223,7 @@ fn the_build_sandbox_gets_the_install_steps_and_the_build_allow_list() {
     let seen = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let hook_seen = seen.clone();
     let backend = sbx_min().with_create_hook(move |spec| {
-        let common = std::fs::read_to_string(spec.kits[0].join("spec.yaml")).unwrap();
+        let common = std::fs::read_to_string(spec.kits[0].join("kit.yaml")).unwrap();
         *hook_seen.lock().unwrap() = common;
         let ws = spec.workspace.as_ref().unwrap();
         assert!(ws.is_dir(), "{}", ws.display());

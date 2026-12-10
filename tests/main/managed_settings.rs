@@ -33,9 +33,10 @@ fn with_managed_settings(env: &Env, settings: &str) {
     write_profile_file(env, "claude/managed.json", settings);
 }
 
+/// The harness kit's `lifecycle@1` config, as JSON.
 fn harness_spec(env: &Env) -> serde_json::Value {
-    let text = std::fs::read_to_string(env.harness_kit_dir("demo").join("spec.yaml")).unwrap();
-    serde_norway::from_str(&text).unwrap()
+    let config = common::kit_capability(&env.harness_kit_dir("demo"), "lifecycle@1");
+    serde_json::to_value(config).unwrap()
 }
 
 /// The shell command that writes `json` to the managed settings file.
@@ -92,9 +93,12 @@ fn managed_settings_are_written_by_a_root_install_step() {
     env.run("demo", &FakeBackend::default()).unwrap();
 
     let spec = harness_spec(&env);
-    let install = spec["setup"]["install"].as_array().unwrap();
+    let install = spec["install"].as_array().unwrap();
     assert_eq!(install.len(), 1);
     assert_eq!(install[0]["user"], "0");
+    // sbxm's own step reads no variables, so it declares none (decision 364
+    // covers the profile's steps only).
+    assert!(install[0].get("env").is_none(), "{}", install[0]);
     assert_eq!(
         install[0]["description"],
         "sbxm: write Claude managed settings"
@@ -115,7 +119,7 @@ fn dollar_signs_are_escaped() {
     env.run("demo", &FakeBackend::default()).unwrap();
 
     assert_eq!(
-        harness_spec(&env)["setup"]["install"][0]["command"],
+        harness_spec(&env)["install"][0]["command"],
         // The JSON escape for `$`, built from char 92 so no tool decodes it.
         install_command(
             &r#"{"env":{"GREETING":"<D>{{ x }} <D>HOME"}}"#
@@ -138,7 +142,7 @@ fn project_managed_settings_replace_the_profiles() {
     env.run("demo", &FakeBackend::default()).unwrap();
 
     assert_eq!(
-        harness_spec(&env)["setup"]["install"][0]["command"],
+        harness_spec(&env)["install"][0]["command"],
         install_command(r#"{"from":"project"}"#)
     );
 }

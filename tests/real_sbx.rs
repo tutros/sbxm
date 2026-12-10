@@ -1918,7 +1918,7 @@ fn run_kits_validate_against_real_sbx() {
     assert_eq!(run.harnesses.len(), 3);
     for kit in &run.harnesses {
         assert_eq!(kit.dirs.len(), 2);
-        assert!(kit.dirs.iter().all(|d| d.join("spec.yaml").is_file()));
+        assert!(kit.dirs.iter().all(|d| d.join("kit.yaml").is_file()));
     }
     assert_eq!(
         (run.resources.cpus, run.resources.memory.as_str()),

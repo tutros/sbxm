@@ -113,6 +113,37 @@ impl Env {
     }
 }
 
+/// A generated kit's `kit.yaml`, parsed.
+pub fn kit_yaml(dir: &Path) -> serde_norway::Value {
+    let text = std::fs::read_to_string(dir.join("kit.yaml")).unwrap();
+    serde_norway::from_str(&text).unwrap()
+}
+
+/// The `config` of the capability `type` (e.g. `lifecycle@1`, without the
+/// `com.docker.sandbox/` prefix) in the kit at `dir`, or `Null` when the kit
+/// doesn't declare it.
+pub fn kit_capability(dir: &Path, kind: &str) -> serde_norway::Value {
+    let full = format!("com.docker.sandbox/{kind}");
+    kit_yaml(dir)["capabilities"]
+        .as_sequence()
+        .into_iter()
+        .flatten()
+        .find(|c| c["type"].as_str() == Some(full.as_str()))
+        .map(|c| c["config"].clone())
+        .unwrap_or(serde_norway::Value::Null)
+}
+
+/// The content of the `lifecycle@1` file the kit at `dir` writes to `path`
+/// (absolute, e.g. `/home/agent/.codex/AGENTS.md`), if it writes one.
+pub fn kit_file(dir: &Path, path: &str) -> Option<String> {
+    let config = kit_capability(dir, "lifecycle@1");
+    config["files"]
+        .as_sequence()?
+        .iter()
+        .find(|f| f["path"].as_str() == Some(path))
+        .map(|f| f["content"].as_str().unwrap().to_owned())
+}
+
 /// The last `lines` lines of `path`, for a failure message (issue 693): `no <file name>` when it
 /// can't be read, so building the message never panics.
 pub fn file_tail(path: &Path, lines: usize) -> String {

@@ -150,7 +150,7 @@ fn an_issue_worker_is_created_from_the_profiles_template() {
 
     let create = backend.creates().pop().unwrap();
     assert_eq!(create.template.as_deref(), Some(tag.as_str()));
-    let common = fs::read_to_string(create.kits[0].join("spec.yaml")).unwrap();
+    let common = fs::read_to_string(create.kits[0].join("kit.yaml")).unwrap();
     assert!(!common.contains("apt-get install -y ripgrep"), "{common}");
     assert!(common.contains("crates.io"), "{common}");
     let worker = prepared.record.worker.as_ref().unwrap();

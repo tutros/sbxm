@@ -279,7 +279,7 @@ fn the_secret_comes_before_the_sandbox_and_goes_after_it_one_call_per_pair_per_r
         .unwrap();
     assert_eq!(create.agent, "shell");
     assert_eq!(create.kits.len(), 1);
-    let spec = std::fs::read_to_string(create.kits[0].join("spec.yaml")).unwrap();
+    let spec = std::fs::read_to_string(create.kits[0].join("kit.yaml")).unwrap();
     assert!(spec.contains("api.typesafe.ai"), "{spec}");
     assert!(
         ran.out

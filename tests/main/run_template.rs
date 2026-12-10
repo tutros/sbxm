@@ -155,7 +155,7 @@ fn contestants_and_the_judge_are_created_from_the_profiles_template() {
     assert_eq!(creates.len(), 3, "{creates:?}");
     for create in &creates {
         assert_eq!(create.template.as_deref(), Some(tag.as_str()), "{create:?}");
-        let common = fs::read_to_string(create.kits[0].join("spec.yaml")).unwrap();
+        let common = fs::read_to_string(create.kits[0].join("kit.yaml")).unwrap();
         assert!(!common.contains("apt-get install -y ripgrep"), "{common}");
         assert!(common.contains("crates.io"), "{common}");
     }
@@ -232,7 +232,7 @@ fn a_run_without_a_seed_warns_once_and_installs_with_a_warm_template() {
     let creates = run_creates(&backend);
     assert_eq!(creates.len(), 2, "{creates:?}");
     assert!(creates.iter().all(|c| c.template.is_none()));
-    let common = fs::read_to_string(creates[0].kits[0].join("spec.yaml")).unwrap();
+    let common = fs::read_to_string(creates[0].kits[0].join("kit.yaml")).unwrap();
     assert!(common.contains("apt-get install -y ripgrep"), "{common}");
     let warnings: Vec<&str> = ran.warn.lines().collect();
     assert_eq!(warnings.len(), 1, "{}", ran.warn);
@@ -550,7 +550,7 @@ fn a_contestant_under_its_own_install_only_profile_gets_no_tag_next_to_one_with_
     assert!(templates.contains(&Some(tag.as_str())), "{creates:?}");
     assert!(templates.contains(&None), "{creates:?}");
     let plain = creates.iter().find(|c| c.template.is_none()).unwrap();
-    let common = fs::read_to_string(plain.kits[0].join("spec.yaml")).unwrap();
+    let common = fs::read_to_string(plain.kits[0].join("kit.yaml")).unwrap();
     assert!(!common.contains("crates.io"), "{common}");
 }
 

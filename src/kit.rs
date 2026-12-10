@@ -1,122 +1,120 @@
-//! Generated `sbx` kits (schemaVersion "2" mixins). The only module that knows
-//! the kit format (decisions 36, 39). Spec:
-//! <https://github.com/docker/sbx-kits-contrib/blob/main/spec/SPEC-v2.md>.
+//! Generated `sbx` kits (`schemaVersion "3"` mixins, decision 356). The only
+//! module that knows the kit format (decisions 36, 39). Spec:
+//! <https://github.com/docker/sandbox-kit-spec/blob/main/docs/spec/SPEC-v3.md>.
+//!
+//! The v2 fields map as S19 proved on `sbx` 0.55.2: env becomes args exported
+//! with `env:`, the network lists `network-policy@1` (both phases, decision
+//! 366), install steps and home files `lifecycle@1` (the steps see the proxy
+//! variables and the profile's env, decision 364), and reference instructions
+//! `agent-context@2`.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::Serialize;
 
 use crate::config::{InstallStep, Profile, Template, sha256_hex};
 use crate::harness::Harness;
 
-/// The fields sbxm emits; field order is the order in `spec.yaml`.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// The first line of every `kit.yaml`: without it `sbx` reads the file as a
+/// Dockerfile (S19; `kit validate` doesn't require it).
+const SYNTAX: &str = "# syntax=docker/sandbox-kit:3\n";
+
+/// What a profile's install steps see besides the platform baseline: v3 hooks
+/// get only the variables they declare, and `curl` or `apt-get` reach the
+/// network through the sandbox's proxy (decision 364).
+const PROXY_ENV: [&str; 6] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+];
+
+/// Where a home file lands: `files[].path` must be absolute.
+const HOME: &str = "/home/agent";
+
+/// One generated mixin, before it is written as `kit.yaml`.
+#[derive(Debug)]
 pub struct Spec {
-    schema_version: &'static str,
-    kind: &'static str,
     name: String,
     description: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    requires: Option<Requires>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    permissions: Option<Permissions>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    environment: Option<Environment>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    setup: Option<Setup>,
+    /// Pins a mixin to one harness; composing it with another is an error.
+    requires: Option<&'static str>,
+    /// Exported to the sandbox under their own names. Sorted, so the same
+    /// profile always gives byte-identical output.
+    variables: BTreeMap<String, String>,
+    /// Only the common mixin has one.
+    network: Option<Network>,
+    /// Run once at create, after the agent kit's own steps, in `--kit` order.
+    install: Vec<Install>,
     /// Reference material only: `sbx` surfaces it on demand (decision 37).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    agent_instructions: Option<AgentInstructions>,
-    /// Written to `files/home/<path>`, not to `spec.yaml`.
-    #[serde(skip)]
+    agent_instructions: Option<String>,
+    /// Relative to the agent's home.
     home_files: Vec<(PathBuf, Vec<u8>)>,
 }
 
-#[derive(Debug, Serialize)]
-struct AgentInstructions {
-    content: String,
+#[derive(Debug)]
+struct Network {
+    allow: Vec<String>,
+    deny: Vec<String>,
 }
 
-/// Pins a mixin to one harness; composing it with another is an error.
-#[derive(Debug, Serialize)]
-struct Requires {
-    agent: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-struct Setup {
-    install: Vec<Install>,
-}
-
-/// Run via `sh -c` once at create, after the agent kit's own steps, in
-/// `--kit` order.
 #[derive(Debug, Serialize)]
 struct Install {
     command: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     user: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    env: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
 }
 
-impl From<&InstallStep> for Install {
-    fn from(step: &InstallStep) -> Self {
+impl Install {
+    /// A profile's step, seeing the proxy variables and the profile's env
+    /// names (decision 364).
+    fn from_profile(step: &InstallStep, env_names: &[String]) -> Self {
         Install {
             command: step.command.clone(),
             user: step.user.clone(),
+            env: PROXY_ENV
+                .iter()
+                .map(|name| (*name).to_owned())
+                .chain(env_names.iter().cloned())
+                .collect(),
             description: step.description.clone(),
         }
     }
-}
-
-#[derive(Debug, Serialize)]
-struct Environment {
-    /// Sorted, so the same profile always gives byte-identical output.
-    variables: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Serialize)]
-struct Permissions {
-    network: Network,
-}
-
-#[derive(Debug, Serialize)]
-struct Network {
-    allow: Vec<String>,
-    deny: Vec<String>,
 }
 
 /// The `common` mixin: everything in the profile that applies to any harness,
 /// plus `SBXM_CONFIG_HASH`/`SBXM_PROFILE` so every sandbox records where it
 /// came from (decision 55; the profile can't set `SBXM_` names).
 pub fn common(profile_name: &str, profile: &Profile, config_hash: &str) -> Spec {
+    let env_names: Vec<String> = profile.env.keys().cloned().collect();
     let mut variables = profile.env.clone();
     variables.insert("SBXM_CONFIG_HASH".into(), config_hash.into());
     variables.insert("SBXM_PROFILE".into(), profile_name.into());
     Spec {
-        schema_version: "2",
-        kind: "mixin",
         name: "sbxm-common".into(),
         description: format!("Generated by sbxm from profile '{profile_name}'. Do not edit."),
         requires: None,
-        permissions: Some(Permissions {
-            network: Network {
-                allow: profile.network.allow.clone(),
-                deny: profile.network.deny.clone(),
-            },
+        variables,
+        network: Some(Network {
+            allow: profile.network.allow.clone(),
+            deny: profile.network.deny.clone(),
         }),
-        environment: Some(Environment { variables }),
-        setup: (!profile.setup.install.is_empty()).then(|| Setup {
-            install: profile.setup.install.iter().map(Install::from).collect(),
-        }),
-        agent_instructions: profile
-            .reference_instructions
-            .clone()
-            .map(|content| AgentInstructions { content }),
+        install: profile
+            .setup
+            .install
+            .iter()
+            .map(|step| Install::from_profile(step, &env_names))
+            .collect(),
+        agent_instructions: profile.reference_instructions.clone(),
         home_files: Vec::new(),
     }
 }
@@ -138,37 +136,32 @@ pub fn harness(profile_name: &str, profile: &Profile, harness: Harness) -> Spec 
         .map(|(relative, bytes)| (relative.split('/').collect(), bytes.clone()));
     let home_files = mandatory.chain(copied).collect();
     let agent = harness.as_str();
-    let name = format!("sbxm-harness-{agent}");
     Spec {
-        schema_version: "2",
-        kind: "mixin",
-        name,
+        name: format!("sbxm-harness-{agent}"),
         description: format!(
             "Generated by sbxm from profile '{profile_name}' for {agent}. Do not edit."
         ),
-        requires: Some(Requires { agent }),
-        permissions: None,
-        environment: (!harness.kit_env().is_empty()).then(|| Environment {
-            variables: harness
-                .kit_env()
-                .iter()
-                .map(|&(name, value)| (name.into(), value.into()))
-                .collect(),
-        }),
-        setup: profile
+        requires: Some(agent),
+        variables: harness
+            .kit_env()
+            .iter()
+            .map(|&(name, value)| (name.into(), value.into()))
+            .collect(),
+        network: None,
+        install: profile
             .claude_managed_settings
             .as_deref()
-            .map(|json| Setup {
-                install: vec![write_managed_settings(json)],
-            }),
+            .map(write_managed_settings)
+            .into_iter()
+            .collect(),
         agent_instructions: None,
         home_files,
     }
 }
 
 /// A root step writing Claude's managed settings, which take precedence over
-/// the settings the agent can edit without `sudo` (decisions 59, 64). `files/`
-/// can't target `/etc`. `json` is one line, so it can't end the quoted
+/// the settings the agent can edit without `sudo` (decisions 59, 64). A home
+/// file can't target `/etc`. `json` is one line, so it can't end the quoted
 /// heredoc early, and escaping `$` keeps `${{` (a kit expression) out.
 fn write_managed_settings(json: &str) -> Install {
     let json = json.replace('$', "\\u0024");
@@ -183,6 +176,7 @@ fn write_managed_settings(json: &str) -> Install {
              chmod 644 {file}\n"
         ),
         user: Some("0".into()),
+        env: Vec::new(),
         description: Some("sbxm: write Claude managed settings".into()),
     }
 }
@@ -215,9 +209,9 @@ pub fn all_from_template(
     harness: Harness,
 ) -> [(String, Spec); 2] {
     let [(common_dir, mut common), harness_kit] = all(profile_name, profile, config_hash, harness);
-    common.setup = None;
-    if let Some(permissions) = common.permissions.as_mut() {
-        permissions.network.allow = template.allow.clone();
+    common.install.clear();
+    if let Some(network) = common.network.as_mut() {
+        network.allow = template.allow.clone();
     }
     [(common_dir, common), harness_kit]
 }
@@ -256,34 +250,150 @@ fn template_hash_with_kit(
     sha256_hex(&serde_json::to_vec(&input).expect("template hash input serializes"))
 }
 
-impl Spec {
-    /// The contents of `spec.yaml`.
-    pub fn yaml(&self) -> Result<String> {
-        Ok(serde_norway::to_string(self)?)
-    }
+/// `kit.yaml` as serialized; field order is the order in the file.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Document<'a> {
+    schema_version: &'static str,
+    kind: &'static str,
+    display_name: &'a str,
+    description: &'a str,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    requires: Vec<&'static str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    args: BTreeMap<&'a str, Arg<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    capabilities: Vec<Capability<'a>>,
+}
 
-    /// Paths under `files/home/`, `/`-separated.
-    pub fn home_paths(&self) -> impl Iterator<Item = String> + '_ {
-        self.home_files.iter().map(|(relative, _)| {
-            let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
-            parts.join("/")
-        })
+/// A create-phase arg exported under its own name.
+#[derive(Serialize)]
+struct Arg<'a> {
+    default: &'a str,
+    env: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "type", content = "config")]
+enum Capability<'a> {
+    #[serde(rename = "com.docker.sandbox/network-policy@1")]
+    NetworkPolicy {
+        install: Phase<'a>,
+        runtime: Phase<'a>,
+    },
+    #[serde(rename = "com.docker.sandbox/lifecycle@1")]
+    Lifecycle {
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        install: &'a [Install],
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        files: Vec<File>,
+    },
+    #[serde(rename = "com.docker.sandbox/agent-context@2")]
+    AgentContext { content: &'a str },
+}
+
+#[derive(Serialize)]
+struct Phase<'a> {
+    allow: &'a [String],
+    deny: &'a [String],
+}
+
+#[derive(Serialize)]
+struct File {
+    path: String,
+    content: String,
+    mode: &'static str,
+}
+
+impl Spec {
+    /// The contents of `kit.yaml`. A home file that isn't UTF-8 is an error:
+    /// v3 carries files as text (decision 365; profiles refuse it earlier).
+    pub fn yaml(&self) -> Result<String> {
+        let mut capabilities = Vec::new();
+        if let Some(network) = &self.network {
+            // Both phases get both lists, as v2's single lists meant (decision 366).
+            let phase = || Phase {
+                allow: &network.allow,
+                deny: &network.deny,
+            };
+            capabilities.push(Capability::NetworkPolicy {
+                install: phase(),
+                runtime: phase(),
+            });
+        }
+        let files = self
+            .home_files
+            .iter()
+            .map(|(relative, bytes)| {
+                let path = format!("{HOME}/{}", home_path(relative));
+                let Ok(content) = String::from_utf8(bytes.clone()) else {
+                    bail!("home file {path} is not UTF-8 text; kits carry files as text");
+                };
+                Ok(File {
+                    path,
+                    content,
+                    mode: "0644",
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if !self.install.is_empty() || !files.is_empty() {
+            capabilities.push(Capability::Lifecycle {
+                install: &self.install,
+                files,
+            });
+        }
+        if let Some(content) = &self.agent_instructions {
+            capabilities.push(Capability::AgentContext { content });
+        }
+        let document = Document {
+            schema_version: "3",
+            kind: "mixin",
+            display_name: &self.name,
+            description: &self.description,
+            requires: self.requires.into_iter().collect(),
+            args: self
+                .variables
+                .iter()
+                .map(|(name, value)| {
+                    (
+                        name.as_str(),
+                        Arg {
+                            default: value,
+                            env: name,
+                        },
+                    )
+                })
+                .collect(),
+            capabilities,
+        };
+        Ok(format!("{SYNTAX}{}", serde_norway::to_string(&document)?))
     }
 }
 
-/// Writes `<dir>/spec.yaml` and `<dir>/files/home/…`, creating `dir`.
+/// `relative` with `/` separators.
+fn home_path(relative: &Path) -> String {
+    let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
+    parts.join("/")
+}
+
+/// Writes `<dir>/kit.yaml`, creating `dir`. A v2 kit's `spec.yaml` and
+/// `files/` left in `dir` by an older sbxm are removed first, so `sbx` reads
+/// only the new kit.
 pub fn write(dir: &Path, spec: &Spec) -> Result<()> {
+    let yaml = spec.yaml()?;
     fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
-    let path = dir.join("spec.yaml");
-    fs::write(&path, spec.yaml()?).with_context(|| format!("cannot write {}", path.display()))?;
-    for (relative, bytes) in &spec.home_files {
-        let path = dir.join("files").join("home").join(relative);
-        let parent = path.parent().expect("home file has a parent");
-        fs::create_dir_all(parent)
-            .with_context(|| format!("cannot create {}", parent.display()))?;
-        fs::write(&path, bytes).with_context(|| format!("cannot write {}", path.display()))?;
+    let old_spec = dir.join("spec.yaml");
+    if old_spec.symlink_metadata().is_ok() {
+        fs::remove_file(&old_spec)
+            .with_context(|| format!("cannot remove {}", old_spec.display()))?;
     }
-    Ok(())
+    let old_files = dir.join("files");
+    if old_files.symlink_metadata().is_ok() {
+        fs::remove_dir_all(&old_files)
+            .with_context(|| format!("cannot remove {}", old_files.display()))?;
+    }
+    let path = dir.join("kit.yaml");
+    fs::write(&path, yaml).with_context(|| format!("cannot write {}", path.display()))
 }
 
 #[cfg(test)]
@@ -298,5 +408,42 @@ mod template_hash_tests {
         assert_ne!(hash(Some("kit:1")), hash(Some("kit:2")));
         assert_ne!(hash(Some("kit:1")), hash(None));
         assert_eq!(hash(Some("kit:1")), hash(Some("kit:1")));
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+
+    #[test]
+    fn a_v2_kits_leftover_files_are_removed_when_the_v3_kit_is_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("common");
+        fs::create_dir_all(dir.join("files").join("home")).unwrap();
+        fs::write(dir.join("spec.yaml"), "schemaVersion: '2'\n").unwrap();
+        fs::write(dir.join("files").join("home").join("x"), "old").unwrap();
+
+        write(&dir, &common("default", &Profile::default(), "h")).unwrap();
+
+        assert!(!dir.join("spec.yaml").exists());
+        assert!(!dir.join("files").exists());
+        assert!(dir.join("kit.yaml").is_file());
+    }
+
+    #[test]
+    fn a_home_file_that_is_not_utf8_is_an_error_and_nothing_is_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("harness-claude");
+        let mut spec = harness("default", &Profile::default(), Harness::Claude);
+        spec.home_files
+            .push((PathBuf::from(".claude").join("x.bin"), vec![0xff, 0xfe]));
+
+        let err = write(&dir, &spec).unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            "home file /home/agent/.claude/x.bin is not UTF-8 text; kits carry files as text"
+        );
+        assert!(!dir.exists());
     }
 }

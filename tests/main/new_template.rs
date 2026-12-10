@@ -73,7 +73,7 @@ fn state_template(env: &Env) -> serde_json::Value {
 /// The `common` kit of the sandbox `new` created last.
 fn last_common_kit(backend: &FakeBackend) -> String {
     let create = backend.creates().pop().unwrap();
-    std::fs::read_to_string(create.kits[0].join("spec.yaml")).unwrap()
+    std::fs::read_to_string(create.kits[0].join("kit.yaml")).unwrap()
 }
 
 #[test]

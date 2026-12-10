@@ -329,7 +329,7 @@ fn rebuild_without_a_change_keeps_the_kit_dir() {
 
     rebuild_demo(&env, &backend).0.unwrap();
 
-    assert!(state_kit_dir(&env).join("spec.yaml").is_file());
+    assert!(state_kit_dir(&env).join("kit.yaml").is_file());
 }
 
 #[test]
@@ -348,7 +348,7 @@ fn rebuild_keeps_an_old_kit_dir_another_harness_uses() {
 
     rebuild_demo(&env, &backend).0.unwrap();
 
-    assert!(old_kit.join("spec.yaml").is_file());
+    assert!(old_kit.join("kit.yaml").is_file());
     assert_eq!(std::fs::read_dir(kits_dir(&env)).unwrap().count(), 2);
 }
 
@@ -369,7 +369,7 @@ fn rebuild_refuses_to_delete_an_old_kit_dir_that_is_a_link() {
         format!("{err:#}").contains("is a symlink or junction"),
         "{err:#}"
     );
-    assert!(target.join("common").join("spec.yaml").is_file());
+    assert!(target.join("common").join("kit.yaml").is_file());
 }
 
 /// Slice 18c: `open --harness codex` works on the Codex sandbox only.

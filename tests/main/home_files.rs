@@ -1,5 +1,6 @@
 //! Slice 15b: `harness.claude.home_files` is copied into the
-//! `harness-claude` mixin's `files/home/` (decisions 61, 63).
+//! `harness-claude` mixin, as `lifecycle@1` files under `/home/agent` in kit
+//! format v3 (decisions 61, 63).
 
 use crate::common;
 
@@ -26,12 +27,10 @@ fn with_home_files(env: &Env) {
 }
 
 fn home_file(env: &Env, relative: &str) -> Option<String> {
-    let path = env
-        .harness_kit_dir("demo")
-        .join("files")
-        .join("home")
-        .join(relative);
-    std::fs::read_to_string(path).ok()
+    common::kit_file(
+        &env.harness_kit_dir("demo"),
+        &format!("/home/agent/{relative}"),
+    )
 }
 
 /// Runs `new`, expects an error, and checks nothing was created.
