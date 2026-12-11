@@ -1127,7 +1127,8 @@ fn copy_out_args(sandbox: &str, path: &str, host: &Path) -> [OsString; 3] {
 }
 
 /// A copy out that failed because the path isn't there (`sbx-cloud-cp-not-found.txt`) is
-/// [`CopyOut::Missing`]; any other failure, a refused symlink included, is an error.
+/// [`CopyOut::Missing`], as is a symlink, which `sbx` 0.55.2 answers the same way
+/// (`sbx-cloud-cp-symlink-refused.txt`); any other failure is an error.
 fn copy_out_result(success: bool, stdout: &[u8], stderr: &[u8]) -> Result<CopyOut> {
     if success {
         return Ok(CopyOut::Copied);
@@ -2114,14 +2115,21 @@ mod cloud_tests {
         );
     }
 
+    /// `sbx` 0.55.2 answers a copy out of a symlink as if the path weren't there
+    /// (`sbx-cloud-cp-symlink-refused.txt`, milestone 6 slice 4), so it is missing too: nothing is
+    /// written on the host. Any other failure is an error.
     #[test]
-    fn a_copy_out_of_a_missing_path_is_missing_and_a_refused_symlink_is_an_error() {
+    fn a_copy_out_of_a_missing_path_or_a_symlink_is_missing() {
         assert_eq!(
             copy_out_result(false, b"", CP_NOT_FOUND.as_bytes()).unwrap(),
             CopyOut::Missing
         );
-        let err = copy_out_result(false, CP_SYMLINK.as_bytes(), b"").unwrap_err();
-        assert!(format!("{err:#}").contains("symlink"), "{err:#}");
+        assert_eq!(
+            copy_out_result(false, b"", CP_SYMLINK.as_bytes()).unwrap(),
+            CopyOut::Missing
+        );
+        let err = copy_out_result(false, b"", b"error: connection reset").unwrap_err();
+        assert!(format!("{err:#}").contains("connection reset"), "{err:#}");
         assert_eq!(copy_out_result(true, b"", b"").unwrap(), CopyOut::Copied);
     }
 

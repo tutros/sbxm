@@ -406,8 +406,8 @@ fn a_staged_result_at_its_cap_is_read_and_one_byte_over_is_not() {
     );
 }
 
-/// The cloud refuses a symlink but copies a folder whole (P2); whatever lands, only one plain file
-/// is read.
+/// The cloud copies a folder whole (P2), and `sbx` 0.55.2 answers a symlink as missing; whatever
+/// lands, a link included should a later `sbx` copy one, only one plain file is read.
 #[test]
 fn a_staged_result_that_is_a_link_or_a_folder_is_refused() {
     use sbxm::backend::FakeCopy;
