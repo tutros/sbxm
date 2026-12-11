@@ -449,6 +449,24 @@ impl SandboxBackend for SbxBackend {
         self.run_sbx_unprompted(&cloud_policy_deny_args(sandbox, host))
     }
 
+    fn cloud_policy_mode(&self) -> Result<String> {
+        self.cloud_only("policy ls")?;
+        let output = self
+            .command()
+            .args(cloud_account_policy_ls_args())
+            .stdin(Stdio::null())
+            .output()
+            .context(SBX_MISSING)?;
+        if !output.status.success() {
+            bail!(
+                "`sbx --cloud policy ls --json` failed ({}): {}",
+                output.status,
+                failure_reason(&output.stdout, &output.stderr)
+            );
+        }
+        parse_cloud_policy_mode(&String::from_utf8_lossy(&output.stdout))
+    }
+
     fn custom_secrets(&self) -> Result<Vec<CustomSecret>> {
         let output = self
             .command()
@@ -981,6 +999,20 @@ fn parse_policy_ls(json: &str) -> Result<Vec<NetworkRule>> {
 
 fn cloud_policy_ls_args(sandbox: &str) -> [&str; 4] {
     ["policy", "ls", sandbox, "--json"]
+}
+
+fn cloud_account_policy_ls_args() -> [&'static str; 3] {
+    ["policy", "ls", "--json"]
+}
+
+/// The `mode` of `sbx --cloud policy ls --json` (`sbx-cloud-policy-ls-global.json`, 0.55.2).
+fn parse_cloud_policy_mode(json: &str) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Ls {
+        mode: String,
+    }
+    let ls: Ls = parse_json(json, "sbx --cloud policy ls --json")?;
+    Ok(ls.mode)
 }
 
 fn cloud_policy_deny_args<'a>(sandbox: &'a str, host: &'a str) -> [&'a str; 6] {
@@ -2515,5 +2547,26 @@ mod cloud_policy_tests {
         let local = SbxBackend::at(Location::Local);
         assert!(local.cloud_allowed_hosts("sb").is_err());
         assert!(local.cloud_deny_host("sb", "api.x.ai").is_err());
+        assert!(local.cloud_policy_mode().is_err());
+    }
+
+    /// The account's mode, for `doctor`'s deny-all check (milestone 6, P8): `policy ls` with no
+    /// sandbox. A list without a mode is an error, so the check fails closed.
+    #[test]
+    fn the_account_policy_mode_is_read_from_policy_ls_without_a_sandbox() {
+        assert_eq!(cloud_account_policy_ls_args(), ["policy", "ls", "--json"]);
+        assert_eq!(
+            parse_cloud_policy_mode(CLOUD_POLICY_LS_GLOBAL).unwrap(),
+            "deny-all"
+        );
+        // Made up: no capture has another mode.
+        assert_eq!(
+            parse_cloud_policy_mode(r#"{"mode": "allow-all", "allow_networks": []}"#).unwrap(),
+            "allow-all"
+        );
+        for json in ["not json", r#"{"allow_networks": []}"#, r#"{"mode": 3}"#] {
+            let err = parse_cloud_policy_mode(json).unwrap_err();
+            assert!(format!("{err:#}").contains("policy ls"), "{err:#}");
+        }
     }
 }

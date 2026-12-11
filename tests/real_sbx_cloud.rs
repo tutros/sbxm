@@ -445,6 +445,9 @@ impl SandboxBackend for Watched {
     fn cloud_deny_host(&self, sandbox: &str, host: &str) -> Result<()> {
         CLOUD.cloud_deny_host(sandbox, host)
     }
+    fn cloud_policy_mode(&self) -> Result<String> {
+        CLOUD.cloud_policy_mode()
+    }
     fn custom_secrets(&self) -> Result<Vec<CustomSecret>> {
         CLOUD.custom_secrets()
     }

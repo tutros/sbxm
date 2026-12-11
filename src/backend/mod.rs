@@ -116,6 +116,10 @@ pub trait SandboxBackend: Send + Sync {
     /// --sandbox <sandbox> <host>`), which replaces an allow rule for it and wins over one added
     /// later (S17, P9 (i)). The local instance refuses it.
     fn cloud_deny_host(&self, sandbox: &str, host: &str) -> Result<()>;
+    /// The account's cloud network mode (`sbx --cloud policy ls --json`, its `mode`), for
+    /// `doctor`'s deny-all check (milestone 6, P8). A list without one is an error. The local
+    /// instance refuses it.
+    fn cloud_policy_mode(&self) -> Result<String>;
     /// Every custom secret `sbx` holds (`sbx secret ls --json`, its `custom_secrets` array), for
     /// the check that no global one clashes with a scoped one sbxm is about to create (S9).
     fn custom_secrets(&self) -> Result<Vec<CustomSecret>>;

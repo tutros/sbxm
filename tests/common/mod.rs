@@ -508,6 +508,10 @@ impl SandboxBackend for SecretCheckBlocksRestore<'_> {
         self.inner.cloud_deny_host(sandbox, host)
     }
 
+    fn cloud_policy_mode(&self) -> anyhow::Result<String> {
+        self.inner.cloud_policy_mode()
+    }
+
     fn custom_secrets(&self) -> anyhow::Result<Vec<sbxm::backend::CustomSecret>> {
         self.inner.custom_secrets()
     }

@@ -171,6 +171,8 @@ pub struct FakeBackend {
     /// `cloud_allowed_hosts` fails from this call on, counting from 0.
     fail_cloud_policy_ls_from: Option<usize>,
     cloud_policy_ls_calls: Mutex<usize>,
+    /// What `cloud_policy_mode` returns: `Ok("deny-all")` when unset, the account sbxm expects.
+    cloud_mode: Option<Result<String, String>>,
     /// What `custom_secrets` returns; `set_custom_secret` adds to it, `remove_custom_secret`
     /// takes away.
     custom_secrets: Mutex<Vec<CustomSecret>>,
@@ -666,6 +668,14 @@ impl FakeBackend {
     pub fn failing_cloud_policy_ls_from(self, n: usize) -> Self {
         Self {
             fail_cloud_policy_ls_from: Some(n),
+            ..self
+        }
+    }
+
+    /// Makes `cloud_policy_mode` return `mode`, or fail with the error text.
+    pub fn with_cloud_mode(self, mode: Result<&str, &str>) -> Self {
+        Self {
+            cloud_mode: Some(mode.map(str::to_owned).map_err(str::to_owned)),
             ..self
         }
     }
@@ -1227,6 +1237,14 @@ impl SandboxBackend for FakeBackend {
                 .retain(|h| h != host);
         }
         Ok(())
+    }
+
+    fn cloud_policy_mode(&self) -> Result<String> {
+        match &self.cloud_mode {
+            None => Ok("deny-all".to_owned()),
+            Some(Ok(mode)) => Ok(mode.clone()),
+            Some(Err(err)) => bail!("{err}"),
+        }
     }
 
     fn custom_secrets(&self) -> Result<Vec<CustomSecret>> {
