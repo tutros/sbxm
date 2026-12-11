@@ -907,10 +907,13 @@ impl std::error::Error for NotSignedIn {}
 
 /// Whether a failing `sbx` call's words say it isn't signed in to Docker (issue 445, answer 1):
 /// `sbx ls --json` run with stdin closed says `Not authenticated to Docker`, and every call once
-/// signed out answers `401 Unauthorized: user is not authenticated to Docker`.
+/// signed out answers `401 Unauthorized: user is not authenticated to Docker`. `sbx` 0.55.2 says
+/// `not signed in to Docker` instead (`sbx-cloud-not-logged-in.txt`, milestone 6 slice 4).
 pub fn says_not_signed_in(text: &str) -> bool {
     let text = text.to_lowercase();
-    text.contains("not authenticated") || text.contains("401 unauthorized")
+    text.contains("not authenticated")
+        || text.contains("not signed in to docker")
+        || text.contains("401 unauthorized")
 }
 
 /// Issue 445: `sbx ls --json` answers, signed in. Signed out is [`NotSignedIn`]; any other

@@ -157,8 +157,13 @@ fn exists(f: &Fixture, id: &str) -> bool {
     record::task_dir(&f.env.base_dir(), id).exists()
 }
 
+/// `sbx --cloud ls --json` after `sbx logout` on 0.55.2 (milestone 6 slice 4, 2026-12-10).
+const SIGNED_OUT_0_55: &str =
+    include_str!("../../src/backend/fixtures/sbx-cloud-not-logged-in.txt");
+
 #[test]
 fn the_recorded_signed_out_answers_are_recognized_and_others_are_not() {
+    assert!(says_not_signed_in(SIGNED_OUT_0_55));
     assert!(says_not_signed_in(SIGNED_OUT));
     assert!(says_not_signed_in(LAPSED));
     assert!(!says_not_signed_in("fake: daemon not running"));
