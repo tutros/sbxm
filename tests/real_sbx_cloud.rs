@@ -3,7 +3,8 @@
 //! skipped (saying why) unless `SBXM_REAL_CLOUD=1` and `SBXM_REAL_BASE_DIR` are set. Run with:
 //! `SBXM_REAL_CLOUD=1 SBXM_REAL_BASE_DIR=<existing dir, not on C: (decision 56)> cargo test --test
 //! real_sbx_cloud -- --ignored`
-//! Needs `sbx` 0.46.0 or later logged in to the cloud, with the `anthropic` OAuth login stored
+//! Needs `sbx` 0.55.2 or later logged in to the cloud (an account in deny-all), sbxm's buildx
+//! builder (`sbxm doctor` makes it), with the `anthropic` OAuth login stored
 //! there (`sbx secret set anthropic --oauth --cloud`). Every sandbox is on the small shape (2 CPUs,
 //! 4 GiB).
 //!
@@ -55,31 +56,12 @@ fn fixture_path(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// The anthropic hosts a strict `claude` cloud sandbox keeps (P9 (a), `src/template.rs`), plus the
-/// profile's `[template].allow` below.
-const RUNTIME_HOSTS: [&str; 4] = [
-    "api.anthropic.com",
-    "claude.ai",
-    "console.anthropic.com",
-    ALLOWED_HOST,
-];
-
-/// The one host the walk's strict profile allows; S14 saw it answer 200 from the cloud.
+/// The one host the walk's profile allows; S14 saw it answer 200 from the cloud.
 const ALLOWED_HOST: &str = "example.com";
 
-/// Hosts the walk's sandbox must not reach: one on no list (S14 saw it refused) and one of the
-/// built-in list (S17) that the strict removal denies.
-const DENIED_HOSTS: [&str; 2] = ["www.wikipedia.org", "github.com"];
-
-/// Issue 560: the build hosts the walk's profile allows at create, for its warm-up, which sbxm
-/// denies after it, before any agent runs.
-const BUILD_HOSTS: [&str; 2] = ["index.crates.io", "static.crates.io"];
-
-/// The walk's `[warm]` command: it fetches one crate and its index entry from crates.io into the
-/// sandbox, as `cargo fetch` would (a `[warm]` command, so the sandbox needs no Rust toolchain).
-const WARM_COMMAND: &str = "mkdir -p \"$HOME/sbxm-it-warm\" && curl -fsSL \
-     https://index.crates.io/cf/g-/cfg-if -o \"$HOME/sbxm-it-warm/cfg-if.index\" && curl -fsSL \
-     https://static.crates.io/crates/cfg-if/cfg-if-1.0.0.crate -o \"$HOME/sbxm-it-warm/cfg-if.crate\"";
+/// A host the walk's sandbox must not reach: on no list, so the account's deny-all refuses it
+/// (S14 saw it refused).
+const DENIED_HOSTS: [&str; 1] = ["www.wikipedia.org"];
 
 /// The environment variable the fake scoped secret's placeholder is in.
 const SECRET_ENV: &str = "SBXM_IT_FAKE";
@@ -134,8 +116,7 @@ fn curl(sandbox: &str, url: &str) -> (Option<i32>, String) {
     (out.status.code(), stdout)
 }
 
-/// What the walk saw inside the worker sandbox while it ran, read before its agent's run: after
-/// sbxm's warm-up and strict check, which come before any agent (decision 255, issue 560).
+/// What the walk saw inside the worker sandbox while it ran, read before its agent's run.
 #[derive(Debug, Default)]
 struct Live {
     /// `sbx --cloud ls`'s entry for it: expiry, CPUs, memory.
@@ -146,11 +127,8 @@ struct Live {
     allowed_hosts: Option<Result<Vec<String>, String>>,
     /// `<http_code> <http_connect>` from [`ALLOWED_HOST`].
     allowed_answer: String,
-    /// Each of [`DENIED_HOSTS`] and [`BUILD_HOSTS`] with the refusal shape it showed (`None`: not
-    /// refused).
+    /// Each of [`DENIED_HOSTS`] with the refusal shape it showed (`None`: not refused).
     denied: Vec<(String, Option<&'static str>, String)>,
-    /// Whether the files [`WARM_COMMAND`] fetched are in the sandbox (issue 560).
-    warmed: bool,
     /// The fake secret's placeholder in [`SECRET_ENV`], the files the agent can read that hold
     /// its value, and the count of process environments holding it.
     placeholder: String,
@@ -263,7 +241,7 @@ fn classify_scan(exec_ok: bool, stdout: &str) -> FileScan {
 /// The cloud instance of [`SbxBackend`], watched: it records each create (name and TTL), sets the
 /// fake scoped secret before the worker's create (as sbxm does for a scoped secret, slice 4, which
 /// P8 (a) gives no production value yet), runs the [`Live`] checks before the worker sandbox's
-/// agent runs (its clone and warm-up come before sbxm's deny, issue 560), and saves a removal
+/// agent runs, and saves a removal
 /// error that says "temporarily unavailable" (decision 267).
 struct Watched {
     worker: String,
@@ -303,19 +281,11 @@ impl Watched {
                 .map_err(|e| format!("{e:#}")),
         );
         live.allowed_answer = curl(sandbox, &format!("https://{ALLOWED_HOST}")).1;
-        for host in DENIED_HOSTS.iter().chain(&BUILD_HOSTS) {
+        for host in DENIED_HOSTS {
             let (exit, codes) = curl(sandbox, &format!("https://{host}"));
             live.denied
-                .push(((*host).to_owned(), refusal_shape(exit, &codes), codes));
+                .push((host.to_owned(), refusal_shape(exit, &codes), codes));
         }
-        let warmed = sbx_cloud(&[
-            "exec",
-            sandbox,
-            "sh",
-            "-c",
-            "test -s \"$HOME/sbxm-it-warm/cfg-if.index\" && test -s \"$HOME/sbxm-it-warm/cfg-if.crate\"",
-        ]);
-        live.warmed = warmed.status.success();
         let half = self.secret.value.len() / 2;
         let script = format!("echo \"placeholder=${{{SECRET_ENV}:-}}\"\n{SCAN_SCRIPT}");
         let out = sbx_cloud(&[
@@ -624,10 +594,13 @@ const WORKER_PROMPT: &str = "Do exactly this and nothing else:\n\
 const REVIEWER_PROMPT: &str = "Do exactly this and nothing else: write the file {{review_path}} \
      with these lines, and stop:\n\nMust-fix findings: 0\n\nRisk: low\n\nNothing found.\n";
 
-/// The walk (decision 260): one tiny spec task through `task run --cloud` to `ready`, on a
-/// strict profile, with a fake scoped secret on the worker sandbox; while the worker sandbox runs,
-/// its TTL, shape, policy, egress and secret are checked; afterwards the bundle out (the worker's
-/// commit in `repo.git`) and the removals. Spends a few cents of cloud time and Anthropic credit.
+/// The walk (decision 260): one tiny spec task through `task run --cloud` to `ready`, on a plain
+/// profile under the account's deny-all, with a fake scoped secret on the worker sandbox; while
+/// the worker sandbox runs, its TTL, shape, policy (the profile's host and the harness's provider
+/// hosts, passed at create: P1 of milestone 6), egress and secret are checked; afterwards the
+/// bundle out (the worker's commit in `repo.git`) and the removals. Strict profiles are refused
+/// in milestone 6 (P7): their checks come back with templates. Spends a few cents of cloud time
+/// and Anthropic credit.
 #[test]
 #[ignore = "needs SBXM_REAL_CLOUD=1, SBXM_REAL_BASE_DIR and a cloud login; costs money"]
 fn cloud_walk_against_real_sbx() {
@@ -684,7 +657,7 @@ fn cloud_walk_against_real_sbx() {
     };
     let account_policy = read_account_policy();
 
-    // The config: a strict profile allowing one host, on the small shape.
+    // The config: a plain profile allowing one host, on the small shape.
     let config_dir = tmp.path().join("config");
     let profile_dir = config_dir.join("profiles").join("default");
     std::fs::create_dir_all(&profile_dir).unwrap();
@@ -700,11 +673,7 @@ fn cloud_walk_against_real_sbx() {
     .unwrap();
     std::fs::write(
         profile_dir.join("profile.toml"),
-        format!(
-            "description = \"real cloud test\"\n\n[network]\nallow = [\"{ALLOWED_HOST}\", \
-             \"{}\", \"{}\"]\n\n[template]\nstrict = true\nallow = [\"{ALLOWED_HOST}\"]\n",
-            BUILD_HOSTS[0], BUILD_HOSTS[1]
-        ),
+        format!("description = \"real cloud test\"\n\n[network]\nallow = [\"{ALLOWED_HOST}\"]\n"),
     )
     .unwrap();
 
@@ -721,15 +690,10 @@ fn cloud_walk_against_real_sbx() {
     real_git(&seed, &["push", origin.to_str().unwrap(), "main"]);
     let target = tmp.path().join("target");
     std::fs::create_dir_all(&target).unwrap();
-    // Issue 560: a strict sandbox is warmed up with the repo's `[warm]` before sbxm's deny.
     std::fs::write(
         target.join("sbxm-task.toml"),
-        format!(
-            "[sandbox]\nprofile = \"default\"\ncpus = 2\nmemory = \"4g\"\n\n[gates]\nsandbox = []\n\n\
-             [prompts]\nworker = \"worker.md\"\nreviewer = \"reviewer.md\"\n\n\
-             [warm]\ncommands = [{}]\nlock_files = []\n",
-            toml::Value::String(WARM_COMMAND.to_owned())
-        ),
+        "[sandbox]\nprofile = \"default\"\ncpus = 2\nmemory = \"4g\"\n\n[gates]\nsandbox = []\n\n\
+         [prompts]\nworker = \"worker.md\"\nreviewer = \"reviewer.md\"\n",
     )
     .unwrap();
     std::fs::write(target.join("worker.md"), WORKER_PROMPT).unwrap();
@@ -795,10 +759,6 @@ fn cloud_walk_against_real_sbx() {
         run_log.contains(&format!("cloud sandbox {worker} created")),
         "{run_log}"
     );
-    assert!(
-        run_log.contains(&format!("strict cloud sandbox {worker}: sbxm denied")),
-        "{run_log}"
-    );
 
     // The TTL in the create, and in `ls` while it ran.
     let creates = watched.creates.lock().unwrap().clone();
@@ -820,30 +780,27 @@ fn cloud_walk_against_real_sbx() {
     );
     assert_eq!(live.shape, (Some(2), Some(4096)), "the small shape");
 
-    // A strict sandbox's list after the denies holds only the runtime list.
+    // P1: the worker's own list holds the profile's host and the harness's provider hosts, passed
+    // at create. Hosts beyond them (the agent kit's own, if `sbx` adds any) are printed, not failed:
+    // the deny-all promise is checked by the refused host below.
     let hosts = live
         .allowed_hosts
         .as_ref()
         .expect("policy ls read")
         .as_ref()
         .expect("policy ls readable");
-    for entry in hosts {
-        let host = entry.split(':').next().unwrap_or(entry);
-        assert!(RUNTIME_HOSTS.contains(&host), "{host} allowed: {hosts:?}");
+    let bare: Vec<&str> = hosts
+        .iter()
+        .map(|entry| entry.split(':').next().unwrap_or(entry))
+        .collect();
+    let expected: Vec<&str> = std::iter::once(ALLOWED_HOST)
+        .chain(Harness::Claude.provider_hosts().iter().copied())
+        .collect();
+    for host in &expected {
+        assert!(bare.contains(host), "{host} not allowed: {hosts:?}");
     }
-
-    // Issue 560: the warm-up fetched its crate while the build hosts were allowed, and the agent
-    // can't reach them after sbxm's deny (they are among `denied`, checked below).
-    assert!(live.warmed, "the warm-up's files are missing: {live:?}");
-    for host in BUILD_HOSTS {
-        assert!(
-            run_log.contains(&format!("strict cloud sandbox {worker}: sbxm denied"))
-                && run_log
-                    .lines()
-                    .any(|l| l.contains("sbxm denied") && l.contains(host)),
-            "{host} not denied: {run_log}"
-        );
-    }
+    let extra: Vec<&&str> = bare.iter().filter(|h| !expected.contains(h)).collect();
+    println!("allowed beyond the profile and provider hosts: {extra:?}");
 
     // Egress: the allowed host answers, the denied ones fail in any of S14's three shapes.
     assert!(
