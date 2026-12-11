@@ -194,6 +194,7 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
     }
     check_docker(&mut report, host);
     check_cloud(&mut report, backend, host);
+    check_cloud_policy(&mut report, &config, &config_path, backend);
     check_cloud_use(&mut report, host);
 
     check_base_dir(&mut report, &config.base_dir, &config_path, host);
@@ -307,6 +308,38 @@ fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
         Cloud::Unreadable(error) => report.warn(format!(
             "cloud sandboxes {}: {error}; if you use the cloud, log in with `sbx login`",
             cloud::UNREADABLE
+        )),
+    }
+}
+
+/// The cloud account's network mode must be deny-all (milestone 6, P8): sbxm's per-sandbox
+/// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC without
+/// cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
+fn check_cloud_policy(
+    report: &mut Report,
+    config: &GlobalConfig,
+    config_path: &Path,
+    backend: &dyn SandboxBackend,
+) {
+    const WHAT: &str = "cloud account network policy";
+    if config.resources.cloud_slots.is_none() {
+        report.skip(format!(
+            "{WHAT}: cloud_slots isn't set in [resources] of {}, so this PC runs no cloud tasks; \
+             set it to check that the account is deny-all",
+            config_path.display()
+        ));
+        return;
+    }
+    match backend.located(Location::Cloud).cloud_policy_mode() {
+        Ok(mode) if mode == "deny-all" => report.pass(format!("{WHAT} is deny-all")),
+        Ok(mode) => report.fail(format!(
+            "{WHAT} is {mode}, not deny-all, so cloud sandboxes reach hosts sbxm never allowed; \
+             set it with `sbx --cloud policy init deny-all` (it applies to every cloud sandbox \
+             of the account)"
+        )),
+        Err(err) => report.fail(format!(
+            "{WHAT} can't be read ({err:#}); check `sbx --cloud policy ls --json`, or log in \
+             with `sbx login`"
         )),
     }
 }

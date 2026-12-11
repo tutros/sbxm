@@ -1280,7 +1280,10 @@ fn doctor_lists_the_running_sbxm_cloud_sandboxes() {
 
     assert!(!report.failed(), "{}", report.render());
     let text = report.render();
-    let cloud: Vec<&str> = text.lines().filter(|l| l.contains("cloud")).collect();
+    let cloud: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("cloud sandbox"))
+        .collect();
     assert_eq!(
         cloud,
         [
@@ -1314,7 +1317,10 @@ fn a_stopped_sbxm_cloud_sandbox_warns_that_it_never_expires_with_the_rm_command(
 
     assert!(!report.failed(), "{}", report.render());
     let text = report.render();
-    let cloud: Vec<&str> = text.lines().filter(|l| l.contains("cloud")).collect();
+    let cloud: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("cloud sandbox"))
+        .collect();
     assert_eq!(
         cloud,
         [
@@ -1328,13 +1334,111 @@ fn a_stopped_sbxm_cloud_sandbox_warns_that_it_never_expires_with_the_rm_command(
     assert!(backend.removes().is_empty());
 }
 
+/// `cloud_slots = 2` in `[resources]`, the table `Env::new` writes last.
+fn with_cloud_slots(env: &Env) {
+    let path = env.config_dir().join("config.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, format!("{text}cloud_slots = 2\n")).unwrap();
+}
+
+/// The account-wide policy line, the one `doctor` line about it (milestone 6, P8).
+fn policy_line(text: &str) -> Vec<&str> {
+    text.lines()
+        .filter(|l| l.contains("network policy"))
+        .collect()
+}
+
+/// P8: with `cloud_slots` set, `doctor` passes only an account in deny-all.
+#[test]
+fn doctor_passes_a_deny_all_cloud_account_when_cloud_slots_is_set() {
+    let env = Env::new();
+    with_cloud_slots(&env);
+
+    let report = report(&env, &FakeBackend::default());
+
+    assert!(!report.failed(), "{}", report.render());
+    assert_eq!(
+        policy_line(&report.render()),
+        ["ok   cloud account network policy is deny-all"]
+    );
+}
+
+/// An account flipped back to another mode (as the 0.55 migration did) still runs sandboxes,
+/// but egress is no longer deny-by-default. The mode is made up: no capture has another one.
+#[test]
+fn doctor_fails_a_cloud_account_that_is_not_deny_all_naming_the_command() {
+    let env = Env::new();
+    with_cloud_slots(&env);
+    let backend = FakeBackend::default().with_cloud_mode(Ok("allow-all"));
+
+    let report = report(&env, &backend);
+
+    assert!(report.failed(), "{}", report.render());
+    assert_eq!(
+        policy_line(&report.render()),
+        [
+            "FAIL cloud account network policy is allow-all, not deny-all, so cloud sandboxes \
+             reach hosts sbxm never allowed; set it with `sbx --cloud policy init deny-all` \
+             (it applies to every cloud sandbox of the account)"
+        ]
+    );
+}
+
+#[test]
+fn doctor_fails_a_cloud_account_policy_it_cannot_read() {
+    let env = Env::new();
+    with_cloud_slots(&env);
+    let backend = FakeBackend::default().with_cloud_mode(Err("sbxcloud: unauthorized (401)"));
+
+    let report = report(&env, &backend);
+
+    assert!(report.failed(), "{}", report.render());
+    assert_eq!(
+        policy_line(&report.render()),
+        [
+            "FAIL cloud account network policy can't be read (sbxcloud: unauthorized (401)); \
+             check `sbx --cloud policy ls --json`, or log in with `sbx login`"
+        ]
+    );
+}
+
+/// Without `cloud_slots` (the second PC may have no cloud login) the check is skipped, in one
+/// line.
+#[test]
+fn doctor_skips_the_cloud_account_policy_without_cloud_slots() {
+    let env = Env::new();
+    let backend = FakeBackend::default().with_cloud_mode(Err("never asked"));
+
+    let report = report(&env, &backend);
+
+    assert!(!report.failed(), "{}", report.render());
+    let config = env.config_dir().join("config.toml");
+    assert_eq!(
+        policy_line(&report.render()),
+        [format!(
+            "skip cloud account network policy: cloud_slots isn't set in [resources] of {}, so \
+             this PC runs no cloud tasks; set it to check that the account is deny-all",
+            config.display()
+        )]
+    );
+}
+
+/// P8 adds one skip line about the account; nothing else is said about an empty cloud.
 #[test]
 fn doctor_with_an_empty_cloud_says_nothing_about_it() {
     let env = Env::new();
 
     let text = report(&env, &FakeBackend::default()).render();
 
-    assert!(!text.to_lowercase().contains("cloud"), "{text}");
+    let cloud: Vec<&str> = text
+        .lines()
+        .filter(|l| l.to_lowercase().contains("cloud"))
+        .collect();
+    assert_eq!(cloud.len(), 1, "{text}");
+    assert!(
+        cloud[0].starts_with("skip cloud account network policy"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -1347,7 +1451,10 @@ fn an_unreadable_cloud_is_a_warning_and_doctor_still_passes() {
 
     assert!(!report.failed(), "{}", report.render());
     let text = report.render();
-    let cloud: Vec<&str> = text.lines().filter(|l| l.contains("cloud")).collect();
+    let cloud: Vec<&str> = text
+        .lines()
+        .filter(|l| l.contains("cloud sandbox"))
+        .collect();
     assert_eq!(
         cloud,
         [
