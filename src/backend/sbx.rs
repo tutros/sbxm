@@ -783,7 +783,13 @@ fn create_failed(sandbox: &str, status: &str, stderr: &[u8]) -> String {
     } else {
         text
     };
-    format!("`sbx create` failed for sandbox {sandbox} ({status}): {reason}")
+    // The builder deleted, or `doctor` never run (milestone 6, section 4b): buildx's own words.
+    let fix = if reason.contains(&format!("no builder \"{}\" found", super::BUILDER)) {
+        "; run `sbxm doctor`, which creates sbxm's buildx builder"
+    } else {
+        ""
+    };
+    format!("`sbx create` failed for sandbox {sandbox} ({status}): {reason}{fix}")
 }
 
 /// `sbx`'s stderr, or its stdout when stderr is empty: S11 didn't check which one carries a
@@ -1669,6 +1675,24 @@ mod template_tests {
         );
         let silent = create_failed("s", "exit status: 1", b" \n");
         assert!(silent.ends_with("no output from sbx on stderr"), "{silent}");
+    }
+
+    /// `sbx --cloud create` with `BUILDX_BUILDER=sbxm` and no such builder (`sbx` 0.55.2,
+    /// milestone 6 slice 4, paths neutralized): sbxm points to `doctor`, which creates it
+    /// (milestone 6, section 4b).
+    #[test]
+    fn a_create_without_sbxms_builder_says_to_run_doctor() {
+        const NO_BUILDER: &str = include_str!("fixtures/sbx-cloud-create-no-builder.txt");
+
+        let error = create_failed("s", "exit status: 1", NO_BUILDER.as_bytes());
+
+        assert!(error.contains("no builder \"sbxm\" found"), "{error}");
+        assert!(
+            error.ends_with("; run `sbxm doctor`, which creates sbxm's buildx builder"),
+            "{error}"
+        );
+        let other = create_failed("s", "exit status: 1", b"ERROR: name too long");
+        assert!(!other.contains("sbxm doctor"), "{other}");
     }
 
     #[test]

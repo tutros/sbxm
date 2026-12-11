@@ -1,0 +1,6 @@
+  ○ claude — now ships as a kit; resolving docker.io/sbx/claude:latest
+
+KITS
+  ○ /k/common — building for linux/amd64…
+  ✗ /k/common — build failed (1s)
+error: resolve kits: kit "/k/common": build kit /k/common: exit status 1 ERROR: no builder "sbxm" found
