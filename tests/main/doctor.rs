@@ -1417,7 +1417,8 @@ fn doctor_skips_the_cloud_account_policy_without_cloud_slots() {
         policy_line(&report.render()),
         [format!(
             "skip cloud account network policy: cloud_slots isn't set in [resources] of {}, so \
-             this PC runs no cloud tasks; set it to check that the account is deny-all",
+             the loop runs no cloud tasks; set it to check that the account is deny-all, or \
+             check by hand with `sbx --cloud policy ls --json`",
             config.display()
         )]
     );

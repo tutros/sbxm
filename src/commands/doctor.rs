@@ -313,8 +313,8 @@ fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
 }
 
 /// The cloud account's network mode must be deny-all (milestone 6, P8): sbxm's per-sandbox
-/// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC without
-/// cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
+/// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC whose loop
+/// runs no cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
 fn check_cloud_policy(
     report: &mut Report,
     config: &GlobalConfig,
@@ -324,8 +324,9 @@ fn check_cloud_policy(
     const WHAT: &str = "cloud account network policy";
     if config.resources.cloud_slots.is_none() {
         report.skip(format!(
-            "{WHAT}: cloud_slots isn't set in [resources] of {}, so this PC runs no cloud tasks; \
-             set it to check that the account is deny-all",
+            "{WHAT}: cloud_slots isn't set in [resources] of {}, so the loop runs no cloud tasks; \
+             set it to check that the account is deny-all, or check by hand with \
+             `sbx --cloud policy ls --json`",
             config_path.display()
         ));
         return;
