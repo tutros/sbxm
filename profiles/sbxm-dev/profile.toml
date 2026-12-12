@@ -5,6 +5,10 @@ description = "Working on sbxm itself: Rust toolchain matching the host, crates.
 allow = [
   "archive.ubuntu.com",   # apt: build-essential, pkg-config, libssl-dev (cargo needs a C linker; openssl-sys needs the rest)
   "security.ubuntu.com",
+  # sbx 0.55's cloud image is Debian 13 (issue 749): apt reaches these over plain HTTP; apt checks the
+  # signed indexes. Under deny-all the allow lasts the sandbox's whole life, not only the install steps.
+  "deb.debian.org:80",
+  "dhi.io:80",
   "sh.rustup.rs",         # rustup installer
   "static.rust-lang.org", # toolchain downloads
   "crates.io",
@@ -49,7 +53,7 @@ description = "install Rust 1.93.0 with rustfmt and clippy"
 # sbx 0.55's cloud image is Debian 13 with no /etc/shells, where the .deb's post-install script
 # fails (decision 369), so the step makes the file first.
 [[setup.install]]
-command = "touch /etc/shells && curl--proto '=https' --tlsv1.2 -sSfLo /tmp/powershell.deb https://packages.microsoft.com/ubuntu/24.04/prod/pool/main/p/powershell/powershell_7.6.9-1.deb_amd64.deb && apt-get -o DPkg::Lock::Timeout=300 install -y /tmp/powershell.deb && rm /tmp/powershell.deb"
+command = "touch /etc/shells && curl --proto '=https' --tlsv1.2 -sSfLo /tmp/powershell.deb https://packages.microsoft.com/ubuntu/24.04/prod/pool/main/p/powershell/powershell_7.6.9-1.deb_amd64.deb && apt-get -o DPkg::Lock::Timeout=300 install -y /tmp/powershell.deb && rm /tmp/powershell.deb"
 user = "0"
 description = "install PowerShell 7.6.9"
 
