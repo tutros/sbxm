@@ -62,10 +62,6 @@ command = ". \"$HOME/.cargo/env\" && cargo install just --locked --version 1.58.
 user = "agent"
 description = "install just 1.58.0"
 
-# Sandboxes come from a prebuilt template (`sbxm template build sbxm-dev --warm <repo>`, milestone 3):
-# the install steps and the hosts in [network] are used only while building it. A sandbox created
-# from it reaches only the hosts below, plus its harness's own. Strict: without a current template,
-# sbxm refuses to create a sandbox instead of installing in it (decision 200).
-[template]
-strict = true
-allow = []
+# No [template] section: on sbx 0.55 sbxm refuses templates and strict profiles, so every sandbox
+# runs the install steps above when it is created (decision 369). Strict (decision 200) comes back
+# with templates.
