@@ -347,6 +347,18 @@ fn a_cloud_run_whose_first_review_is_clean_is_ready_with_every_sandbox_removed()
         .map(|k| k.file_name().unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(kits, ["common", "harness-codex"]);
+    // The codex reviewer's create allows codex's provider hosts, not the claude worker's (P1).
+    assert_eq!(
+        create.allow_network,
+        [
+            "api.openai.com",
+            "openai.com",
+            "auth.openai.com",
+            "chatgpt.com",
+            "files.openai.com",
+            "releases.openai.com"
+        ]
+    );
     // The reviewer ran in its own clone, and its review came out by copy.
     let review_clone = format!("{HOME}/work/{id}-review");
     for (sandbox, spec) in backend.execs() {
