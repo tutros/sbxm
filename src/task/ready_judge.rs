@@ -22,6 +22,7 @@ use crate::harness::Harness;
 use crate::headless::{self, HeadlessOpts, RunStatus};
 use crate::run::kits::{self, Overrides};
 use crate::run::orchestrate::in_sandbox_path;
+use crate::template;
 
 /// The embedded prompt (`prompts/ready-check.md`): the readiness rules and the answer's format.
 pub const PROMPT: &str = include_str!("../../prompts/ready-check.md");
@@ -270,6 +271,7 @@ pub fn run(
     // The profile and its secrets are checked before anything is written, so a missing one
     // leaves no trace (decisions 30, 58).
     let profile = Profile::load(global.profiles_dir(), PROFILE)?;
+    template::check_strict(PROFILE, &profile, backend)?;
     if !profile.secrets.services.is_empty() {
         require_secrets(&profile.secrets.services, &backend.secret_services()?)?;
     }

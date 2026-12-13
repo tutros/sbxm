@@ -3,9 +3,10 @@
 
 use sbxm::backend::{FakeBackend, Location, SBX_MIN};
 use sbxm::commands::{
-    config_show, doctor, list, new, open, run, run_show, task_start, template_build, template_ls,
-    template_rm,
+    config_show, doctor, list, new, open, run, run_show, task_ready_check, task_start,
+    template_build, template_ls, template_rm,
 };
+use sbxm::github::IssueText;
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
 use sbxm::task::TemplateTasks;
@@ -578,4 +579,50 @@ fn doctor_names_752_for_template_records_instead_of_advising_refused_commands() 
         "{text}"
     );
     assert!(!text.contains("sbxm template"), "{text}");
+}
+
+#[test]
+fn ready_judge_refuses_a_strict_profile_naming_752() {
+    let env = Env::new();
+    env.write_profile("ready-check", STRICT);
+    let backend = FakeBackend::default();
+    let github = FakeGitHub::default()
+        .with_default_branch("main")
+        .with_issue_text(IssueText {
+            number: 7,
+            title: "Demo".into(),
+            state: "OPEN".into(),
+            text: "title:\tDemo\nstate:\tOPEN\nlabels:\tsize:M\n--\nBody".into(),
+        })
+        .with_issue_label_names(7, &["size:M"])
+        .with_repo_files(&[("src/lib.rs", "")]);
+    let opts = task_ready_check::Options {
+        repo_root: std::env::temp_dir(),
+        repo: Some("o/r".into()),
+        issue: 7,
+        json: false,
+    };
+    let judge = task_ready_check::Judge {
+        config_dir: env.config_dir(),
+        guard: sbxm::disk::Guard::default(),
+        time_limit: std::time::Duration::from_secs(60),
+        write_files: false,
+        yes: false,
+    };
+
+    let err = task_ready_check::run_judged(
+        &opts,
+        &judge,
+        &backend,
+        &github,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("strict profile 'ready-check' {TEMPLATES}")),
+        "{err:#}"
+    );
+    nothing_changed(&backend);
 }
