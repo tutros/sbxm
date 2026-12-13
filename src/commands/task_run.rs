@@ -677,21 +677,21 @@ fn run_spec_task(
             // Either way the old task, set aside rather than deleted (decision 185), is put back:
             // its preparation never got far enough to need it gone for good.
             let discarded = resolved.id.clone();
-            let refreshed =
-                task_start::resolve_spec_start(&GlobalConfig::load(config_dir)?, &start, github)
-                    .context("the old task was discarded, but the new one could not be started")
-                    .and_then(|fresh| {
-                        if fresh.id == discarded {
-                            Ok(fresh)
-                        } else {
-                            Err(anyhow!(
-                                "the old task was discarded, but the new one could not be started: \
+            let refreshed = GlobalConfig::load(config_dir)
+                .and_then(|g| task_start::resolve_spec_start(&g, &start, github))
+                .context("the old task was discarded, but the new one could not be started")
+                .and_then(|fresh| {
+                    if fresh.id == discarded {
+                        Ok(fresh)
+                    } else {
+                        Err(anyhow!(
+                            "the old task was discarded, but the new one could not be started: \
                              {} now names another task ({}, was {discarded})",
-                                opts.spec.display(),
-                                fresh.id
-                            ))
-                        }
-                    });
+                            opts.spec.display(),
+                            fresh.id
+                        ))
+                    }
+                });
             match refreshed {
                 Ok(fresh) => resolved = fresh,
                 Err(e) => return Err(finish::restore_after_failed_start(aside, e)),

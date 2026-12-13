@@ -644,10 +644,17 @@ fn check_sandbox(
         if !cloud {
             new::require_secrets(services, stored)?;
         } else if let Some(missing) = services.iter().find(|s| !stored.contains(s)) {
-            bail!(
-                "the cloud has no global '{missing}' secret (secrets.services); store it with \
-                 `sbx secret set {missing} --oauth --cloud`"
-            );
+            if crate::task::pipeline::CLOUD_OAUTH_PROVIDERS.contains(&missing.as_str()) {
+                bail!(
+                    "the cloud has no global '{missing}' secret (secrets.services); store it \
+                     with `sbx secret set {missing} --oauth --cloud`"
+                );
+            } else {
+                bail!(
+                    "the cloud has no global '{missing}' secret (secrets.services), and only \
+                     the anthropic and openai OAuth logins can be stored there (decision 262(f))"
+                );
+            }
         }
     }
     static RUN: AtomicUsize = AtomicUsize::new(0);

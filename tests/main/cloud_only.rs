@@ -4,22 +4,23 @@
 
 use crate::common;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::task_loop_parallel::several;
 use common::Env;
 use common::cloud_task::{CLEAN, cloud_backend, identity, run_options, spec, task_record};
 use common::slot::set_slots;
 use common::task_fixture::{
-    CLAUDE_DONE, Fixture, Play, Probe, fixture_with, issue_text, ok, open_issue, play, source,
-    worked_task,
+    CLAUDE_DONE, CLEAN_REVIEW, Fixture, Play, Probe, fixture_with, issue_text, ok, open_issue,
+    play, play_reviews, source, spec_file, worked_task,
 };
-use sbxm::backend::{FakeBackend, Location, SandboxInfo};
+use sbxm::backend::{ExecOutput, FakeBackend, Location, SandboxInfo};
 use sbxm::commands::{
     doctor, list, open, rm, run, stop, task_fix, task_gates, task_loop, task_ready_check,
     task_resume, task_review, task_run, task_start, template_build,
 };
 use sbxm::config::GlobalConfig;
+use sbxm::confirm::Confirm;
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
 use sbxm::task::gates::FakeHostRunner;
@@ -508,6 +509,45 @@ fn local_is_refused_by_a_review_of_an_issue() {
     assert_local_refused(&f, &backend, result);
 }
 
+/// M-2: `--local` on a spec start with a PR sink is refused before GitHub is called.
+#[test]
+fn a_local_spec_start_with_a_pr_sink_is_refused_before_github() {
+    let f = fixture_with(
+        "[sandbox]\nprofile = \"default\"\nlocation = \"local\"\n\n\
+         [gates]\nsandbox = [\"cargo test\"]\n\n[finish]\nsink = \"pr\"\n",
+    );
+    set_slots(&f.env, 0);
+    let backend = cloud_ready();
+    let gh = FakeGitHub::default();
+    let (path, _) = spec(&f);
+    let run = run_options(&f, path, Some(Location::Local));
+    let result = task_start::run_spec(
+        &f.env.config_dir(),
+        &task_start::SpecOptions {
+            repo_root: run.repo_root,
+            spec: run.spec,
+            worker_harness: None,
+            worker_model: None,
+            time_limit: None,
+            reviewer_time_limit: None,
+            profile: None,
+            base: run.base,
+            repo: run.repo,
+            clone_source: run.clone_source,
+            identity: run.identity,
+            disk: Default::default(),
+            location: Some(Location::Local),
+        },
+        &backend,
+        &gh,
+        &Probe,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    assert_local_refused(&f, &backend, result);
+    assert!(gh.calls().is_empty(), "no GitHub calls: {:?}", gh.calls());
+}
+
 /// No flag, `location = "local"`: the cloud slot (held by another command) is what refuses.
 #[test]
 fn each_task_command_goes_to_the_cloud_whatever_the_config_says() {
@@ -552,6 +592,122 @@ fn a_task_run_with_no_flag_finishes_in_the_cloud_with_or_without_cloud_slots() {
 
         assert_eq!(task_record(&f, &id).location, Location::Cloud);
     }
+}
+
+// ---- M-1: config error during spec restart restores the old task ----
+
+/// A `Confirm` that corrupts the config file (makes it unreadable TOML) before saying yes.
+struct CorruptConfigThenYes<'a> {
+    config_dir: &'a Path,
+}
+
+impl Confirm for CorruptConfigThenYes<'_> {
+    fn is_interactive(&self) -> bool {
+        true
+    }
+
+    fn confirm(&self, _prompt: &str) -> anyhow::Result<bool> {
+        std::fs::write(self.config_dir.join("config.toml"), [0xff, 0xfe, 0xfd]).unwrap();
+        Ok(true)
+    }
+}
+
+#[test]
+fn a_config_error_during_spec_restart_restores_the_old_task() {
+    let f = fixture_with(
+        "[sandbox]\nprofile = \"default\"\n\n[gates]\nsandbox = [\"cargo test\"]\n\n\
+         [reviewer]\nharness = \"codex\"\n",
+    );
+    let s = spec_file(&f, "Build a thing.\n");
+    let id = record::spec_id(&s).unwrap().0;
+    let failing = FakeBackend::with_secrets(&["anthropic", "openai"]).with_exec_output_matching(
+        "claude",
+        ExecOutput {
+            stdout: String::new(),
+            stderr: "boom".into(),
+            exit_code: Some(1),
+        },
+    );
+    let opts = task_run::SpecOptions {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        spec: s.clone(),
+        worker_harness: None,
+        worker_model: None,
+        reviewer_harness: None,
+        reviewer_model: None,
+        time_limit: None,
+        reviewer_time_limit: None,
+        profile: None,
+        base: Some("main".into()),
+        repo: Some("o/r".into()),
+        clone_source: Some(source(&f)),
+        identity: Some(identity()),
+        disk: Default::default(),
+        location: None,
+    };
+    let first = task_run::run_spec(
+        &f.env.config_dir(),
+        &opts,
+        None,
+        &failing,
+        &FakeGitHub::default(),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    assert!(first.is_err());
+
+    let worker = play(
+        &f.env.base_dir().join("tasks").join(&id),
+        "main",
+        &id,
+        Play {
+            commits: vec!["a.txt".into()],
+            result_md: Some(b"done\n".to_vec()),
+            bundle_bytes: None,
+        },
+    );
+    let reviewer = play_reviews(&f.env.base_dir(), &id, vec![CLEAN_REVIEW.to_owned()]);
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"])
+        .with_exec_output_matching("claude", ok(CLAUDE_DONE))
+        .with_exec_output_matching("codex", ok(common::task_fixture::CODEX_DONE))
+        .with_exec_hook(move |sandbox, exec| {
+            worker(sandbox, exec);
+            reviewer(sandbox, exec);
+        });
+
+    let result = task_run::run_spec(
+        &f.env.config_dir(),
+        &opts,
+        Some(&task_start::Restart {
+            confirm: &CorruptConfigThenYes {
+                config_dir: &f.env.config_dir(),
+            },
+            yes: false,
+        }),
+        &backend,
+        &FakeGitHub::default(),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+
+    let message = format!("{:#}", result.unwrap_err());
+    assert!(message.contains("the old task was discarded"), "{message}");
+    assert!(message.contains("put back"), "{message}");
+    assert!(backend.creates().is_empty(), "nothing started");
+    assert!(
+        record::task_dir(&f.env.base_dir(), &id)
+            .join("repo.git")
+            .is_dir(),
+        "the old task was put back"
+    );
+    assert!(
+        !sbxm::task::finish::has_leftover(&f.env.base_dir(), &id),
+        "nothing left set aside"
+    );
 }
 
 // ---- a task made here before the setting ----
@@ -915,7 +1071,16 @@ fn status_says_why_a_run_local_issue_waits() {
 
 /// `doctor`'s line for profile `sbxm-dev`, which needs the `anthropic` login, against `backend`.
 fn doctor_profile_line(env: &Env, backend: &FakeBackend) -> String {
-    env.write_profile("sbxm-dev", "[secrets]\nservices = [\"anthropic\"]\n");
+    doctor_profile_line_with(env, backend, &["anthropic"])
+}
+
+fn doctor_profile_line_with(env: &Env, backend: &FakeBackend, services: &[&str]) -> String {
+    let list = services
+        .iter()
+        .map(|s| format!("\"{s}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    env.write_profile("sbxm-dev", &format!("[secrets]\nservices = [{list}]\n"));
     let host = doctor::Host {
         free_space: |_| Ok(20 * 1024 * 1024 * 1024),
         writable: |_| Ok(()),
@@ -958,6 +1123,18 @@ fn doctor_fails_a_secret_the_cloud_lacks() {
     }
 }
 
+/// M-3: an unsupported service says so without suggesting `--oauth`.
+#[test]
+fn doctor_says_an_unsupported_service_cant_be_stored_in_the_cloud() {
+    let env = cloud_only();
+    let backend = FakeBackend::default().with_cloud_logins(&["anthropic"]);
+    let line = doctor_profile_line_with(&env, &backend, &["google"]);
+    assert!(line.starts_with("FAIL"), "{line}");
+    assert!(line.contains("'google'"), "{line}");
+    assert!(line.contains("only the anthropic and openai"), "{line}");
+    assert!(!line.contains("--oauth"), "{line}");
+}
+
 /// With local sandboxes, the local list is what counts, as before.
 #[test]
 fn doctor_reads_the_local_secrets_on_a_pc_with_local_sandboxes() {
@@ -966,4 +1143,24 @@ fn doctor_reads_the_local_secrets_on_a_pc_with_local_sandboxes() {
     let line = doctor_profile_line(&env, &backend);
     assert!(line.starts_with("FAIL"), "{line}");
     assert!(line.contains("is not stored in sbx;"), "{line}");
+}
+
+// ---- M-4: cloud preflight errors on a cloud-only PC never suggest --local ----
+
+/// Every cloud preflight refusal on a PC with `sandbox_slots = 0` omits the `--local` hint,
+/// because `--local` is itself refused there (decision 353).
+#[test]
+fn cloud_only_preflight_errors_never_suggest_local() {
+    let f = task_fixture();
+    let old_sbx = FakeBackend::with_secrets(&["anthropic"]).with_version("0.55.1");
+    let result = start_spec(&f, None, Default::default(), &old_sbx);
+    let message = format!("{:#}", result.unwrap_err());
+    assert!(
+        message.contains("sbx 0.55.1 is older than"),
+        "got the version error: {message}"
+    );
+    assert!(
+        !message.contains("--local"),
+        "cloud-only PC must not suggest --local: {message}"
+    );
 }

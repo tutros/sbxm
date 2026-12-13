@@ -881,6 +881,7 @@ pub(crate) fn resolve_spec_start(
     }
     let source_text = pipeline::validate_spec_file(&opts.spec)?;
     let (id, title) = record::spec_id(&opts.spec)?;
+    let location = pipeline::location_here(global, opts.location, &config)?;
     let mut warnings = Vec::new();
     if config.sink == Sink::Pr {
         check_pr_sink(github, &repo_name, &source_text, &mut warnings)?;
@@ -891,7 +892,6 @@ pub(crate) fn resolve_spec_start(
         .clone_source
         .clone()
         .unwrap_or_else(|| format!("https://github.com/{repo_name}.git"));
-    let location = pipeline::location_here(global, opts.location, &config)?;
     Ok(SpecStart {
         config,
         location,
