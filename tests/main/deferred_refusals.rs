@@ -377,3 +377,23 @@ fn a_state_file_naming_pi_still_loads_in_list_and_doctor() {
     let report = doctor::run(&env.config_dir(), &backend, &host()).render();
     assert!(report.contains("project demo (pi"), "{report}");
 }
+
+const JEV: &str = "eval.jev is not on sbx 0.55 yet; follow-up #754";
+
+#[test]
+fn a_run_with_eval_jev_is_refused_naming_754() {
+    let env = Env::new();
+    let helper = env.tmp.path().join("token");
+    std::fs::write(&helper, "").unwrap();
+    let helper = common::toml_path(&helper);
+
+    let err = run_refused(
+        &env,
+        &format!(
+            "[[eval.rubric]]\nid = \"a\"\nkind = \"pass_fail\"\nweight = 1.0\n\
+             [eval.jev]\ntoken_command = {helper}\n"
+        ),
+    );
+
+    assert_eq!(err, JEV);
+}
