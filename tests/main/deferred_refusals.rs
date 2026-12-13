@@ -10,6 +10,7 @@ use sbxm::github::IssueText;
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
 use sbxm::task::TemplateTasks;
+use sbxm::task::config::TaskConfig;
 use sbxm::task::pipeline;
 
 use crate::common::task_fixture::{self, Fixture};
@@ -484,6 +485,7 @@ fn a_restart_with_a_strict_profile_removes_nothing() {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: None,
@@ -630,4 +632,40 @@ fn ready_judge_refuses_a_strict_profile_naming_752() {
         "{err:#}"
     );
     nothing_changed(&backend);
+}
+
+#[test]
+fn a_codex_reviewer_override_passes_check_on_sbx_despite_an_antigravity_file() {
+    let env = Env::new();
+    std::fs::write(
+        env.tmp.path().join("sbxm-task.toml"),
+        "[sandbox]\nprofile = \"default\"\n[reviewer]\nharness = \"antigravity\"\n\
+         [gates]\nsandbox = [\"true\"]\n",
+    )
+    .unwrap();
+    let mut config = TaskConfig::load(env.tmp.path()).unwrap();
+    config.set_reviewer_harness(Harness::Codex);
+    let backend = FakeBackend::default();
+
+    pipeline::check_on_sbx(&env.config_dir(), &config, &backend).unwrap();
+}
+
+#[test]
+fn an_antigravity_reviewer_without_an_override_is_still_refused() {
+    let env = Env::new();
+    std::fs::write(
+        env.tmp.path().join("sbxm-task.toml"),
+        "[sandbox]\nprofile = \"default\"\n[reviewer]\nharness = \"antigravity\"\n\
+         [gates]\nsandbox = [\"true\"]\n",
+    )
+    .unwrap();
+    let config = TaskConfig::load(env.tmp.path()).unwrap();
+    let backend = FakeBackend::default();
+
+    let err = pipeline::check_on_sbx(&env.config_dir(), &config, &backend).unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("reviewer: the antigravity harness {HARNESSES}")),
+        "{err:#}"
+    );
 }

@@ -591,6 +591,7 @@ fn an_issue_restart_whose_warm_up_fails_puts_the_old_task_back() {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: None,

@@ -38,6 +38,7 @@ pub struct Options {
     pub worker_harness: Option<Harness>,
     pub worker_model: Option<String>,
     pub time_limit: Option<String>,
+    pub reviewer_harness: Option<Harness>,
     /// `task run`'s `--reviewer-time-limit`: every review round is part of a cloud worker
     /// sandbox's TTL (decision 263), so the start uses the limit the review will. `task start`
     /// has no such flag and leaves it to `[reviewer] time_limit`.
@@ -352,6 +353,11 @@ fn start(
         let harness =
             headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_worker_harness(harness);
+    }
+    if let Some(harness) = opts.reviewer_harness {
+        let harness =
+            headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
+        config.set_reviewer_harness(harness);
     }
     if let Some(model) = &opts.worker_model {
         check_model_flag("--worker-model", model).map_err(|e| anyhow!(e))?;
@@ -787,6 +793,7 @@ pub struct SpecOptions {
     pub worker_harness: Option<Harness>,
     pub worker_model: Option<String>,
     pub time_limit: Option<String>,
+    pub reviewer_harness: Option<Harness>,
     /// `task run`'s `--reviewer-time-limit`: every review round is part of a cloud worker
     /// sandbox's TTL (decision 263), so the start uses the limit the review will. `task start`
     /// has no such flag and leaves it to `[reviewer] time_limit`.
@@ -840,6 +847,11 @@ pub(crate) fn resolve_spec_start(
         let harness =
             headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_worker_harness(harness);
+    }
+    if let Some(harness) = opts.reviewer_harness {
+        let harness =
+            headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
+        config.set_reviewer_harness(harness);
     }
     if let Some(model) = &opts.worker_model {
         check_model_flag("--worker-model", model).map_err(|e| anyhow!(e))?;

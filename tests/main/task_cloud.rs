@@ -119,6 +119,7 @@ fn spec_options(
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: Some("main".into()),
