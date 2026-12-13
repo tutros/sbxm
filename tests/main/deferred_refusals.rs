@@ -575,9 +575,14 @@ fn doctor_names_752_for_template_records_instead_of_advising_refused_commands() 
     let text = doctor::run(&env.config_dir(), &backend, &host()).render();
 
     assert!(
-        text.contains("warn templates are not on sbx 0.55 yet; follow-up #752; 1 template record"),
+        text.contains("warn templates are not on sbx 0.55 yet; follow-up #752"),
         "{text}"
     );
+    assert!(
+        text.contains("sbxm-default-claude:0123456789ab-20231114t2213"),
+        "tag missing: {text}"
+    );
+    assert!(text.contains("1 template, "), "totals missing: {text}");
     assert!(!text.contains("sbxm template"), "{text}");
 }
 

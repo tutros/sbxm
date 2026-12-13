@@ -397,24 +397,24 @@ fn check_templates(
             return;
         }
     };
-    // Its advice would name commands that are refused, so the records are only counted.
-    if !backend.runs_deferred_features() {
+    let deferred = !backend.runs_deferred_features();
+    if deferred {
         report.warn(format!(
-            "templates are not on sbx 0.55 yet; follow-up #{}; {} template record(s) \
-             under {} are not checked",
+            "templates are not on sbx 0.55 yet; follow-up #{}",
             template::FOLLOW_UP,
-            records.len(),
-            template::dir(&config.base_dir).display()
         ));
-        return;
     }
-    let images = match backend.template_ls() {
-        Ok(images) => Some(images),
-        Err(err) => {
-            report.warn(format!(
-                "sbx template ls: {err:#}; template images aren't checked"
-            ));
-            None
+    let images = if deferred {
+        None
+    } else {
+        match backend.template_ls() {
+            Ok(images) => Some(images),
+            Err(err) => {
+                report.warn(format!(
+                    "sbx template ls: {err:#}; template images aren't checked"
+                ));
+                None
+            }
         }
     };
     let now = (host.now)();
@@ -428,6 +428,9 @@ fn check_templates(
             gib(record.size_bytes),
             age.map_or("?".to_owned(), format_duration)
         ));
+        if deferred {
+            continue;
+        }
         let flag = match harness {
             Harness::Claude => String::new(),
             other => format!(" --harness {}", other.as_str()),
@@ -476,21 +479,27 @@ fn check_templates(
         records.len(),
         if records.len() == 1 { "" } else { "s" }
     );
-    match &images {
-        Some(images) => {
-            let (count, total) = owned_images(&records, images);
-            report.pass(format!(
-                "{templates} ({count} image{}), {} in total",
-                if count == 1 { "" } else { "s" },
-                gib(total)
-            ));
-        }
-        None => {
-            let total = records.iter().map(|(_, _, r)| r.size_bytes).sum();
-            report.pass(format!(
-                "{templates}, {} in total (previous images not counted: sbx template ls failed)",
-                gib(total)
-            ));
+    if deferred {
+        let total: u64 = records.iter().map(|(_, _, r)| r.size_bytes).sum();
+        report.pass(format!("{templates}, {} in total", gib(total)));
+    } else {
+        match &images {
+            Some(images) => {
+                let (count, total) = owned_images(&records, images);
+                report.pass(format!(
+                    "{templates} ({count} image{}), {} in total",
+                    if count == 1 { "" } else { "s" },
+                    gib(total)
+                ));
+            }
+            None => {
+                let total = records.iter().map(|(_, _, r)| r.size_bytes).sum();
+                report.pass(format!(
+                    "{templates}, {} in total (previous images not counted: sbx template ls \
+                     failed)",
+                    gib(total)
+                ));
+            }
         }
     }
 }
