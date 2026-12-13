@@ -965,7 +965,9 @@ const TEMPLATE_PROFILE: &str = "[[setup.install]]\n\
      allow = []\n";
 
 fn sbx_min() -> FakeBackend {
-    FakeBackend::default().with_version(SBX_MIN)
+    FakeBackend::default()
+        .with_deferred_features()
+        .with_version(SBX_MIN)
 }
 
 /// Builds the cold template of `default` for claude, saved at `at`, and returns its record.
@@ -1104,7 +1106,9 @@ fn a_template_profile_or_a_cloud_repo_adds_no_version_check_of_its_own() {
     let (_repo, cloud_host) = repo_with(&env, &gates_toml("cloud", &["cargo test"]));
 
     for version in ["0.55.1", SBX_MIN] {
-        let backend = FakeBackend::default().with_version(version);
+        let backend = FakeBackend::default()
+            .with_deferred_features()
+            .with_version(version);
         let text = doctor::run(&env.config_dir(), &backend, &cloud_host).render();
 
         let version_lines: Vec<&str> = text.lines().filter(|l| l.contains("sbx 0.")).collect();

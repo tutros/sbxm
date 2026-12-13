@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::backend::{SandboxBackend, SbxLog};
+use crate::backend::{SandboxBackend, SbxLog, not_on_sbx_yet};
 use crate::config::Profile;
 use crate::harness::Harness;
 use crate::kit;
@@ -21,6 +21,17 @@ pub const MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 /// The largest lock file read from a commit (decision 236): a PR's head is written by someone
 /// else, so it is never read into memory whole without a bound.
 pub const MAX_LOCK_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The follow-up issue that brings templates and strict profiles to `sbx` 0.55.
+pub const FOLLOW_UP: u32 = 752;
+
+/// Refuses `thing`, a part of the templates feature, on an `sbx` without it (decision 357).
+pub fn check_available(thing: &str, backend: &dyn SandboxBackend) -> Result<()> {
+    if !backend.runs_deferred_features() {
+        bail!("{}", not_on_sbx_yet(thing, FOLLOW_UP));
+    }
+    Ok(())
+}
 
 /// `claude` and `codex` (decisions 204, 217) and `pi` (spike S15); the rest are refused.
 pub fn check_supported(harness: Harness) -> Result<()> {

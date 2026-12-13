@@ -354,7 +354,7 @@ mod real_binary {
             panic!("{ended:?}")
         };
         assert_eq!(o.end, Kind::Refused, "{o:?}");
-        assert!(o.detail.contains("no-such-profile"), "{o:?}");
+        assert!(o.detail.contains("follow-up #752"), "{o:?}");
         assert!(
             !outcome::loop_file(&env.base_dir(), "template-no-such-profile-claude").exists(),
             "read, then removed"

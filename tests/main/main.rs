@@ -24,6 +24,7 @@ mod config_profiles_dir;
 mod config_show;
 mod count_git_starts_script;
 mod decisions;
+mod deferred_refusals;
 mod disk;
 mod docs_cloud_ambiguous;
 mod docs_m4_status;

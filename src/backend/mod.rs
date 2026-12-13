@@ -29,7 +29,19 @@ pub const BUILDER: &str = "sbxm";
 /// task log). Each call names its own, so tasks running at once never mix their lines.
 pub type SbxLog<'a> = Option<&'a dyn Fn(&str)>;
 
+/// The refusal of something sbxm can't do on `sbx` 0.55 yet (decisions 357, 358), naming the
+/// follow-up issue that brings it back.
+pub fn not_on_sbx_yet(thing: &str, follow_up: u32) -> String {
+    format!("{thing} is not on sbx 0.55 yet; follow-up #{follow_up}")
+}
+
 pub trait SandboxBackend: Send + Sync {
+    /// Whether what was deferred on `sbx` 0.55 runs: templates, strict profiles, Pi, Antigravity
+    /// and Jev (decisions 357, 358, 362 (7)). Never on the real `sbx`; a [`FakeBackend`] can be
+    /// told to, so the code the follow-ups bring back stays tested.
+    fn runs_deferred_features(&self) -> bool {
+        false
+    }
     /// The backend for sandboxes at `location` (P3 (a), decision 262(c)): a task gets the
     /// instance for the location it runs in, and passes only that one on.
     fn located(&self, location: Location) -> &dyn SandboxBackend;
