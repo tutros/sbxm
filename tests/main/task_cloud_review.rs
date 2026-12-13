@@ -1637,8 +1637,9 @@ fn a_strict_cloud_run_holds_the_worker_each_reviewer_and_a_rebuilt_fix_sandbox()
     f.env.write_profile("default", STRICT_PROFILE);
     let (spec, id) = spec(&f);
     let root = f.env.tmp.path().join("cloud-fs");
-    let backend =
-        cloud_backend_listing(&root, &id, &[ONE, CLEAN], false).with_cloud_allow(&strict_list());
+    let backend = cloud_backend_listing(&root, &id, &[ONE, CLEAN], false)
+        .with_deferred_features()
+        .with_cloud_allow(&strict_list());
     let (worker, reviewer, clone) = (
         worker_sandbox(&id),
         reviewer_sandbox(&id),
@@ -1736,6 +1737,7 @@ fn a_strict_reviewer_with_a_host_left_is_removed_then_its_secret_then_refused() 
     f.env.write_profile("default", STRICT_PROFILE);
     let probe_id = spec(&f).1;
     let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &probe_id, &[CLEAN])
+        .with_deferred_features()
         .with_undeniable_cloud_host_in("-review-", "api.x.ai")
         .with_cloud_allow(&{
             let mut list = strict_list();
@@ -1829,6 +1831,7 @@ fn a_rebuilt_strict_fix_sandbox_whose_list_cannot_be_read_is_removed_then_refuse
     // fix sandbox's first, fails.
     let backend =
         cloud_backend_listing(&f.env.tmp.path().join("cloud-fs"), &probe_id, &[ONE], false)
+            .with_deferred_features()
             .with_cloud_allow(&strict_list())
             .failing_cloud_policy_ls_from(4);
     let secrets = [fake_secret()];

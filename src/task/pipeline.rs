@@ -1473,6 +1473,7 @@ fn prepare_source_with(
     let overrides = shape::overrides(&ctx.config.sandbox, &global.resources, location)?;
     let worker = &ctx.config.worker;
     let profile = Profile::load(global.profiles_dir(), &ctx.config.sandbox.profile)?;
+    template::check_strict(&ctx.config.sandbox.profile, &profile, ctx.backend)?;
     // A cloud worker's TTL (P5 (d)), checked with the rest before anything is written.
     let cloud_ttl = match location {
         Location::Local => {
@@ -1493,7 +1494,12 @@ fn prepare_source_with(
                 &ctx.config.sandbox.profile,
                 &profile,
             )?;
-            template::check_strict_cloud(&ctx.config.sandbox.profile, &profile, worker.harness)?;
+            template::check_strict_cloud(
+                &ctx.config.sandbox.profile,
+                &profile,
+                worker.harness,
+                ctx.backend,
+            )?;
             Some(lifetime::worker_ttl_or(
                 ctx.config,
                 ctx.config.fix_rounds,
@@ -2549,6 +2555,7 @@ pub fn check_worker(env: &TaskEnv, prepared: &Prepared) -> Result<()> {
     let profile_name = worker_profile(&prepared.record, worker)?;
     let global = GlobalConfig::load(env.config_dir)?;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
+    template::check_strict(profile_name, &profile, env.backend)?;
     check_secrets(
         env.backend,
         env.config.worker.harness,
@@ -2698,7 +2705,7 @@ fn plan_cloud_sandbox(
 ) -> Result<SandboxPlan> {
     let global = GlobalConfig::load(config_dir)?;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
-    template::check_strict_cloud(profile_name, &profile, harness)?;
+    template::check_strict_cloud(profile_name, &profile, harness, backend)?;
     if profile.template.is_some() {
         warnings.push(format!(
             "cloud templates aren't used (decision 254); {sandbox} is built from \
@@ -5367,7 +5374,12 @@ pub(super) fn check_cloud_rebuild(
         profile_name,
         &profile,
     )?;
-    template::check_strict_cloud(profile_name, &profile, env.config.worker.harness)?;
+    template::check_strict_cloud(
+        profile_name,
+        &profile,
+        env.config.worker.harness,
+        env.backend,
+    )?;
     check_rebuild_ttl(env.config, record, rounds)?;
     if env.identity.is_none() {
         bail!(
@@ -5468,6 +5480,7 @@ pub fn check_reviewer_inputs(
     let reviewer = &config.reviewer;
     let profile_name = &config.sandbox.profile;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
+    template::check_strict(profile_name, &profile, backend)?;
     match location {
         Location::Local => {
             check_secrets(
@@ -5486,7 +5499,7 @@ pub fn check_reviewer_inputs(
                 profile_name,
                 &profile,
             )?;
-            template::check_strict_cloud(profile_name, &profile, reviewer.harness)?;
+            template::check_strict_cloud(profile_name, &profile, reviewer.harness, backend)?;
             lifetime::reviewer_ttl(config)?;
             shape::overrides(&config.sandbox, &global.resources, location)?;
         }
@@ -5516,6 +5529,7 @@ pub fn check_worker_inputs(
     let worker = &config.worker;
     let profile_name = &config.sandbox.profile;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
+    template::check_strict(profile_name, &profile, backend)?;
     match location {
         Location::Local => {
             check_secrets(
@@ -5534,7 +5548,7 @@ pub fn check_worker_inputs(
                 profile_name,
                 &profile,
             )?;
-            template::check_strict_cloud(profile_name, &profile, worker.harness)?;
+            template::check_strict_cloud(profile_name, &profile, worker.harness, backend)?;
             lifetime::worker_ttl_or(config, config.fix_rounds, lifetime::new_task_fix)?;
             shape::overrides(&config.sandbox, &global.resources, location)?;
         }

@@ -117,7 +117,8 @@ fn strict_backend(f: &Fixture, id: &str, reviews: &[&str], listed: bool) -> (Fak
                 .push((sandbox.to_owned(), what, head_of(clone)));
         },
     )
-    .with_cloud_allow(&strict_list());
+    .with_cloud_allow(&strict_list())
+    .with_deferred_features();
     (backend, seen)
 }
 

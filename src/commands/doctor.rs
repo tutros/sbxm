@@ -397,6 +397,16 @@ fn check_templates(
             return;
         }
     };
+    // Its advice would name commands that are refused, so the records are only counted.
+    if !backend.runs_deferred_features() {
+        report.warn(format!(
+            "templates are not on sbx 0.55 yet; follow-up #{}; {} template record(s) under {} are not checked",
+            template::FOLLOW_UP,
+            records.len(),
+            template::dir(&config.base_dir).display()
+        ));
+        return;
+    }
     let images = match backend.template_ls() {
         Ok(images) => Some(images),
         Err(err) => {
@@ -535,6 +545,7 @@ fn check_configs(
     let mut stored = None;
     for name in names {
         let result = Profile::load(profiles_dir, &name).and_then(|profile| {
+            template::check_strict(&name, &profile, backend)?;
             // Until a profile names its harnesses, Claude stands in (decision 71).
             check_sandbox(
                 &name,
@@ -588,6 +599,7 @@ fn check_configs(
             let result = Profile::load(profiles_dir, &profile_name)
                 .and_then(|p| p.with_project(&metadata_dir))
                 .and_then(|p| {
+                    template::check_strict(&profile_name, &p, backend)?;
                     check_sandbox(
                         &profile_name,
                         &p,
