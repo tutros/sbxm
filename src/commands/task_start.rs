@@ -1012,6 +1012,11 @@ pub fn run_spec_with_seams(
     scoped_secrets: &[ScopedSecret],
 ) -> Result<()> {
     let start = resolve_spec_start(opts, github)?;
+    // Both harnesses are checked before the slot (decision 304(2)): waiting cannot make a
+    // deferred harness usable. `run_spec_from` checks again inside `prepare_source_with`, but
+    // that runs after the slot. The check only reads `runs_deferred_features`, so the unlocated
+    // backend is enough (no extra `located` call).
+    pipeline::check_on_sbx(config_dir, &start.config, backend)?;
     // A cloud sandbox doesn't use the drive holding `sbx`'s local sandbox state (P11, decision
     // 262(h)); `--ignore-disk` is still accepted there and does nothing more. The start holds the
     // machine's slot until it ends: a sandbox slot (decision 304), a cloud slot in the cloud

@@ -16,7 +16,7 @@ use sbxm::task::pipeline;
 use sbxm::task::gates::FakeHostRunner;
 
 use crate::common::task_fixture::{self, Fixture, Probe};
-use crate::common::{self, Env, cloud_task};
+use crate::common::{self, Env, cloud_task, slot};
 
 const TEMPLATES: &str = "is not on sbx 0.55 yet; follow-up #752";
 
@@ -964,4 +964,119 @@ fn task_run_spec_without_a_reviewer_override_refuses_the_antigravity_reviewer() 
         "{err:#}"
     );
     assert!(backend.creates().is_empty(), "{:?}", backend.log());
+}
+
+// ---- M-2: a deferred harness is refused before taking a slot ----
+
+#[test]
+fn an_antigravity_worker_on_an_issue_run_is_refused_before_taking_the_slot() {
+    let f = task_fixture::fixture_with(
+        "[sandbox]\nprofile = \"default\"\n\
+         [gates]\nsandbox = [\"true\"]\n",
+    );
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let github = run_issue_github();
+    let mut opts = run_issue_options(&f, None);
+    opts.worker_harness = Some(Harness::Antigravity);
+    opts.disk = slot::full(&f.env, false);
+
+    let err = task_run::run(
+        &f.env.config_dir(),
+        &opts,
+        None,
+        &backend,
+        &github,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("worker: the antigravity harness {HARNESSES}")),
+        "{err:#}"
+    );
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
+    assert!(slot::queue(&f.env).is_empty());
+}
+
+#[test]
+fn an_antigravity_worker_on_a_spec_run_is_refused_before_taking_the_slot() {
+    let f = task_fixture::fixture_with(
+        "[sandbox]\nprofile = \"default\"\n\
+         [gates]\nsandbox = [\"true\"]\n",
+    );
+    let spec = task_fixture::spec_file(&f, "Build a thing.\n");
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let github = FakeGitHub::default().with_default_branch("main");
+    let mut opts = run_spec_options(&f, spec, None);
+    opts.worker_harness = Some(Harness::Antigravity);
+    opts.disk = slot::full(&f.env, false);
+
+    let err = task_run::run_spec(
+        &f.env.config_dir(),
+        &opts,
+        None,
+        &backend,
+        &github,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("worker: the antigravity harness {HARNESSES}")),
+        "{err:#}"
+    );
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
+    assert!(slot::queue(&f.env).is_empty());
+}
+
+#[test]
+fn an_antigravity_reviewer_on_a_standalone_spec_start_is_refused_before_taking_the_slot() {
+    let f = task_fixture::fixture_with(
+        "[sandbox]\nprofile = \"default\"\n\
+         [gates]\nsandbox = [\"true\"]\n\
+         [reviewer]\nharness = \"antigravity\"\n",
+    );
+    let spec = task_fixture::spec_file(&f, "Build a thing.\n");
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let github = FakeGitHub::default().with_default_branch("main");
+    let opts = task_start::SpecOptions {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        spec,
+        worker_harness: None,
+        worker_model: None,
+        time_limit: None,
+        reviewer_harness: None,
+        reviewer_time_limit: None,
+        profile: None,
+        base: Some("main".into()),
+        repo: Some("o/r".into()),
+        clone_source: Some(task_fixture::source(&f)),
+        identity: Some(f.identity.clone()),
+        disk: slot::full(&f.env, false),
+        location: None,
+    };
+
+    let err = task_start::run_spec(
+        &f.env.config_dir(),
+        &opts,
+        &backend,
+        &github,
+        &Probe,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("reviewer: the antigravity harness {HARNESSES}")),
+        "{err:#}"
+    );
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
+    assert!(slot::queue(&f.env).is_empty());
 }

@@ -338,6 +338,12 @@ fn run_issue(
         if location == Location::Local {
             disk::require(&GlobalConfig::load(config_dir)?, config_dir, &opts.disk)?;
         }
+        // Both harnesses are checked before the slot (decision 304(2)): waiting cannot make a
+        // deferred harness usable.
+        config
+            .worker
+            .harness
+            .check_on_sbx("worker: ", backend.located(location))?;
         // At the cloud, the cloud preflight for the reviewer's sandboxes too (decision 261).
         pipeline::check_reviewer_inputs(config_dir, backend.located(location), &config, location)?;
         location
@@ -598,6 +604,12 @@ fn run_spec_task(
         if location == Location::Local {
             disk::require(&GlobalConfig::load(config_dir)?, config_dir, &opts.disk)?;
         }
+        // Both harnesses are checked before the slot (decision 304(2)): waiting cannot make a
+        // deferred harness usable.
+        config
+            .worker
+            .harness
+            .check_on_sbx("worker: ", backend.located(location))?;
         // At the cloud, the cloud preflight for the reviewer's sandboxes too (decision 261).
         pipeline::check_reviewer_inputs(config_dir, backend.located(location), &config, location)?;
         location
