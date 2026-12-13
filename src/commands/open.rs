@@ -48,6 +48,11 @@ pub fn run(
 
     match (entry, exists) {
         (Some(entry), true) if options.rebuild => {
+            // Refused by `new` too; checked here so it isn't announced first.
+            let profile_name = entry.profile.as_deref().unwrap_or(&config.default_profile);
+            let profile =
+                Profile::load(config.profiles_dir(), profile_name)?.with_project(&metadata_dir)?;
+            template::check_strict(profile_name, &profile, backend)?;
             writeln!(
                 warn,
                 "rebuilding {sandbox}: its session history will be lost; the workspace {} is kept",

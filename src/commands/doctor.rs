@@ -400,7 +400,8 @@ fn check_templates(
     // Its advice would name commands that are refused, so the records are only counted.
     if !backend.runs_deferred_features() {
         report.warn(format!(
-            "templates are not on sbx 0.55 yet; follow-up #{}; {} template record(s) under {} are not checked",
+            "templates are not on sbx 0.55 yet; follow-up #{}; {} template record(s) \
+             under {} are not checked",
             template::FOLLOW_UP,
             records.len(),
             template::dir(&config.base_dir).display()

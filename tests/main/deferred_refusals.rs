@@ -3,7 +3,7 @@
 
 use sbxm::backend::{FakeBackend, Location, SBX_MIN};
 use sbxm::commands::{
-    config_show, doctor, list, new, open, run, template_build, template_ls, template_rm,
+    config_show, doctor, list, new, open, run, task_start, template_build, template_ls, template_rm,
 };
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
@@ -396,4 +396,112 @@ fn a_run_with_eval_jev_is_refused_naming_754() {
     );
 
     assert_eq!(err, JEV);
+}
+
+#[test]
+fn a_restart_with_a_strict_profile_removes_nothing() {
+    let f = task_fixture::fixture();
+    let repo_root = f.env.tmp.path().join("target-repo");
+    let options = task_start::Options {
+        repo_root,
+        issues: vec![41],
+        workers: None,
+        worker_harness: None,
+        worker_model: None,
+        time_limit: None,
+        reviewer_time_limit: None,
+        profile: None,
+        base: None,
+        repo: Some("o/r".into()),
+        clone_source: Some(task_fixture::source(&f)),
+        identity: Some(f.identity.clone()),
+        disk: Default::default(),
+        location: None,
+    };
+    let github = FakeGitHub::default()
+        .with_default_branch("main")
+        .with_issue_text(task_fixture::issue_text(41))
+        .with_open_issues(vec![task_fixture::open_issue(41, &["should-fix"], "")]);
+    let worker = task_fixture::backend()
+        .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE));
+    task_fixture::worked_task(&f, &worker);
+    let meta = sbxm::task::record::task_dir(&f.env.base_dir(), "issue-41");
+    f.env.write_profile("default", STRICT);
+    let backend = task_fixture::backend();
+
+    let err = task_start::run_with(
+        &f.env.config_dir(),
+        &options,
+        Some(&task_start::Restart {
+            confirm: &sbxm::confirm::Terminal,
+            yes: true,
+        }),
+        &backend,
+        &github,
+        &task_fixture::Probe,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    refused_strict(&err);
+    assert!(backend.removes().is_empty() && backend.creates().is_empty());
+    assert!(meta.join("task.json").exists());
+}
+
+#[test]
+fn open_rebuild_with_a_strict_profile_is_refused_without_announcing_a_rebuild() {
+    let env = Env::new();
+    let backend = FakeBackend::default();
+    env.run("demo", &backend).unwrap();
+    env.write_profile("default", STRICT);
+    let name = backend.creates()[0].name.clone();
+    let existing = FakeBackend::with_sandboxes(vec![sbxm::backend::SandboxInfo {
+        name,
+        agent: "claude".into(),
+        status: "stopped".into(),
+    }]);
+    let options = open::Options {
+        rebuild: true,
+        ..open::Options::default()
+    };
+    let mut warn = Vec::new();
+
+    let err = open::run(&env.config_dir(), "demo", &options, &existing, &mut warn).unwrap_err();
+
+    refused_strict(&err);
+    assert_eq!(String::from_utf8(warn).unwrap(), "");
+    nothing_changed(&existing);
+}
+
+#[test]
+fn doctor_names_752_for_template_records_instead_of_advising_refused_commands() {
+    let env = Env::new();
+    let templates = env.base_dir().join(".sbxm").join("templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(
+        templates.join("default-claude.json"),
+        serde_json::json!({
+            "tag": "sbxm-default-claude:0123456789ab-20231114t2213",
+            "template_hash": "0123456789ab",
+            "warm": false,
+            "lock_files": [],
+            "lock_hash": null,
+            "sbx_version": "0.46.0",
+            "size_bytes": 1,
+            "created_at": "2023-11-14T22:13:20Z",
+            "previous": [],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let backend = FakeBackend::default();
+
+    let text = doctor::run(&env.config_dir(), &backend, &host()).render();
+
+    assert!(
+        text.contains("warn templates are not on sbx 0.55 yet; follow-up #752; 1 template record"),
+        "{text}"
+    );
+    assert!(!text.contains("sbxm template"), "{text}");
 }

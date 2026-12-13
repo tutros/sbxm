@@ -370,7 +370,7 @@ fn start(
     // The task's sandboxes run where it was started (decision 253).
     let backend = backend.located(location);
     // Before a `--restart` discards anything.
-    pipeline::check_roles_on_sbx(&config, backend)?;
+    pipeline::check_on_sbx(config_dir, &config, backend)?;
     // The machine's slot is held until the start ends, by all its workers: a sandbox slot
     // (decision 304), a cloud slot in the cloud (issue 599).
     let global = GlobalConfig::load(config_dir)?;

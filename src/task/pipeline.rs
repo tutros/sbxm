@@ -1460,7 +1460,7 @@ fn prepare_source_with(
     let workspace = global.base_dir.join("tasks").join(id);
 
     // Check before acting: nothing is written until every one of these passes.
-    check_roles_on_sbx(ctx.config, ctx.backend)?;
+    check_on_sbx(ctx.config_dir, ctx.config, ctx.backend)?;
     let continues = match &source {
         Source::Issue(issue) => issue_startable(&global.base_dir, ctx.repo, ctx.github, issue)?,
         Source::Spec { path, .. } => {
@@ -1474,7 +1474,6 @@ fn prepare_source_with(
     let overrides = shape::overrides(&ctx.config.sandbox, &global.resources, location)?;
     let worker = &ctx.config.worker;
     let profile = Profile::load(global.profiles_dir(), &ctx.config.sandbox.profile)?;
-    template::check_strict(&ctx.config.sandbox.profile, &profile, ctx.backend)?;
     // A cloud worker's TTL (P5 (d)), checked with the rest before anything is written.
     let cloud_ttl = match location {
         Location::Local => {
@@ -5475,19 +5474,31 @@ fn keep_listed(task: &mut Prepared, listed: Listed) {
     }
 }
 
+/// Refuses what `sbx` can't run yet in a task's config (decisions 357, 358, 362 (7)): a worker
+/// or reviewer harness, or a strict profile. For a command that is about to create or discard
+/// anything of a task.
+pub fn check_on_sbx(
+    config_dir: &Path,
+    config: &TaskConfig,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    config.worker.harness.check_on_sbx("worker: ", backend)?;
+    config
+        .reviewer
+        .harness
+        .check_on_sbx("reviewer: ", backend)?;
+    let global = GlobalConfig::load(config_dir)?;
+    let profile_name = &config.sandbox.profile;
+    let profile = Profile::load(global.profiles_dir(), profile_name)?;
+    template::check_strict(profile_name, &profile, backend)
+}
+
 /// The checks of [`check_reviewer`] without a task, so `task run` can make them before its worker
 /// has created anything.
 ///
 /// At [`Location::Cloud`], `backend` is the cloud instance and the checks are the cloud preflight
 /// (decision 261) for the reviewer's harness and profile, its strict harness check (slice 7) and
 /// its TTL (milestone 4 slice 5), instead of the local secret check.
-/// Refuses a worker or reviewer harness `sbx` can't run yet (decision 358), before anything of
-/// the task is created or discarded.
-pub fn check_roles_on_sbx(config: &TaskConfig, backend: &dyn SandboxBackend) -> Result<()> {
-    config.worker.harness.check_on_sbx("worker: ", backend)?;
-    config.reviewer.harness.check_on_sbx("reviewer: ", backend)
-}
-
 pub fn check_reviewer_inputs(
     config_dir: &Path,
     backend: &dyn SandboxBackend,

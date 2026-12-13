@@ -375,9 +375,10 @@ pub struct Request<'a> {
 
 /// The tag to create `request.sandbox` from, `None` for the install steps: a profile without
 /// `[template]` never asks `sbx`. On an `sbx` without templates (decision 357) nothing asks it
-/// either: a strict profile is refused and any other warns once. Else an unusable template refuses a strict profile (decision 200)
-/// and warns once otherwise (decision 203). A strict `pi` or `codex` sandbox is then held to its
-/// allow list by [`denied_hosts`] and [`check_kit_rules`] (decisions 221, 323).
+/// about them either: a strict profile is refused and any other warns once. Where templates
+/// run, an unusable one refuses a strict profile (decision 200) and warns once otherwise
+/// (decision 203). A strict `pi` or `codex` sandbox is then held to its allow list by
+/// [`denied_hosts`] and [`check_kit_rules`] (decisions 221, 323).
 pub fn choose(
     request: &Request,
     backend: &dyn SandboxBackend,
@@ -390,7 +391,8 @@ pub fn choose(
     if !backend.runs_deferred_features() {
         writeln!(
             warn,
-            "warning: templates are not on sbx 0.55 yet; follow-up #{FOLLOW_UP}; creating {} with the profile's install steps instead",
+            "warning: templates are not on sbx 0.55 yet; follow-up #{FOLLOW_UP}; creating {} with \
+             the profile's install steps instead",
             request.sandbox
         )?;
         return Ok(None);
