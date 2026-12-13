@@ -16,8 +16,8 @@ use common::task_fixture::{
 };
 use sbxm::backend::{FakeBackend, Location, SandboxInfo};
 use sbxm::commands::{
-    list, open, rm, run, stop, task_fix, task_gates, task_loop, task_ready_check, task_resume,
-    task_review, task_run, task_start, template_build,
+    doctor, list, open, rm, run, stop, task_fix, task_gates, task_loop, task_ready_check,
+    task_resume, task_review, task_run, task_start, template_build,
 };
 use sbxm::config::GlobalConfig;
 use sbxm::github::fake::FakeGitHub;
@@ -881,4 +881,61 @@ fn status_says_why_a_run_local_issue_waits() {
         out.contains("sandbox slots: none, sandbox_slots = 0 (this PC runs no local sandboxes)"),
         "{out}"
     );
+}
+
+// ---- doctor ----
+
+/// `doctor`'s line for profile `sbxm-dev`, which needs the `anthropic` login, against `backend`.
+fn doctor_profile_line(env: &Env, backend: &FakeBackend) -> String {
+    env.write_profile("sbxm-dev", "[secrets]\nservices = [\"anthropic\"]\n");
+    let host = doctor::Host {
+        free_space: |_| Ok(20 * 1024 * 1024 * 1024),
+        writable: |_| Ok(()),
+        temp_dirs: Vec::new(),
+        sandbox_state_dir: None,
+        now: || 1_800_000_000,
+        current_dir: None,
+        docker: common::docker_ready,
+    };
+    let text = doctor::run(&env.config_dir(), backend, &host).render();
+    text.lines()
+        .find(|line| line.contains("profile 'sbxm-dev'"))
+        .unwrap_or_else(|| panic!("no line for the profile in {text}"))
+        .to_owned()
+}
+
+#[test]
+fn doctor_finds_a_cloud_only_pcs_secrets_in_the_cloud() {
+    let env = cloud_only();
+    let backend = FakeBackend::default().with_cloud_logins(&["anthropic"]);
+    assert_eq!(
+        doctor_profile_line(&env, &backend),
+        "ok   profile 'sbxm-dev'"
+    );
+}
+
+/// A login stored only here doesn't count: it never reaches a cloud sandbox.
+#[test]
+fn doctor_fails_a_secret_the_cloud_lacks() {
+    let env = cloud_only();
+    for backend in [
+        FakeBackend::default().with_cloud_logins(&[]),
+        FakeBackend::with_secrets(&["anthropic"]).with_cloud_logins(&["openai"]),
+    ] {
+        assert_eq!(
+            doctor_profile_line(&env, &backend),
+            "FAIL profile 'sbxm-dev': the cloud has no global 'anthropic' secret \
+             (secrets.services); store it with `sbx secret set anthropic --oauth --cloud`"
+        );
+    }
+}
+
+/// With local sandboxes, the local list is what counts, as before.
+#[test]
+fn doctor_reads_the_local_secrets_on_a_pc_with_local_sandboxes() {
+    let env = Env::new();
+    let backend = FakeBackend::default().with_cloud_logins(&["anthropic"]);
+    let line = doctor_profile_line(&env, &backend);
+    assert!(line.starts_with("FAIL"), "{line}");
+    assert!(line.contains("is not stored in sbx;"), "{line}");
 }
