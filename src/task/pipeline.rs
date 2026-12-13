@@ -3481,15 +3481,26 @@ pub fn gate_on_demand_taking(
     gated
 }
 
+/// Whether a review can go on without running the gates again.
+fn gates_are_current(config: &TaskConfig, prepared: &Prepared) -> bool {
+    match (prepared.record.stage, prepared.record.status) {
+        // Passed gates count only if they covered every configured tier on the branch as it is now.
+        (Stage::Gating, Status::Passed) => gates_cover_everything(config, prepared),
+        // A review that failed already had its gates pass; they ran for the same commits.
+        (Stage::Reviewing, Status::Failed) => true,
+        _ => false,
+    }
+}
+
 /// Whether the last passed gate run covered the sandbox tier and, when one is configured, the host
 /// tier, on the task branch's current commit.
-fn gates_cover_everything(env: &TaskEnv, prepared: &Prepared) -> bool {
+fn gates_cover_everything(config: &TaskConfig, prepared: &Prepared) -> bool {
     let tip = repo::branch_tip(&prepared.meta.join("repo.git"), &prepared.record.branch).ok();
     prepared.record.gate_run.as_ref().is_some_and(|run| {
         tip.is_some()
             && run.commit == tip
             && run.sandbox
-            && (run.host || env.config.gates.host.is_empty())
+            && (run.host || config.gates.host.is_empty())
     })
 }
 
@@ -4081,14 +4092,7 @@ fn review_checked(
     prepared: &mut Prepared,
     mut report: ReviewReport,
 ) -> Result<ReviewReport> {
-    let gates_current = match (prepared.record.stage, prepared.record.status) {
-        // Passed gates count only if they covered every configured tier on the branch as it is now.
-        (Stage::Gating, Status::Passed) => gates_cover_everything(env, prepared),
-        // A review that failed already had its gates pass; they ran for the same commits.
-        (Stage::Reviewing, Status::Failed) => true,
-        _ => false,
-    };
-    if !gates_current {
+    if !gates_are_current(env.config, prepared) {
         // Decision 291, before the worker's sandbox is made again for the gates.
         check_branch_locks(env, prepared)?;
         // The gates run in the worker's sandbox, which a local task removed when its last phase
@@ -5474,23 +5478,93 @@ fn keep_listed(task: &mut Prepared, listed: Listed) {
     }
 }
 
-/// Refuses what `sbx` can't run yet in a task's config (decisions 357, 358, 362 (7)): a worker
-/// or reviewer harness, or a strict profile. For a command that is about to create or discard
-/// anything of a task.
+/// A sandbox of a task a command could make: where its harness was chosen (`"worker: "` or
+/// `"reviewer: "`), the harness, and the name of its profile when known.
+pub type Planned<'a> = (&'a str, Harness, Option<&'a str>);
+
+/// Refuses what `sbx` can't run yet (decisions 357, 358, 362 (7)) among the sandboxes a command
+/// could make: every harness first, then every profile. Every command that could make one calls
+/// this before it takes a slot, creates a sandbox or discards anything of a task.
+pub fn check_planned(
+    config_dir: &Path,
+    planned: &[Planned],
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    if backend.runs_deferred_features() {
+        return Ok(());
+    }
+    for &(at, harness, _) in planned {
+        template::check_creatable(at, harness, None, backend)?;
+    }
+    let global = GlobalConfig::load(config_dir)?;
+    for &(at, harness, profile_name) in planned {
+        if let Some(name) = profile_name {
+            let profile = Profile::load(global.profiles_dir(), name)?;
+            template::check_creatable(at, harness, Some((name, &profile)), backend)?;
+        }
+    }
+    Ok(())
+}
+
+/// The config's worker, for [`check_planned`].
+pub fn planned_worker(config: &TaskConfig) -> Planned<'_> {
+    let profile = config.sandbox.profile.as_str();
+    ("worker: ", config.worker.harness, Some(profile))
+}
+
+/// The config's reviewer, for [`check_planned`].
+pub fn planned_reviewer(config: &TaskConfig) -> Planned<'_> {
+    let profile = config.sandbox.profile.as_str();
+    ("reviewer: ", config.reviewer.harness, Some(profile))
+}
+
+/// The worker `task` recorded, for [`check_planned`], with the profile its sandbox was built
+/// from. `config` has the recorded harness. `None` for a task without a worker.
+pub fn recorded_planned_worker<'a>(config: &TaskConfig, task: &'a Record) -> Option<Planned<'a>> {
+    let worker = task.worker.as_ref()?;
+    Some(("worker: ", config.worker.harness, worker.profile.as_deref()))
+}
+
+/// [`check_planned`] for both roles of a task that is about to be made from `config`.
 pub fn check_on_sbx(
     config_dir: &Path,
     config: &TaskConfig,
     backend: &dyn SandboxBackend,
 ) -> Result<()> {
-    config.worker.harness.check_on_sbx("worker: ", backend)?;
-    config
-        .reviewer
-        .harness
-        .check_on_sbx("reviewer: ", backend)?;
-    let global = GlobalConfig::load(config_dir)?;
-    let profile_name = &config.sandbox.profile;
-    let profile = Profile::load(global.profiles_dir(), profile_name)?;
-    template::check_strict(profile_name, &profile, backend)
+    check_planned(
+        config_dir,
+        &[planned_worker(config), planned_reviewer(config)],
+        backend,
+    )
+}
+
+/// Whether a review of `task` may have to make its worker sandbox: for a fix round while the
+/// budget has one, or, for a local task that no longer holds the sandbox, to run its gates again.
+pub fn review_may_make_worker(config: &TaskConfig, task: &Prepared) -> bool {
+    let record = &task.record;
+    let Some(worker) = &record.worker else {
+        return false;
+    };
+    may_fix(record)
+        || (record.location == Location::Local
+            && !gates_are_current(config, task)
+            && !record.has_open_sandbox(&worker.sandbox))
+}
+
+/// [`check_planned`] for a review of `task`: its reviewer, and its recorded worker when the
+/// review may have to make that one's sandbox.
+pub fn check_review_on_sbx(
+    config_dir: &Path,
+    config: &TaskConfig,
+    task: &Prepared,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    let mut planned = Vec::new();
+    if review_may_make_worker(config, task) {
+        planned.extend(recorded_planned_worker(config, &task.record));
+    }
+    planned.push(planned_reviewer(config));
+    check_planned(config_dir, &planned, backend)
 }
 
 /// The checks of [`check_reviewer`] without a task, so `task run` can make them before its worker

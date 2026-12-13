@@ -114,6 +114,98 @@ fn sandbox_without_state_is_refused() {
     assert!(backend.log().is_empty());
 }
 
+// ---- No advice to delete or rebuild what `sbx` 0.55 can't recreate (issue 755) ----
+
+fn pi_sandbox() -> SandboxInfo {
+    SandboxInfo {
+        name: "sbxm-demo-pi".into(),
+        agent: "pi".into(),
+        status: "running".into(),
+    }
+}
+
+fn open_pi(env: &Env, backend: &FakeBackend) -> anyhow::Result<()> {
+    open::run(
+        &env.config_dir(),
+        "demo",
+        &open::Options {
+            harness: Harness::Pi,
+            ..open::Options::default()
+        },
+        backend,
+        &mut std::io::sink(),
+    )
+}
+
+/// A project whose Pi sandbox was made while Pi still ran.
+fn made_pi() -> Env {
+    let env = Env::new();
+    let options = new::Options {
+        harness: Harness::Pi,
+        ..new::Options::default()
+    };
+    let backend = FakeBackend::default().with_deferred_features();
+    env.run_with("demo", &options, &backend).unwrap();
+    env
+}
+
+fn refused_without_advice(env: &Env, problem: &str) {
+    let backend = FakeBackend::with_sandboxes(vec![pi_sandbox()]);
+
+    let err = format!("{:#}", open_pi(env, &backend).unwrap_err());
+
+    assert!(err.contains(problem), "{err}");
+    assert!(
+        err.contains("the pi harness is not on sbx 0.55 yet; follow-up #753"),
+        "{err}"
+    );
+    assert!(
+        err.contains("deleting it now won't restore access"),
+        "{err}"
+    );
+    assert!(!err.contains("sbx rm"), "{err}");
+    assert!(!err.contains("--rebuild"), "{err}");
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+}
+
+#[test]
+fn an_unrecorded_pi_sandbox_is_not_advised_to_be_removed() {
+    refused_without_advice(&Env::new(), "sbxm has no state for it");
+}
+
+#[test]
+fn a_pi_sandbox_with_a_changed_config_is_not_advised_to_be_rebuilt() {
+    let env = made_pi();
+    env.write_profile("default", "[network]\nallow = [\"example.com:443\"]\n");
+
+    refused_without_advice(&env, "changed since it was created");
+}
+
+#[test]
+fn a_pi_sandbox_without_a_recorded_hash_is_not_advised_to_be_rebuilt() {
+    let env = made_pi();
+    let path = env.base_dir().join(".sbxm").join("demo").join("state.json");
+    let mut state: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    state["sandboxes"]["pi"]
+        .as_object_mut()
+        .unwrap()
+        .remove("config_hash");
+    std::fs::write(&path, state.to_string()).unwrap();
+
+    refused_without_advice(&env, "before sbxm recorded config hashes");
+}
+
+#[test]
+fn a_matching_pi_sandbox_still_attaches() {
+    let env = made_pi();
+    let backend = FakeBackend::with_sandboxes(vec![pi_sandbox()]);
+
+    open_pi(&env, &backend).unwrap();
+
+    assert_eq!(backend.log(), ["attach sbxm-demo-pi"]);
+}
+
 #[test]
 fn invalid_name_makes_no_backend_calls() {
     let env = Env::new();

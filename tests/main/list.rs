@@ -29,6 +29,7 @@ fn shows_sbxm_sandbox_with_state() {
     assert_eq!(
         entries,
         vec![Entry {
+            cannot_recreate: None,
             project: "demo".into(),
             harness: "claude".into(),
             sandbox: "sbxm-demo-claude".into(),
@@ -78,6 +79,7 @@ fn flags_state_without_sandbox() {
     assert_eq!(
         entries,
         vec![Entry {
+            cannot_recreate: None,
             project: "demo".into(),
             harness: "claude".into(),
             sandbox: "sbxm-demo-claude".into(),
@@ -90,6 +92,7 @@ fn flags_state_without_sandbox() {
 
 fn entry(project: &str, harness: &str, status: &str, problem: Option<Problem>) -> Entry {
     Entry {
+        cannot_recreate: None,
         project: project.into(),
         harness: harness.into(),
         sandbox: format!("sbxm-{project}-{harness}"),

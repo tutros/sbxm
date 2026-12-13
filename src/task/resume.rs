@@ -398,6 +398,22 @@ fn resume_runs_worker(task: &Record) -> bool {
     )
 }
 
+/// [`pipeline::check_planned`] for a resume of `prepared`: its reviewer, and its recorded worker
+/// when the resume runs it, or its review may have to make its sandbox. A cloud task's worker is
+/// always checked, as its rebuild's preflight is.
+pub fn check_on_sbx(env: &TaskEnv, prepared: &Prepared) -> Result<()> {
+    let task = &prepared.record;
+    let mut planned = Vec::new();
+    if task.location == Location::Cloud
+        || resume_runs_worker(task)
+        || pipeline::review_may_make_worker(env.config, prepared)
+    {
+        planned.extend(pipeline::recorded_planned_worker(env.config, task));
+    }
+    planned.push(pipeline::planned_reviewer(env.config));
+    pipeline::check_planned(env.config_dir, &planned, env.backend)
+}
+
 /// Continues the task from its recorded stage (issue 118). Checks first: nothing runs or is
 /// written when [`check_can_resume`], the reviewer's checks, (when the worker will run) the
 /// worker's checks, or (when a recorded review is replayed) [`pipeline::check_replay`] refuse.

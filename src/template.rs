@@ -46,6 +46,23 @@ pub fn check_strict(
     Ok(())
 }
 
+/// Whether `sbx` can make a sandbox of `harness` from `merged`, a profile and its name: the one
+/// question behind every up-front refusal of a deferred feature (decisions 357, 358, 362 (7)).
+/// `at` is where the harness was chosen (`"worker: "`, or empty). A command asks it before it
+/// takes a slot, creates a sandbox or recommends removing one.
+pub fn check_creatable(
+    at: &str,
+    harness: Harness,
+    merged: Option<(&str, &Profile)>,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    harness.check_on_sbx(at, backend)?;
+    match merged {
+        Some((profile_name, profile)) => check_strict(profile_name, profile, backend),
+        None => Ok(()),
+    }
+}
+
 /// `claude` and `codex` (decisions 204, 217) and `pi` (spike S15); the rest are refused.
 pub fn check_supported(harness: Harness) -> Result<()> {
     if !matches!(harness, Harness::Claude | Harness::Codex | Harness::Pi) {

@@ -85,7 +85,18 @@ pub fn run(
             .worker
             .as_ref()
             .is_some_and(|w| !prepared.record.has_open_sandbox(&w.sandbox));
+    // The worker is whoever the task recorded, as for `task resume`: a sandbox made again for the
+    // gates is that harness's.
+    let mut config = config;
+    if let Some(worker) = &prepared.record.worker
+        && let Ok(harness) = <Harness as clap::ValueEnum>::from_str(&worker.harness, true)
+    {
+        config.set_worker_harness(harness);
+    }
     if remade {
+        // Before the slot (decision 304(2)): only the worker's sandbox is made.
+        let worker = pipeline::recorded_planned_worker(&config, &prepared.record);
+        pipeline::check_planned(config_dir, worker.as_slice(), backend)?;
         disk::require(&global, config_dir, &opts.disk)?;
     }
     // The host tier runs in the sandbox slot too (decision 317(5)): a local task's for all its
@@ -103,14 +114,6 @@ pub fn run(
         (Location::Cloud, Some(identity)) => Some(identity.clone()),
         (Location::Cloud, None) => Identity::read_from(None).ok(),
     };
-    // The worker is whoever the task recorded, as for `task resume`: a cloud sandbox made again
-    // for the gates is that harness's.
-    let mut config = config;
-    if let Some(worker) = &prepared.record.worker
-        && let Ok(harness) = <Harness as clap::ValueEnum>::from_str(&worker.harness, true)
-    {
-        config.set_worker_harness(harness);
-    }
     let env = TaskEnv {
         config_dir,
         config: &config,

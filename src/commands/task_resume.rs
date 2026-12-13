@@ -191,6 +191,10 @@ fn run_unrecorded(
     } else {
         Vec::new()
     };
+    // Before the slot (decision 304(2)); a push alone makes no sandbox.
+    if opts.should_fix || !resume::only_push_left(&prepared.record) {
+        resume::check_on_sbx(&env, &prepared)?;
+    }
     // A cloud sandbox doesn't use the drive of `sbx`'s local sandbox state (P11, decision
     // 262(h)).
     // Held until the resumed task ends (decision 304). A cloud task's cloud slot is taken by the

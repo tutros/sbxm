@@ -16,6 +16,7 @@ use sbxm::commands::task_run::{ListOptions, Target, run_list};
 use sbxm::commands::task_start::Restart;
 use sbxm::confirm::Confirm;
 use sbxm::github::fake::FakeGitHub;
+use sbxm::harness::Harness;
 use sbxm::task::gates::FakeHostRunner;
 use sbxm::task::record::{self, Stage, Status};
 use sbxm::task::repo::Identity;
@@ -236,6 +237,78 @@ fn a_list_holds_one_slot_through_every_target() {
     out.result.unwrap();
     assert!(b.creates().len() >= 4, "{:?}", b.creates().len());
     assert!(common::slot::holder(&f.env).is_none());
+}
+
+// ---- What `sbx` 0.55 defers is refused before the list's slot (issue 755) ----
+
+fn list_refusal(f: &Fixture, mut opts: ListOptions, no_wait: bool) -> String {
+    opts.disk = common::slot::full(&f.env, no_wait);
+    let backend = backend(f);
+    let holder = common::slot::holder(&f.env).map(|h| h.token);
+
+    let err = run_list(
+        &f.env.config_dir(),
+        &opts,
+        &[Target::Issue(41), Target::Issue(42)],
+        None,
+        &backend,
+        &github(),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+    assert_eq!(common::slot::holder(&f.env).map(|h| h.token), holder);
+    assert!(common::slot::queue(&f.env).is_empty());
+    format!("{err:#}")
+}
+
+#[test]
+fn a_list_with_a_deferred_harness_or_strict_profile_is_refused_before_the_slot() {
+    for no_wait in [true, false] {
+        let f = config();
+        let mut worker = opts(&f);
+        worker.worker_harness = Some(Harness::Antigravity);
+        assert_eq!(
+            list_refusal(&f, worker, no_wait),
+            "worker: the antigravity harness is not on sbx 0.55 yet; follow-up #753"
+        );
+
+        let f = config();
+        let mut reviewer = opts(&f);
+        reviewer.reviewer_harness = Some(Harness::Antigravity);
+        assert_eq!(
+            list_refusal(&f, reviewer, no_wait),
+            "reviewer: the antigravity harness is not on sbx 0.55 yet; follow-up #753"
+        );
+
+        let f = config();
+        f.env
+            .write_profile("strict", "[template]\nstrict = true\nallow = []\n");
+        let mut strict = opts(&f);
+        strict.profile = Some("strict".into());
+        assert_eq!(
+            list_refusal(&f, strict, no_wait),
+            "strict profile 'strict' is not on sbx 0.55 yet; follow-up #752"
+        );
+    }
+}
+
+#[test]
+fn a_supported_override_of_a_list_still_reaches_the_slot_check() {
+    let f = fixture_with(
+        "[sandbox]\nprofile = \"default\"\n\n[gates]\nsandbox = [\"cargo test\"]\n\n\
+         [reviewer]\nharness = \"antigravity\"\n",
+    );
+    let mut opts = opts(&f);
+    opts.reviewer_harness = Some(Harness::Codex);
+
+    let err = list_refusal(&f, opts, true);
+
+    assert!(err.starts_with(&common::slot::refusal()), "{err}");
 }
 
 #[test]

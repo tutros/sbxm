@@ -4,7 +4,7 @@ use anyhow::Result;
 use clap::ValueEnum;
 use serde::Serialize;
 
-use super::open_harness_flag;
+use super::{open, open_harness_flag};
 use crate::backend::SandboxBackend;
 use crate::config::GlobalConfig;
 use crate::harness::Harness;
@@ -20,6 +20,10 @@ pub struct Entry {
     pub problem: Option<Problem>,
     /// `None` when sbxm has no state for the sandbox.
     pub config: Option<ConfigStatus>,
+    /// Why `sbx` can't make the sandbox again, when it can't: the note then advises neither
+    /// removing nor rebuilding it. Only for the table.
+    #[serde(skip)]
+    pub cannot_recreate: Option<String>,
 }
 
 /// Whether the config a sandbox was built from still matches (decision 55).
@@ -45,24 +49,35 @@ pub enum Problem {
 
 pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<Entry>> {
     let config = GlobalConfig::load(config_dir)?;
-    let mut known: Vec<(String, String, String, ConfigStatus)> = Vec::new();
+    let mut known = Vec::new();
     for (project, state) in state::load_all(&config.base_dir)? {
         for (harness, sandbox) in state.sandboxes {
             let status = config_status(&config, &project, &harness, &sandbox);
-            known.push((project.clone(), harness, sandbox.sandbox, status));
+            let profile = sandbox.profile;
+            known.push((project.clone(), harness, sandbox.sandbox, status, profile));
         }
     }
+    let blocked = |project: &str, harness: &str, profile: Option<&str>| {
+        let harness = Harness::from_str(harness, false).ok()?;
+        open::cannot_recreate(&config, project, harness, profile, backend)
+    };
 
     let mut entries = Vec::new();
     for sandbox in backend.list()? {
         let Some((project, harness)) = project::parse_sandbox_name(&sandbox.name) else {
             continue;
         };
-        let config = known
+        let state = known
             .iter()
-            .find(|(_, _, name, _)| *name == sandbox.name)
-            .map(|(_, _, _, status)| *status);
+            .find(|(_, _, name, _, _)| *name == sandbox.name);
+        let cannot_recreate = blocked(
+            &project,
+            &harness,
+            state.and_then(|(_, _, _, _, profile)| profile.as_deref()),
+        );
+        let config = state.map(|(_, _, _, status, _)| *status);
         entries.push(Entry {
+            cannot_recreate,
             project,
             harness,
             sandbox: sandbox.name,
@@ -71,15 +86,16 @@ pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<En
             config,
         });
     }
-    for (project, harness, sandbox, config) in known {
-        if !entries.iter().any(|e| e.sandbox == sandbox) {
+    for (project, harness, sandbox, status, profile) in &known {
+        if !entries.iter().any(|e| e.sandbox == *sandbox) {
             entries.push(Entry {
-                project,
-                harness,
-                sandbox,
+                cannot_recreate: blocked(project, harness, profile.as_deref()),
+                project: project.clone(),
+                harness: harness.clone(),
+                sandbox: sandbox.clone(),
                 status: "missing".into(),
                 problem: Some(Problem::NoSandbox),
-                config: Some(config),
+                config: Some(*status),
             });
         }
     }
@@ -170,6 +186,24 @@ fn note(entry: &Entry) -> String {
         Err(_) => format!("sbxm open {} --harness {}", entry.project, entry.harness),
     };
     match (entry.problem, entry.config) {
+        (None, Some(ConfigStatus::Changed)) if entry.cannot_recreate.is_some() => {
+            format!(
+                "config changed; keep it, sbxm can't recreate it: {}",
+                entry.cannot_recreate.as_deref().unwrap_or_default()
+            )
+        }
+        (Some(Problem::NoSandbox), _) if entry.cannot_recreate.is_some() => {
+            format!(
+                "sandbox missing; sbxm can't recreate it: {}",
+                entry.cannot_recreate.as_deref().unwrap_or_default()
+            )
+        }
+        (Some(Problem::NoState), _) if entry.cannot_recreate.is_some() => {
+            format!(
+                "no sbxm state under this base_dir; keep it, sbxm can't recreate it: {}",
+                entry.cannot_recreate.as_deref().unwrap_or_default()
+            )
+        }
         (None, Some(ConfigStatus::Changed)) => {
             format!("config changed; `{open} --rebuild` recreates it")
         }

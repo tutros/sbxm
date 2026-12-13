@@ -73,7 +73,7 @@ pub fn run(
         }
         (Some(entry), true) => {
             let (profile_name, base, profile) =
-                check_unchanged(&config, name, harness, &sandbox, &entry)?;
+                check_unchanged(&config, name, harness, &sandbox, &entry, backend)?;
             super::write_unsupported_warnings(harness, &profile, &sandbox, warn)?;
             let request = template::Request {
                 base_dir: &config.base_dir,
@@ -111,12 +111,20 @@ pub fn run(
                 )?;
             }
         }
-        (None, true) => bail!(
-            "sandbox {sandbox} exists but sbxm has no state for it; it may lack sbxm's config, \
-             so remove it with `sbx rm {sandbox}` (this deletes its session history) and run \
-             `sbxm open {name}{}` again",
-            open_harness_flag(harness)
-        ),
+        (None, true) => {
+            let remedy = match cannot_recreate(&config, name, harness, None, backend) {
+                Some(why) => kept(&why),
+                None => format!(
+                    "so remove it with `sbx rm {sandbox}` (this deletes its session history) \
+                     and run `sbxm open {name}{}` again",
+                    open_harness_flag(harness)
+                ),
+            };
+            bail!(
+                "sandbox {sandbox} exists but sbxm has no state for it; it may lack sbxm's \
+                 config, {remedy}"
+            )
+        }
         // Recreate with the profile it was built from; state from before
         // slice 11 has none, so the default applies.
         (entry, false) => {
@@ -145,12 +153,17 @@ fn check_unchanged(
     harness: Harness,
     sandbox: &str,
     entry: &state::SandboxState,
+    backend: &dyn SandboxBackend,
 ) -> Result<(String, Profile, Profile)> {
-    let fix = format!(
-        "run `sbxm open {name}{} --rebuild` to recreate it (its session history is lost; \
-         the workspace is kept)",
-        open_harness_flag(harness)
-    );
+    let recorded = entry.profile.as_deref();
+    let fix = match cannot_recreate(config, name, harness, recorded, backend) {
+        Some(why) => kept(&why),
+        None => format!(
+            "run `sbxm open {name}{} --rebuild` to recreate it (its session history is lost; \
+             the workspace is kept)",
+            open_harness_flag(harness)
+        ),
+    };
     let Some(stored) = &entry.config_hash else {
         bail!("{sandbox} was created before sbxm recorded config hashes; {fix}");
     };
@@ -169,4 +182,29 @@ fn check_unchanged(
         );
     }
     Ok((profile_name.to_owned(), base, profile))
+}
+
+/// Why `sbx` can't make this sandbox again from `profile` (else the default one) with the
+/// project's `sandbox.toml`, if it can't. A profile that doesn't load is left to the command
+/// that reads it; the harness is checked either way.
+pub(super) fn cannot_recreate(
+    config: &GlobalConfig,
+    name: &str,
+    harness: Harness,
+    profile: Option<&str>,
+    backend: &dyn SandboxBackend,
+) -> Option<String> {
+    let profile_name = profile.unwrap_or(&config.default_profile);
+    let merged = Profile::load(config.profiles_dir(), profile_name)
+        .and_then(|p| p.with_project(&project::metadata_dir(&config.base_dir, name)))
+        .ok();
+    let merged = merged.as_ref().map(|p| (profile_name, p));
+    template::check_creatable("", harness, merged, backend)
+        .err()
+        .map(|why| why.to_string())
+}
+
+/// What to say instead of advice to remove or rebuild a sandbox that can't be made again.
+fn kept(why: &str) -> String {
+    format!("and sbxm can't recreate it: {why}; keep it, deleting it now won't restore access")
 }

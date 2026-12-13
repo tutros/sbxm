@@ -1,17 +1,18 @@
 //! What `sbx` 0.55 can't do yet is refused before anything is created (issue 755, decisions 357,
 //! 358, 362 (7)): templates and strict profiles (#752), Pi and Antigravity (#753), Jev (#754).
 
-use sbxm::backend::{FakeBackend, Location, SBX_MIN, TemplateImage};
+use sbxm::backend::{FakeBackend, Location, SBX_MIN, SandboxInfo, TemplateImage};
 use sbxm::commands::{
-    config_show, doctor, list, new, open, run, run_show, task_ready_check, task_run, task_start,
-    template_build, template_ls, template_rm,
+    config_show, doctor, list, new, open, run, run_show, task_gates, task_ready_check, task_resume,
+    task_run, task_start, template_build, template_ls, template_rm,
 };
 use sbxm::github::IssueText;
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
 use sbxm::task::TemplateTasks;
 use sbxm::task::config::TaskConfig;
-use sbxm::task::pipeline;
+use sbxm::task::pipeline::{self, Tiers};
+use sbxm::task::record::{self, Stage, Status};
 
 use sbxm::task::gates::FakeHostRunner;
 
@@ -964,6 +965,140 @@ fn task_run_spec_without_a_reviewer_override_refuses_the_antigravity_reviewer() 
         "{err:#}"
     );
     assert!(backend.creates().is_empty(), "{:?}", backend.log());
+}
+
+// ---- `task resume`, `task gates` and `list`: the same check ----
+
+/// A saved local task of an Antigravity worker with its sandbox gone, at `stage`, made while the
+/// harness still ran.
+fn antigravity_task(stage: Stage, status: Status) -> Fixture {
+    let f = task_fixture::fixture_with(
+        "[sandbox]\nprofile = \"default\"\n[worker]\nharness = \"antigravity\"\n\
+         [gates]\nsandbox = [\"true\"]\n",
+    );
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai", "google"])
+        .with_deferred_features()
+        .with_exec_output_matching("agy", task_fixture::ok(AGY_DONE))
+        .with_exec_hook(task_fixture::play_tasks(
+            &f.env.base_dir(),
+            "main",
+            task_fixture::Play {
+                commits: vec!["a.txt".into()],
+                result_md: Some(b"done\n".to_vec()),
+                bundle_bytes: None,
+            },
+        ));
+    let mut prepared = task_fixture::worked_task(&f, &backend);
+    pipeline::release_local_worker(&backend, &mut prepared);
+    prepared.record.stage = stage;
+    prepared.record.status = status;
+    record::write(&prepared.meta, &prepared.record).unwrap();
+    f
+}
+
+const AGY_DONE: &str = include_str!("../../src/fixtures/antigravity-stream-json-pong.jsonl");
+
+/// The process that made the task has ended.
+struct Gone;
+
+impl record::ProcessProbe for Gone {
+    fn start_time(&self, _pid: u32) -> Option<u64> {
+        None
+    }
+}
+
+#[test]
+fn a_resume_that_needs_a_deferred_worker_is_refused_before_the_slot() {
+    let f = antigravity_task(Stage::Working, Status::Failed);
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let opts = task_resume::Options {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        target: task_resume::Target::Issue(41),
+        rounds: None,
+        forget_ambiguous: false,
+        should_fix: false,
+        identity: None,
+        disk: slot::full(&f.env, true),
+    };
+
+    let err = task_resume::run(
+        &f.env.config_dir(),
+        &opts,
+        &backend,
+        &FakeGitHub::default(),
+        &Gone,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        format!("{err:#}"),
+        format!("worker: the antigravity harness {HARNESSES}")
+    );
+    nothing_changed(&backend);
+}
+
+#[test]
+fn gates_that_would_make_a_deferred_worker_are_refused_before_the_slot() {
+    let f = antigravity_task(Stage::Working, Status::Completed);
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let opts = task_gates::Options {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        issue: 41,
+        tiers: Tiers {
+            sandbox: true,
+            host: true,
+        },
+        dry_run: false,
+        identity: None,
+        disk: slot::full(&f.env, true),
+    };
+
+    let err = task_gates::run(
+        &f.env.config_dir(),
+        &opts,
+        &backend,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert_eq!(
+        format!("{err:#}"),
+        format!("worker: the antigravity harness {HARNESSES}")
+    );
+    nothing_changed(&backend);
+}
+
+#[test]
+fn list_advises_no_removal_or_rebuild_of_a_sandbox_that_cannot_be_made_again() {
+    let env = Env::new();
+    let made = FakeBackend::default().with_deferred_features();
+    new_with(&env, Harness::Pi, &made).unwrap();
+    env.write_profile("default", "[network]\nallow = [\"example.com:443\"]\n");
+    let pi = |name: &str| SandboxInfo {
+        name: name.into(),
+        agent: "pi".into(),
+        status: "running".into(),
+    };
+
+    // Changed config, and a sandbox sbxm has no state for.
+    let backend = FakeBackend::with_sandboxes(vec![pi("sbxm-demo-pi"), pi("sbxm-other-pi")]);
+    let table = list::render_table(&list::entries(&env.config_dir(), &backend).unwrap());
+
+    assert_eq!(table.matches("#753").count(), 2, "{table}");
+    assert!(!table.contains("--rebuild"), "{table}");
+    assert!(!table.contains("sbx rm"), "{table}");
+
+    // A sandbox that is gone: `open` would only be refused.
+    let gone = FakeBackend::default();
+    let table = list::render_table(&list::entries(&env.config_dir(), &gone).unwrap());
+
+    assert!(table.contains("#753"), "{table}");
+    assert!(!table.contains("recreates it"), "{table}");
 }
 
 // ---- M-2: a deferred harness is refused before taking a slot ----

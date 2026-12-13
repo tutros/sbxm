@@ -338,12 +338,8 @@ fn run_issue(
         if location == Location::Local {
             disk::require(&GlobalConfig::load(config_dir)?, config_dir, &opts.disk)?;
         }
-        // Both harnesses are checked before the slot (decision 304(2)): waiting cannot make a
-        // deferred harness usable.
-        config
-            .worker
-            .harness
-            .check_on_sbx("worker: ", backend.located(location))?;
+        // Before the slot (decision 304(2)): waiting cannot make a deferred feature usable.
+        pipeline::check_on_sbx(config_dir, &config, backend.located(location))?;
         // At the cloud, the cloud preflight for the reviewer's sandboxes too (decision 261).
         pipeline::check_reviewer_inputs(config_dir, backend.located(location), &config, location)?;
         location
@@ -604,12 +600,8 @@ fn run_spec_task(
         if location == Location::Local {
             disk::require(&GlobalConfig::load(config_dir)?, config_dir, &opts.disk)?;
         }
-        // Both harnesses are checked before the slot (decision 304(2)): waiting cannot make a
-        // deferred harness usable.
-        config
-            .worker
-            .harness
-            .check_on_sbx("worker: ", backend.located(location))?;
+        // Before the slot (decision 304(2)): waiting cannot make a deferred feature usable.
+        pipeline::check_on_sbx(config_dir, &config, backend.located(location))?;
         // At the cloud, the cloud preflight for the reviewer's sandboxes too (decision 261).
         pipeline::check_reviewer_inputs(config_dir, backend.located(location), &config, location)?;
         location
@@ -1121,6 +1113,20 @@ pub fn run_list(
         ..opts.clone()
     };
     preflight_targets(config_dir, opts, targets, github)?;
+    // What every target would make, after the list's overrides, before the list's slot. A config
+    // that can't be read is left to each target's own start, as above.
+    if let Ok(mut config) = TaskConfig::load(&opts.repo_root) {
+        if let Some(harness) = opts.worker_harness {
+            config.set_worker_harness(harness);
+        }
+        if let Some(harness) = opts.reviewer_harness {
+            config.set_reviewer_harness(harness);
+        }
+        if let Some(profile) = &opts.profile {
+            config.sandbox.profile = profile.clone();
+        }
+        pipeline::check_on_sbx(config_dir, &config, backend.located(location))?;
+    }
     // The whole list holds one slot, through every target (decision 304, issue 599).
     let _hold = slot::hold();
     let _slot = take_slot(config_dir, &opts.disk, location, None, warn)?;
