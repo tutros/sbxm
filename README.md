@@ -269,8 +269,19 @@ that create a sandbox refuse when it is low:
 #### The sandbox slots
 
 `[resources] sandbox_slots = N` (N of 1 or more) lets at most N sbxm commands that create a local sandbox run on this
-machine at once (decision 304); unset, there is no limit and nothing is written, and `sandbox_slots = 0` is a config
-error. It isn't part of any config hash.
+machine at once (decision 304); unset, there is no limit and nothing is written. It isn't part of any config hash.
+
+`sandbox_slots = 0` means this PC runs no local sandboxes (decision 353):
+
+- `task start`, `task run`, `task review`, `task fix` and `task resume` run in the cloud, whatever
+  `[sandbox] location` says, and `--local` is refused. An implicit cloud run needs no `cloud_slots`.
+- `new`, `open`, `run` (comparisons), `template build` and `task ready-check --judge` are refused, and so are
+  `task gates`, `task review` and `task resume` of a task that was made here (a ready fix that only needs its push is
+  still pushed). `list`, `stop`, `rm` and `task rm` keep working, to find and remove old local sandboxes.
+- `task loop` needs `cloud_slots` and refuses to start without it (decision 354). It skips `run-local` issues, and
+  `sbxm status` says why.
+- A cloud task's host-tier gates run without a slot.
+- `doctor` checks each profile's `secrets.services` against the cloud's global secrets instead of the local ones.
 
 - **What holds a slot:** the whole command, from right after its free-space check until it ends, however it ends:
   `task run` (its worker and its review, every target of a list), `task start` (all its workers), `task review`

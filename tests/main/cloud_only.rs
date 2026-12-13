@@ -847,6 +847,34 @@ fn a_queued_fix_of_a_pr_made_locally_runs() {
     );
 }
 
+/// A queued job that needs a local sandbox ends with its command's own refusal: a pool with no
+/// slot is never waited for.
+#[test]
+fn a_queued_template_job_ends_instead_of_waiting_for_a_local_slot() {
+    let f = loop_fixture(Some(1));
+    f.env.write_profile("default", "[template]\nallow = []\n");
+    let queue = sbxm::task::jobs::queue_dir(&f.base());
+    std::fs::create_dir_all(&queue).unwrap();
+    std::fs::write(
+        queue.join("template.json"),
+        r#"{"kind": "template", "profile": "default"}"#,
+    )
+    .unwrap();
+    let play = several::Play::new(&f.base());
+
+    let run = several::run_loop(&f, &play, &several::github(&[]), &never);
+
+    run.result.unwrap();
+    let done = sbxm::task::jobs::done_dir(&f.base()).join("template.json");
+    let result = std::fs::read_to_string(&done)
+        .unwrap_or_else(|e| panic!("the job didn't end ({e}): {}", run.out));
+    // The fake steps build no template; the real ones refuse as `template build` does.
+    assert!(
+        result.contains("no template build of default here"),
+        "{result}"
+    );
+}
+
 // ---- status ----
 
 /// The plan's done check: `sbxm status` says why the loop passes a `run-local` issue over, and
