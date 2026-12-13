@@ -118,6 +118,7 @@ fn build(
 ) -> Result<Refreshed> {
     template::check_supported(options.harness)?;
     let config = GlobalConfig::load(config_dir)?;
+    config.require_local()?;
     let profile = Profile::load(config.profiles_dir(), &options.profile)?;
     if profile.template.is_none() {
         bail!(

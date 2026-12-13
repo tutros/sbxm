@@ -42,6 +42,7 @@ pub fn run(
 ) -> Result<()> {
     project::validate_name(name)?;
     let config = GlobalConfig::load(config_dir)?;
+    config.require_local()?;
     let profile_name = options
         .profile
         .as_deref()

@@ -6,7 +6,12 @@ use crate::common;
 
 use common::Env;
 use common::slot::set_slots;
+use sbxm::backend::{FakeBackend, SandboxInfo};
+use sbxm::commands::{list, open, rm, run, stop, task_ready_check, template_build};
 use sbxm::config::GlobalConfig;
+use sbxm::github::fake::FakeGitHub;
+use sbxm::harness::Harness;
+use sbxm::task::record::SystemProbe;
 
 /// A config with `sandbox_slots = 0`.
 fn cloud_only() -> Env {
@@ -71,4 +76,152 @@ fn a_cloud_tasks_host_gates_take_no_slot() {
     let slot = sbxm::slot::take_for_step(&load(&env), &gate, None, &mut Vec::new()).unwrap();
 
     assert_eq!(slot.path(), None);
+}
+
+// ---- local-only commands ----
+
+/// `result` is the refusal, and nothing was asked of `sbx` or written under the base dir.
+fn assert_refused<T: std::fmt::Debug>(env: &Env, backend: &FakeBackend, result: anyhow::Result<T>) {
+    assert_eq!(format!("{:#}", result.unwrap_err()), refusal(env));
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+    assert_eq!(backend.secret_service_calls(), 0);
+    assert_eq!(std::fs::read_dir(env.base_dir()).unwrap().count(), 0);
+}
+
+#[test]
+fn new_is_refused() {
+    let env = cloud_only();
+    let backend = FakeBackend::default();
+    let result = env.run("demo", &backend);
+    assert_refused(&env, &backend, result);
+}
+
+#[test]
+fn open_is_refused() {
+    let env = cloud_only();
+    let backend = FakeBackend::default();
+    let result = open::run(
+        &env.config_dir(),
+        "demo",
+        &open::Options::default(),
+        &backend,
+        &mut Vec::new(),
+    );
+    assert_refused(&env, &backend, result);
+}
+
+#[test]
+fn a_comparison_run_is_refused() {
+    let env = cloud_only();
+    let backend = FakeBackend::with_secrets(&["anthropic"]);
+    let config = env.tmp.path().join("run.toml");
+    std::fs::write(
+        &config,
+        "[task]\nprompt = \"PONG\"\n\n[[contestants]]\nharness = \"claude\"\nmodel = \"one\"\n\n\
+         [[contestants]]\nharness = \"claude\"\nmodel = \"two\"\n",
+    )
+    .unwrap();
+    let result = run::run(
+        &env.config_dir(),
+        &config,
+        &Default::default(),
+        &backend,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    assert_refused(&env, &backend, result);
+}
+
+#[test]
+fn template_build_is_refused() {
+    let env = cloud_only();
+    env.write_profile("default", "[template]\nallow = []\n");
+    let backend = FakeBackend::default().with_version(sbxm::backend::SBX_MIN);
+    let result = template_build::run(
+        &env.config_dir(),
+        &template_build::Options {
+            profile: "default".into(),
+            harness: Harness::Claude,
+            disk: Default::default(),
+            now: None,
+            warm: None,
+        },
+        &backend,
+        &SystemProbe,
+        &sbxm::task::TemplateTasks,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    assert_refused(&env, &backend, result);
+}
+
+/// The ready-check's judge makes a local sandbox too; nothing is read from GitHub first.
+#[test]
+fn the_ready_check_judge_is_refused() {
+    let env = cloud_only();
+    let backend = FakeBackend::with_secrets(&["anthropic"]);
+    let gh = FakeGitHub::default();
+    let result = task_ready_check::run_judged(
+        &task_ready_check::Options {
+            repo_root: env.tmp.path().to_owned(),
+            repo: Some("o/r".into()),
+            issue: 7,
+            json: false,
+        },
+        &task_ready_check::Judge {
+            config_dir: env.config_dir(),
+            guard: Default::default(),
+            time_limit: std::time::Duration::from_secs(60),
+            write_files: false,
+            yes: false,
+        },
+        &backend,
+        &gh,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    assert_refused(&env, &backend, result);
+}
+
+/// A project made before the setting, so there is an old local sandbox to find and remove.
+fn old_project() -> Env {
+    let env = Env::new();
+    env.run("demo", &FakeBackend::default()).unwrap();
+    set_slots(&env, 0);
+    env
+}
+
+#[test]
+fn list_still_runs() {
+    let env = old_project();
+    let entries = list::entries(&env.config_dir(), &FakeBackend::default()).unwrap();
+    assert_eq!(entries.len(), 1);
+}
+
+#[test]
+fn stop_still_runs() {
+    let env = old_project();
+    let backend = FakeBackend::default();
+    stop::run(&env.config_dir(), "demo", Harness::Claude, &backend).unwrap();
+    assert_eq!(backend.stops(), ["sbxm-demo-claude"]);
+}
+
+#[test]
+fn rm_still_runs() {
+    let env = old_project();
+    let backend = FakeBackend::with_sandboxes(vec![SandboxInfo {
+        name: "sbxm-demo-claude".into(),
+        agent: "claude".into(),
+        status: "stopped".into(),
+    }]);
+    let confirm = sbxm::confirm::Terminal;
+    rm::run(
+        &env.config_dir(),
+        "demo",
+        &rm::Options::default(),
+        &backend,
+        &confirm,
+    )
+    .unwrap();
+    assert_eq!(backend.removes(), ["sbxm-demo-claude"]);
 }
