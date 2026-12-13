@@ -39,6 +39,7 @@ pub fn run(
     let exists = backend.list()?.iter().any(|s| s.name == sandbox);
     // Checked here too, not only by `new`, so a refused rebuild doesn't first warn about it.
     if options.rebuild || !exists {
+        harness.check_on_sbx("", backend)?;
         disk::require(&config, config_dir, &options.disk)?;
     }
     // Every path, attaching to an existing sandbox too: a `google` secret stored or removed since it

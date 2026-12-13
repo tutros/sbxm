@@ -298,8 +298,7 @@ fn run_issue(
 ) -> Result<()> {
     // The review's flags are checked now, not after the worker has spent its time.
     if let Some(harness) = opts.reviewer_harness {
-        headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
     }
     if let Some(model) = &opts.reviewer_model {
         check_model_flag("--reviewer-model", model).map_err(|e| anyhow!(e))?;
@@ -317,13 +316,13 @@ fn run_issue(
         let mut config = TaskConfig::load(&opts.repo_root)?;
         let location = pipeline::choose_location(opts.location, &config);
         if let Some(harness) = opts.worker_harness {
-            let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_worker_harness(harness);
         }
         if let Some(harness) = opts.reviewer_harness {
-            let harness = headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_reviewer_harness(harness);
         }
         // The reviewer's limit is part of both TTLs the cloud preflight checks (decision 263).
@@ -561,8 +560,7 @@ fn run_spec_task(
 ) -> Result<()> {
     // The review's flags are checked now, not after the worker has spent its time.
     if let Some(harness) = opts.reviewer_harness {
-        headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
     }
     if let Some(model) = &opts.reviewer_model {
         check_model_flag("--reviewer-model", model).map_err(|e| anyhow!(e))?;
@@ -577,13 +575,13 @@ fn run_spec_task(
         let mut config = TaskConfig::load(&opts.repo_root)?;
         let location = pipeline::choose_location(opts.location, &config);
         if let Some(harness) = opts.worker_harness {
-            let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_worker_harness(harness);
         }
         if let Some(harness) = opts.reviewer_harness {
-            let harness = headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_reviewer_harness(harness);
         }
         // The reviewer's limit is part of both TTLs the cloud preflight checks (decision 263).

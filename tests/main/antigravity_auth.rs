@@ -87,7 +87,7 @@ fn both_values_load() {
 fn any_other_value_is_refused_and_creates_nothing() {
     let env = Env::new();
     env.set_config("antigravity_auth = \"oauth\"");
-    let backend = FakeBackend::with_secrets(&["google"]);
+    let backend = FakeBackend::with_secrets(&["google"]).with_deferred_features();
 
     let err = env.run_with("demo", &antigravity(), &backend).unwrap_err();
 
@@ -107,11 +107,13 @@ fn the_mode_is_not_in_the_config_hash() {
     env.run_with(
         "demo",
         &antigravity(),
-        &FakeBackend::with_secrets(&["google"]),
+        &FakeBackend::with_secrets(&["google"]).with_deferred_features(),
     )
     .unwrap();
     login(&env);
-    let backend = FakeBackend::default().and_sandboxes(existing_sandbox());
+    let backend = FakeBackend::default()
+        .with_deferred_features()
+        .and_sandboxes(existing_sandbox());
 
     open_with(&env, false, &backend).unwrap();
 
@@ -124,7 +126,7 @@ fn the_mode_is_not_in_the_config_hash() {
 fn login_new_needs_no_google_secret() {
     let env = Env::new();
     login(&env);
-    let backend = FakeBackend::default();
+    let backend = FakeBackend::default().with_deferred_features();
 
     env.run_with("demo", &antigravity(), &backend).unwrap();
 
@@ -135,7 +137,7 @@ fn login_new_needs_no_google_secret() {
 fn login_open_creates_without_a_google_secret_and_attaches() {
     let env = Env::new();
     login(&env);
-    let backend = FakeBackend::default();
+    let backend = FakeBackend::default().with_deferred_features();
 
     open_with(&env, false, &backend).unwrap();
 
@@ -147,9 +149,15 @@ fn login_open_creates_without_a_google_secret_and_attaches() {
 fn login_open_rebuild_needs_no_google_secret() {
     let env = Env::new();
     login(&env);
-    env.run_with("demo", &antigravity(), &FakeBackend::default())
-        .unwrap();
-    let backend = FakeBackend::default().and_sandboxes(existing_sandbox());
+    env.run_with(
+        "demo",
+        &antigravity(),
+        &FakeBackend::default().with_deferred_features(),
+    )
+    .unwrap();
+    let backend = FakeBackend::default()
+        .with_deferred_features()
+        .and_sandboxes(existing_sandbox());
 
     open_with(&env, true, &backend).unwrap();
 
@@ -163,7 +171,7 @@ fn login_still_checks_the_profiles_own_secrets() {
     let env = Env::new();
     login(&env);
     env.write_profile("default", "[secrets]\nservices = [\"github\"]\n");
-    let backend = FakeBackend::default();
+    let backend = FakeBackend::default().with_deferred_features();
 
     let err = env.run_with("demo", &antigravity(), &backend).unwrap_err();
 
@@ -192,7 +200,7 @@ fn assert_google_stored_refusal(err: &anyhow::Error) {
 fn login_new_with_a_global_google_secret_is_refused_before_anything_is_created() {
     let env = Env::new();
     login(&env);
-    let backend = FakeBackend::with_secrets(&["google"]);
+    let backend = FakeBackend::with_secrets(&["google"]).with_deferred_features();
 
     let err = env.run_with("demo", &antigravity(), &backend).unwrap_err();
 
@@ -204,7 +212,7 @@ fn login_new_with_a_global_google_secret_is_refused_before_anything_is_created()
 fn login_open_with_a_global_google_secret_creates_and_attaches_nothing() {
     let env = Env::new();
     login(&env);
-    let backend = FakeBackend::with_secrets(&["google"]);
+    let backend = FakeBackend::with_secrets(&["google"]).with_deferred_features();
 
     let err = open_with(&env, false, &backend).unwrap_err();
 
@@ -219,9 +227,15 @@ fn login_open_with_a_global_google_secret_creates_and_attaches_nothing() {
 fn login_open_of_an_existing_sandbox_with_a_global_google_secret_does_not_attach() {
     let env = Env::new();
     login(&env);
-    env.run_with("demo", &antigravity(), &FakeBackend::default())
-        .unwrap();
-    let backend = FakeBackend::with_secrets(&["google"]).and_sandboxes(existing_sandbox());
+    env.run_with(
+        "demo",
+        &antigravity(),
+        &FakeBackend::default().with_deferred_features(),
+    )
+    .unwrap();
+    let backend = FakeBackend::with_secrets(&["google"])
+        .with_deferred_features()
+        .and_sandboxes(existing_sandbox());
 
     let err = open_with(&env, false, &backend).unwrap_err();
 
@@ -233,9 +247,15 @@ fn login_open_of_an_existing_sandbox_with_a_global_google_secret_does_not_attach
 fn login_open_of_an_existing_sandbox_without_a_google_secret_attaches() {
     let env = Env::new();
     login(&env);
-    env.run_with("demo", &antigravity(), &FakeBackend::default())
-        .unwrap();
-    let backend = FakeBackend::default().and_sandboxes(existing_sandbox());
+    env.run_with(
+        "demo",
+        &antigravity(),
+        &FakeBackend::default().with_deferred_features(),
+    )
+    .unwrap();
+    let backend = FakeBackend::default()
+        .with_deferred_features()
+        .and_sandboxes(existing_sandbox());
 
     open_with(&env, false, &backend).unwrap();
 
@@ -246,9 +266,15 @@ fn login_open_of_an_existing_sandbox_without_a_google_secret_attaches() {
 fn login_open_rebuild_with_a_global_google_secret_keeps_the_old_sandbox() {
     let env = Env::new();
     login(&env);
-    env.run_with("demo", &antigravity(), &FakeBackend::default())
-        .unwrap();
-    let backend = FakeBackend::with_secrets(&["google"]).and_sandboxes(existing_sandbox());
+    env.run_with(
+        "demo",
+        &antigravity(),
+        &FakeBackend::default().with_deferred_features(),
+    )
+    .unwrap();
+    let backend = FakeBackend::with_secrets(&["google"])
+        .with_deferred_features()
+        .and_sandboxes(existing_sandbox());
 
     let mut warn = Vec::new();
     let err = open::run(
@@ -278,10 +304,12 @@ fn api_key_open_of_an_existing_sandbox_without_the_google_secret_does_not_attach
     env.run_with(
         "demo",
         &antigravity(),
-        &FakeBackend::with_secrets(&["google"]),
+        &FakeBackend::with_secrets(&["google"]).with_deferred_features(),
     )
     .unwrap();
-    let backend = FakeBackend::default().and_sandboxes(existing_sandbox());
+    let backend = FakeBackend::default()
+        .with_deferred_features()
+        .and_sandboxes(existing_sandbox());
 
     let err = open_with(&env, false, &backend).unwrap_err();
 
@@ -294,7 +322,7 @@ fn api_key_open_of_an_existing_sandbox_without_the_google_secret_does_not_attach
 #[test]
 fn api_key_new_without_the_google_secret_is_refused_before_anything_is_created() {
     let env = Env::new();
-    let backend = FakeBackend::with_secrets(&["anthropic"]);
+    let backend = FakeBackend::with_secrets(&["anthropic"]).with_deferred_features();
 
     let err = env.run_with("demo", &antigravity(), &backend).unwrap_err();
 
@@ -311,7 +339,7 @@ fn api_key_new_without_the_google_secret_is_refused_before_anything_is_created()
 #[test]
 fn api_key_new_with_the_google_secret_creates() {
     let env = Env::new();
-    let backend = FakeBackend::with_secrets(&["google"]);
+    let backend = FakeBackend::with_secrets(&["google"]).with_deferred_features();
 
     env.run_with("demo", &antigravity(), &backend).unwrap();
 
@@ -322,7 +350,7 @@ fn api_key_new_with_the_google_secret_creates() {
 fn api_key_open_without_the_google_secret_is_refused_and_attaches_nothing() {
     let env = Env::new();
     env.set_config("antigravity_auth = \"api-key\"");
-    let backend = FakeBackend::default();
+    let backend = FakeBackend::default().with_deferred_features();
 
     let err = open_with(&env, false, &backend).unwrap_err();
 
@@ -337,10 +365,12 @@ fn api_key_open_rebuild_without_the_google_secret_keeps_the_old_sandbox() {
     env.run_with(
         "demo",
         &antigravity(),
-        &FakeBackend::with_secrets(&["google"]),
+        &FakeBackend::with_secrets(&["google"]).with_deferred_features(),
     )
     .unwrap();
-    let backend = FakeBackend::default().and_sandboxes(existing_sandbox());
+    let backend = FakeBackend::default()
+        .with_deferred_features()
+        .and_sandboxes(existing_sandbox());
 
     let err = open_with(&env, true, &backend).unwrap_err();
 
@@ -353,7 +383,7 @@ fn api_key_open_rebuild_without_the_google_secret_keeps_the_old_sandbox() {
 fn api_key_mode_leaves_other_harnesses_alone() {
     for harness in [Harness::Claude, Harness::Codex, Harness::Pi] {
         let env = Env::new();
-        let backend = FakeBackend::default();
+        let backend = FakeBackend::default().with_deferred_features();
 
         env.run_with(
             "demo",

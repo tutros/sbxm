@@ -1460,6 +1460,7 @@ fn prepare_source_with(
     let workspace = global.base_dir.join("tasks").join(id);
 
     // Check before acting: nothing is written until every one of these passes.
+    check_roles_on_sbx(ctx.config, ctx.backend)?;
     let continues = match &source {
         Source::Issue(issue) => issue_startable(&global.base_dir, ctx.repo, ctx.github, issue)?,
         Source::Spec { path, .. } => {
@@ -2547,6 +2548,10 @@ fn adopt_rebuild(prepared: &mut Prepared, rebuild: Rebuild, plan: &SandboxPlan) 
 /// the same way `prepare` checks the worker up front. Shares `check_secrets` with `prepare` so the
 /// two can't drift.
 pub fn check_worker(env: &TaskEnv, prepared: &Prepared) -> Result<()> {
+    env.config
+        .worker
+        .harness
+        .check_on_sbx("worker: ", env.backend)?;
     let worker = prepared
         .record
         .worker
@@ -2591,6 +2596,7 @@ pub(super) fn plan_sandbox(
     locks: Locks,
     (warnings, events): (&mut Vec<String>, &mut Vec<String>),
 ) -> Result<SandboxPlan> {
+    harness.check_on_sbx("", refresh.backend)?;
     let (config_dir, backend) = (refresh.config_dir, refresh.backend);
     let global = GlobalConfig::load(config_dir)?;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
@@ -2703,6 +2709,7 @@ fn plan_cloud_sandbox(
     kits_root: &Path,
     warnings: &mut Vec<String>,
 ) -> Result<SandboxPlan> {
+    harness.check_on_sbx("", backend)?;
     let global = GlobalConfig::load(config_dir)?;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
     template::check_strict_cloud(profile_name, &profile, harness, backend)?;
@@ -5357,6 +5364,10 @@ pub(super) fn check_cloud_rebuild(
     record: &Record,
     rounds: Option<u32>,
 ) -> Result<()> {
+    env.config
+        .worker
+        .harness
+        .check_on_sbx("worker: ", env.backend)?;
     let worker = record.worker.as_ref().context("the task has no worker")?;
     let profile_name = worker_profile(record, worker)?;
     check_config_drift(
@@ -5470,12 +5481,23 @@ fn keep_listed(task: &mut Prepared, listed: Listed) {
 /// At [`Location::Cloud`], `backend` is the cloud instance and the checks are the cloud preflight
 /// (decision 261) for the reviewer's harness and profile, its strict harness check (slice 7) and
 /// its TTL (milestone 4 slice 5), instead of the local secret check.
+/// Refuses a worker or reviewer harness `sbx` can't run yet (decision 358), before anything of
+/// the task is created or discarded.
+pub fn check_roles_on_sbx(config: &TaskConfig, backend: &dyn SandboxBackend) -> Result<()> {
+    config.worker.harness.check_on_sbx("worker: ", backend)?;
+    config.reviewer.harness.check_on_sbx("reviewer: ", backend)
+}
+
 pub fn check_reviewer_inputs(
     config_dir: &Path,
     backend: &dyn SandboxBackend,
     config: &TaskConfig,
     location: Location,
 ) -> Result<Vec<String>> {
+    config
+        .reviewer
+        .harness
+        .check_on_sbx("reviewer: ", backend)?;
     let global = GlobalConfig::load(config_dir)?;
     let reviewer = &config.reviewer;
     let profile_name = &config.sandbox.profile;
@@ -5525,6 +5547,7 @@ pub fn check_worker_inputs(
     config: &TaskConfig,
     location: Location,
 ) -> Result<Vec<String>> {
+    config.worker.harness.check_on_sbx("worker: ", backend)?;
     let global = GlobalConfig::load(config_dir)?;
     let worker = &config.worker;
     let profile_name = &config.sandbox.profile;

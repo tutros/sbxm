@@ -349,8 +349,8 @@ fn start(
     let mut config = TaskConfig::load(&opts.repo_root)?;
     let location = pipeline::choose_location(opts.location, &config);
     if let Some(harness) = opts.worker_harness {
-        let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        let harness =
+            headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_worker_harness(harness);
     }
     if let Some(model) = &opts.worker_model {
@@ -369,6 +369,8 @@ fn start(
     }
     // The task's sandboxes run where it was started (decision 253).
     let backend = backend.located(location);
+    // Before a `--restart` discards anything.
+    pipeline::check_roles_on_sbx(&config, backend)?;
     // The machine's slot is held until the start ends, by all its workers: a sandbox slot
     // (decision 304), a cloud slot in the cloud (issue 599).
     let global = GlobalConfig::load(config_dir)?;
@@ -835,8 +837,8 @@ pub(crate) fn resolve_spec_start(
 ) -> Result<SpecStart> {
     let mut config = TaskConfig::load(&opts.repo_root)?;
     if let Some(harness) = opts.worker_harness {
-        let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        let harness =
+            headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_worker_harness(harness);
     }
     if let Some(model) = &opts.worker_model {

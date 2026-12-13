@@ -735,7 +735,9 @@ fn a_profile_secret_with_no_cloud_value_source_is_refused_naming_it_and_the_prof
 #[test]
 fn a_worker_harness_whose_provider_has_no_cloud_login_is_refused() {
     let f = fixture_with(LOCAL_TOML);
-    let backend = cloud_ready().and_secrets(&["google"]);
+    let backend = cloud_ready()
+        .with_deferred_features()
+        .and_secrets(&["google"]);
     let spec = common::task_fixture::spec_file(&f, "Build a thing.\n");
     let mut options = spec_options(&f, spec, Some(Location::Cloud));
     options.worker_harness = Some(sbxm::harness::Harness::Antigravity);

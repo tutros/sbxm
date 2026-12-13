@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-use crate::backend::{SkillsStore, Stdin};
+use crate::backend::{SandboxBackend, SkillsStore, Stdin, not_on_sbx_yet};
 use crate::config::Profile;
 use crate::headless::{self, HeadlessOpts, HeadlessResult};
 
@@ -64,7 +64,22 @@ const PI_PROVIDER_HOSTS: [&str; 2] = ["api.anthropic.com", "platform.claude.com"
 pub const REFERENCE_UNDELIVERED: &str =
     "instructions.reference is set, but sbx 0.55 doesn't deliver it to the agent";
 
+/// The follow-up issue that brings Pi and Antigravity to `sbx` 0.55.
+pub const FOLLOW_UP: u32 = 753;
+
 impl Harness {
+    /// Refuses creating a sandbox for Pi or Antigravity on an `sbx` without their kits
+    /// (decision 358). `at` says where the harness was chosen (`"worker: "`, or empty). The
+    /// names still parse, so old state files and configs keep loading.
+    pub fn check_on_sbx(self, at: &str, backend: &dyn SandboxBackend) -> Result<()> {
+        let deferred = matches!(self, Harness::Pi | Harness::Antigravity);
+        if deferred && !backend.runs_deferred_features() {
+            let thing = format!("{at}the {} harness", self.as_str());
+            bail!("{}", not_on_sbx_yet(&thing, FOLLOW_UP));
+        }
+        Ok(())
+    }
+
     /// The `sbx` agent name, also used in sandbox names and state keys.
     pub fn as_str(self) -> &'static str {
         match self {

@@ -2,7 +2,9 @@
 //! 358, 362 (7)): templates and strict profiles (#752), Pi and Antigravity (#753), Jev (#754).
 
 use sbxm::backend::{FakeBackend, Location, SBX_MIN};
-use sbxm::commands::{config_show, doctor, new, template_build, template_ls, template_rm};
+use sbxm::commands::{
+    config_show, doctor, list, new, open, run, template_build, template_ls, template_rm,
+};
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
 use sbxm::task::TemplateTasks;
@@ -200,4 +202,178 @@ fn config_show_reads_a_strict_profile_and_doctor_fails_it_naming_752() {
         )),
         "{text}"
     );
+}
+
+const HARNESSES: &str = "is not on sbx 0.55 yet; follow-up #753";
+
+fn new_with(env: &Env, harness: Harness, backend: &FakeBackend) -> anyhow::Result<()> {
+    let options = new::Options {
+        harness,
+        ..new::Options::default()
+    };
+    env.run_with("demo", &options, backend)
+}
+
+#[test]
+fn new_refuses_pi_and_antigravity_naming_753() {
+    for harness in [Harness::Pi, Harness::Antigravity] {
+        let env = Env::new();
+        let backend = FakeBackend::default();
+
+        let err = new_with(&env, harness, &backend).unwrap_err();
+
+        assert_eq!(
+            err.to_string(),
+            format!("the {} harness {HARNESSES}", harness.as_str())
+        );
+        nothing_changed(&backend);
+        assert!(!env.base_dir().join("demo").exists());
+    }
+}
+
+#[test]
+fn open_refuses_to_create_a_pi_or_antigravity_sandbox_naming_753() {
+    for harness in [Harness::Pi, Harness::Antigravity] {
+        let env = Env::new();
+        let backend = FakeBackend::default();
+        let options = open::Options {
+            harness,
+            ..open::Options::default()
+        };
+
+        let err = open::run(
+            &env.config_dir(),
+            "demo",
+            &options,
+            &backend,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+
+        assert!(err.to_string().ends_with(HARNESSES), "{err}");
+        assert!(backend.creates().is_empty(), "{:?}", backend.log());
+        assert!(!env.base_dir().join("demo").exists());
+    }
+}
+
+/// `sbxm run` of a claude contestant followed by one of `harness`, expecting a refusal that left
+/// no sandbox and no run.
+fn run_refused(env: &Env, extra: &str) -> String {
+    let config = env.tmp.path().join("run.toml");
+    let claude = "[[contestants]]\nharness = \"claude\"\nmodel = \"m\"\n";
+    std::fs::write(
+        &config,
+        format!("[task]\nprompt = \"p\"\n{claude}{claude}{extra}"),
+    )
+    .unwrap();
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai", "google"]);
+    let err = run::run(
+        &env.config_dir(),
+        &config,
+        &Default::default(),
+        &backend,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .map(|_| ())
+    .unwrap_err();
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
+    assert_eq!(std::fs::read_dir(env.base_dir()).unwrap().count(), 0);
+    format!("{err:#}")
+}
+
+#[test]
+fn a_run_with_a_pi_contestant_among_claude_ones_is_refused_naming_753() {
+    let env = Env::new();
+
+    let err = run_refused(&env, "[[contestants]]\nharness = \"pi\"\nmodel = \"m\"\n");
+
+    assert!(
+        err.contains(&format!("contestants[2].harness \"pi\" {HARNESSES}")),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_run_with_an_antigravity_contestant_or_judge_is_refused_naming_753() {
+    for (extra, at) in [
+        (
+            "[[contestants]]\nharness = \"antigravity\"\nmodel = \"m\"\n",
+            "contestants[2]",
+        ),
+        (
+            "[[eval.rubric]]\nid = \"a\"\nkind = \"pass_fail\"\nweight = 1.0\n\
+             [eval.judge]\nharness = \"antigravity\"\nmodel = \"m\"\n",
+            "eval.judge",
+        ),
+    ] {
+        let env = Env::new();
+
+        let err = run_refused(&env, extra);
+
+        assert!(
+            err.contains(&format!("{at}: the antigravity harness {HARNESSES}")),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn a_task_with_an_antigravity_worker_or_reviewer_is_refused_naming_753() {
+    for role in ["worker", "reviewer"] {
+        for location in [Location::Local, Location::Cloud] {
+            let f = task_fixture::fixture_with(&format!(
+                "[sandbox]\nprofile = \"default\"\n[{role}]\nharness = \"antigravity\"\n[gates]\nsandbox = [\"true\"]\n"
+            ));
+            let backend = task_fixture::backend();
+
+            let err = prepare_refused(&f, &backend, location);
+
+            assert!(
+                format!("{err:#}")
+                    .contains(&format!("{role}: the antigravity harness {HARNESSES}")),
+                "{err:#}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_task_config_naming_pi_is_refused_naming_753() {
+    let env = Env::new();
+    std::fs::write(
+        env.tmp.path().join("sbxm-task.toml"),
+        "[reviewer]\nharness = \"pi\"\n",
+    )
+    .unwrap();
+
+    let err = sbxm::task::config::TaskConfig::load(env.tmp.path()).unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("reviewer.harness \"pi\" {HARNESSES}")),
+        "{err:#}"
+    );
+}
+
+#[test]
+fn a_state_file_naming_pi_still_loads_in_list_and_doctor() {
+    let env = Env::new();
+    let meta = env.base_dir().join(".sbxm").join("demo");
+    std::fs::create_dir_all(&meta).unwrap();
+    std::fs::write(
+        meta.join("state.json"),
+        serde_json::json!({"sandboxes": {"pi": {
+            "sandbox": "sbxm-demo-pi",
+            "workspace": env.base_dir().join("demo"),
+            "created_at": 1,
+        }}})
+        .to_string(),
+    )
+    .unwrap();
+    let backend = FakeBackend::default();
+
+    let entries = list::entries(&env.config_dir(), &backend).unwrap();
+    assert_eq!((entries.len(), entries[0].harness.as_str()), (1, "pi"));
+    let report = doctor::run(&env.config_dir(), &backend, &host()).render();
+    assert!(report.contains("project demo (pi"), "{report}");
 }

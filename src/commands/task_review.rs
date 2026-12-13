@@ -163,8 +163,8 @@ fn run_unrecorded(
         );
     }
     if let Some(harness) = opts.reviewer_harness {
-        let harness = headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        let harness =
+            headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_reviewer_harness(harness);
     }
     if let Some(model) = &opts.reviewer_model {

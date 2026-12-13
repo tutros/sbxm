@@ -311,7 +311,7 @@ fn a_reviewer_that_fails_fails_the_command() {
 #[test]
 fn the_reviewer_flags_override_the_file_and_are_checked_before_anything_is_created() {
     let f = config("codex");
-    let good = backend(&f, &[CLEAN]);
+    let good = backend(&f, &[CLEAN]).with_deferred_features();
     worked_task(&f, &good);
     let mut opts = options(&f);
     opts.reviewer_harness = Some(Harness::Antigravity);
@@ -330,7 +330,7 @@ fn the_reviewer_flags_override_the_file_and_are_checked_before_anything_is_creat
 #[test]
 fn login_mode_still_needs_the_google_secret_for_an_antigravity_reviewer() {
     let f = config("codex");
-    let good = backend(&f, &[CLEAN]);
+    let good = backend(&f, &[CLEAN]).with_deferred_features();
     worked_task(&f, &good);
     f.env.set_config("antigravity_auth = \"login\"");
     let mut opts = options(&f);
@@ -347,7 +347,7 @@ fn login_mode_still_needs_the_google_secret_for_an_antigravity_reviewer() {
 #[test]
 fn a_harness_that_cannot_run_headless_is_refused_before_anything_happens() {
     let f = config("codex");
-    let good = backend(&f, &[CLEAN]);
+    let good = backend(&f, &[CLEAN]).with_deferred_features();
     worked_task(&f, &good);
     let mut opts = options(&f);
     opts.reviewer_harness = Some(Harness::Pi);
@@ -356,7 +356,7 @@ fn a_harness_that_cannot_run_headless_is_refused_before_anything_happens() {
     let message = format!("{:#}", go(&f, &opts, &good).result.unwrap_err());
 
     assert!(
-        message.contains("pi") && message.contains("claude, codex or antigravity"),
+        message.contains("pi") && message.contains("follow-up #753"),
         "{message}"
     );
     assert_eq!(good.execs().len(), before);
@@ -1186,6 +1186,7 @@ const AGY_DONE: &str = include_str!("../../src/fixtures/antigravity-stream-json-
 fn an_antigravity_reviewer_without_a_model_records_the_default() {
     let f = config("antigravity");
     let backend = backend(&f, &[CLEAN])
+        .with_deferred_features()
         .and_secrets(&["anthropic", "openai", "google"])
         .with_exec_output_matching("agy", ok(AGY_DONE));
     worked_task(&f, &backend);
