@@ -221,7 +221,7 @@ fn only_claude_codex_and_antigravity_can_be_contestants() {
     ));
     assert!(
         gemini.contains("contestants[1]")
-            && gemini.contains("\"gemini\" is not a harness; use claude, codex or antigravity"),
+            && gemini.contains("\"gemini\" is not a harness; use claude or codex"),
         "{gemini}"
     );
     let pi = load_err(&format!(
@@ -235,7 +235,7 @@ fn only_claude_codex_and_antigravity_can_be_contestants() {
         "{TASK}{CLAUDE}[[contestants]]\nharness = \"emacs\"\nmodel = \"m\"\n"
     ));
     assert!(
-        unknown.contains("emacs") && unknown.contains("claude, codex or antigravity"),
+        unknown.contains("emacs") && unknown.contains("claude or codex"),
         "{unknown}"
     );
 }

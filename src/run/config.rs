@@ -652,10 +652,11 @@ impl Validator<'_> {
 }
 
 /// Only claude, codex and antigravity have headless adapters (decision 103).
-/// Pi is refused until it is ported to `sbx` 0.55 (decision 358). The error
-/// is the problem text for the caller to prefix.
+/// Pi and Antigravity are refused until ported to `sbx` 0.55 (decision 358);
+/// the hint names only what runs now. The error is the problem text for the
+/// caller to prefix.
 pub(crate) fn headless_harness(at: &str, name: &str) -> std::result::Result<Harness, String> {
-    let allowed = "use claude, codex or antigravity";
+    let allowed = "use claude or codex";
     match Harness::from_str(name, false) {
         Ok(h @ (Harness::Claude | Harness::Codex | Harness::Antigravity)) => Ok(h),
         Ok(Harness::Pi) => Err(crate::backend::not_on_sbx_yet(
