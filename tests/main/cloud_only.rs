@@ -9,11 +9,14 @@ use std::path::PathBuf;
 use common::Env;
 use common::cloud_task::{CLEAN, cloud_backend, identity, run_options, spec, task_record};
 use common::slot::set_slots;
-use common::task_fixture::{Fixture, Probe, fixture_with, issue_text, open_issue, source};
+use common::task_fixture::{
+    CLAUDE_DONE, Fixture, Play, Probe, fixture_with, issue_text, ok, open_issue, play, source,
+    worked_task,
+};
 use sbxm::backend::{FakeBackend, Location, SandboxInfo};
 use sbxm::commands::{
-    list, open, rm, run, stop, task_fix, task_ready_check, task_review, task_run, task_start,
-    template_build,
+    list, open, rm, run, stop, task_fix, task_gates, task_ready_check, task_resume, task_review,
+    task_run, task_start, template_build,
 };
 use sbxm::config::GlobalConfig;
 use sbxm::github::fake::FakeGitHub;
@@ -548,4 +551,175 @@ fn a_task_run_with_no_flag_finishes_in_the_cloud_with_or_without_cloud_slots() {
 
         assert_eq!(task_record(&f, &id).location, Location::Cloud);
     }
+}
+
+// ---- a task made here before the setting ----
+
+/// What `task.json` holds now.
+fn record_text(f: &Fixture, id: &str) -> String {
+    std::fs::read_to_string(record::task_dir(&f.env.base_dir(), id).join("task.json")).unwrap()
+}
+
+/// `result` is the refusal, the task left as `before` and nothing asked of `sbx`.
+fn assert_old_task_refused(
+    f: &Fixture,
+    id: &str,
+    before: &str,
+    backend: &FakeBackend,
+    result: anyhow::Result<()>,
+) {
+    assert_eq!(format!("{:#}", result.unwrap_err()), refusal(&f.env));
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+    assert_eq!(record_text(f, id), before);
+}
+
+/// Task `issue-41`, worked in a local sandbox, on a PC that is cloud-only since.
+fn old_local_task() -> (Fixture, &'static str) {
+    let f = fixture_with(LOCAL_TOML);
+    let worker = play(
+        &f.env.base_dir().join("tasks").join("issue-41"),
+        "main",
+        "issue-41",
+        Play {
+            commits: vec!["a.txt".into()],
+            result_md: Some(b"done".to_vec()),
+            bundle_bytes: None,
+        },
+    );
+    let backend = common::task_fixture::backend()
+        .with_exec_output_matching("claude", ok(CLAUDE_DONE))
+        .with_exec_hook(move |sandbox, exec| worker(sandbox, exec));
+    worked_task(&f, &backend);
+    set_slots(&f.env, 0);
+    (f, "issue-41")
+}
+
+fn gates(f: &Fixture, dry_run: bool, backend: &FakeBackend) -> anyhow::Result<()> {
+    task_gates::run(
+        &f.env.config_dir(),
+        &task_gates::Options {
+            repo_root: repo_root(f),
+            issue: 41,
+            tiers: sbxm::task::pipeline::Tiers::ALL,
+            dry_run,
+            identity: None,
+            disk: Default::default(),
+        },
+        backend,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+    )
+}
+
+fn resume(f: &Fixture, target: task_resume::Target, backend: &FakeBackend) -> anyhow::Result<()> {
+    task_resume::run(
+        &f.env.config_dir(),
+        &task_resume::Options {
+            repo_root: repo_root(f),
+            target,
+            rounds: None,
+            should_fix: false,
+            disk: Default::default(),
+            identity: Some(identity()),
+            forget_ambiguous: false,
+        },
+        backend,
+        &FakeGitHub::default(),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+#[test]
+fn gates_of_a_local_task_are_refused() {
+    let (f, id) = old_local_task();
+    let before = record_text(&f, id);
+    let backend = cloud_ready();
+    let result = gates(&f, false, &backend);
+    assert_old_task_refused(&f, id, &before, &backend, result);
+}
+
+#[test]
+fn a_dry_run_of_a_local_tasks_gates_still_runs() {
+    let (f, _) = old_local_task();
+    gates(&f, true, &cloud_ready()).unwrap();
+}
+
+#[test]
+fn resume_of_a_local_task_is_refused() {
+    let (f, id) = old_local_task();
+    let before = record_text(&f, id);
+    let backend = cloud_ready();
+    let result = resume(&f, task_resume::Target::Issue(41), &backend);
+    assert_old_task_refused(&f, id, &before, &backend, result);
+}
+
+#[test]
+fn a_review_of_a_local_task_is_refused() {
+    let (f, id) = old_local_task();
+    let before = record_text(&f, id);
+    let backend = cloud_ready();
+    let result = task_review::run(
+        &f.env.config_dir(),
+        &task_review::Options {
+            repo_root: repo_root(&f),
+            target: task_review::Target::Issue(41),
+            repo: None,
+            base: None,
+            clone_source: None,
+            reviewer_harness: None,
+            reviewer_model: None,
+            reviewer_time_limit: None,
+            time_limit: None,
+            profile: None,
+            resolved_spec_id: None,
+            force: false,
+            disk: Default::default(),
+            location: None,
+            identity: None,
+        },
+        &backend,
+        &FakeGitHub::default(),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    assert_old_task_refused(&f, id, &before, &backend, result);
+}
+
+/// A fix that is ready and only needs its push makes no sandbox, so it is still resumed.
+#[test]
+fn resume_still_pushes_a_ready_local_fix() {
+    let f = common::fix_task::config();
+    let head = common::fix_task::new_head(&f);
+    let id = common::fix_task::ready_fix(&f, &head);
+    set_slots(&f.env, 0);
+    let backend = cloud_ready();
+
+    task_resume::run(
+        &f.env.config_dir(),
+        &task_resume::Options {
+            repo_root: repo_root(&f),
+            target: task_resume::Target::Pr(7),
+            rounds: None,
+            should_fix: false,
+            disk: Default::default(),
+            identity: Some(identity()),
+            forget_ambiguous: false,
+        },
+        &backend,
+        &common::fix_task::github_at(&head),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
+    assert_ne!(common::fix_task::origin_head(&f), head, "{id} was pushed");
 }

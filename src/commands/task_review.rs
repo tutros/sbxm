@@ -225,6 +225,7 @@ fn check_disk(
 ) -> Result<slot::Slot> {
     if location == Location::Local {
         let global = GlobalConfig::load(config_dir)?;
+        global.require_local()?;
         disk::require(&global, config_dir, &opts.disk)?;
         return slot::take(&global, &opts.disk.slot, Some(id), warn);
     }
