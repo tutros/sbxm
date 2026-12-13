@@ -3,7 +3,7 @@
 
 use sbxm::backend::{FakeBackend, Location, SBX_MIN, TemplateImage};
 use sbxm::commands::{
-    config_show, doctor, list, new, open, run, run_show, task_ready_check, task_start,
+    config_show, doctor, list, new, open, run, run_show, task_ready_check, task_run, task_start,
     template_build, template_ls, template_rm,
 };
 use sbxm::github::IssueText;
@@ -13,7 +13,9 @@ use sbxm::task::TemplateTasks;
 use sbxm::task::config::TaskConfig;
 use sbxm::task::pipeline;
 
-use crate::common::task_fixture::{self, Fixture};
+use sbxm::task::gates::FakeHostRunner;
+
+use crate::common::task_fixture::{self, Fixture, Probe};
 use crate::common::{self, Env, cloud_task};
 
 const TEMPLATES: &str = "is not on sbx 0.55 yet; follow-up #752";
@@ -654,8 +656,7 @@ fn doctor_counts_only_present_images_when_the_current_one_is_gone() {
         doctor_template_record_with_previous().to_string(),
     )
     .unwrap();
-    let backend =
-        FakeBackend::default().with_templates(vec![template_image(PREVIOUS_TAG, GIB)]);
+    let backend = FakeBackend::default().with_templates(vec![template_image(PREVIOUS_TAG, GIB)]);
 
     let text = doctor::run(&env.config_dir(), &backend, &host()).render();
 
@@ -746,4 +747,221 @@ fn an_antigravity_reviewer_without_an_override_is_still_refused() {
         format!("{err:#}").contains(&format!("reviewer: the antigravity harness {HARNESSES}")),
         "{err:#}"
     );
+}
+
+const CLEAN_REVIEW: &str = "Must-fix findings: 0\n\nNothing found.\n";
+
+fn antigravity_reviewer_fixture() -> Fixture {
+    task_fixture::fixture_with(
+        "[sandbox]\nprofile = \"default\"\n\
+         [gates]\nsandbox = [\"true\"]\n\
+         [reviewer]\nharness = \"antigravity\"\n",
+    )
+}
+
+fn run_issue_backend(f: &Fixture) -> FakeBackend {
+    let worker = task_fixture::play_tasks(
+        &f.env.base_dir(),
+        "main",
+        task_fixture::Play {
+            commits: vec!["a.txt".into()],
+            result_md: Some(b"done\n".to_vec()),
+            bundle_bytes: None,
+        },
+    );
+    let reviewer =
+        task_fixture::play_reviews(&f.env.base_dir(), "issue-41", vec![CLEAN_REVIEW.to_owned()]);
+    FakeBackend::with_secrets(&["anthropic", "openai"])
+        .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE))
+        .with_exec_output_matching("codex", task_fixture::ok(task_fixture::CODEX_DONE))
+        .with_exec_hook(move |sandbox, spec| {
+            worker(sandbox, spec);
+            reviewer(sandbox, spec);
+        })
+}
+
+fn run_issue_github() -> FakeGitHub {
+    FakeGitHub::default()
+        .with_default_branch("main")
+        .with_issue_text(task_fixture::issue_text(41))
+        .with_open_issues(vec![task_fixture::open_issue(41, &["should-fix"], "")])
+}
+
+fn run_issue_options(f: &Fixture, reviewer_harness: Option<Harness>) -> task_run::Options {
+    task_run::Options {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        issue: 41,
+        worker_harness: None,
+        worker_model: None,
+        reviewer_harness,
+        reviewer_model: None,
+        time_limit: None,
+        reviewer_time_limit: None,
+        profile: None,
+        base: None,
+        repo: Some("o/r".into()),
+        clone_source: Some(task_fixture::source(f)),
+        identity: Some(f.identity.clone()),
+        disk: Default::default(),
+        location: None,
+    }
+}
+
+#[test]
+fn task_run_with_a_codex_reviewer_override_reaches_the_review() {
+    let f = antigravity_reviewer_fixture();
+    let backend = run_issue_backend(&f);
+    let github = run_issue_github();
+    let opts = run_issue_options(&f, Some(Harness::Codex));
+    let mut out = Vec::new();
+    let mut warn = Vec::new();
+
+    let result = task_run::run(
+        &f.env.config_dir(),
+        &opts,
+        None,
+        &backend,
+        &github,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut out,
+        &mut warn,
+    );
+
+    result.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("review round 1"), "{text}");
+    assert!(
+        backend
+            .execs()
+            .iter()
+            .any(|(_, spec)| spec.argv.iter().any(|a| a == "codex")),
+        "codex never ran: {:?}",
+        backend.execs()
+    );
+}
+
+#[test]
+fn task_run_without_a_reviewer_override_refuses_the_antigravity_reviewer() {
+    let f = antigravity_reviewer_fixture();
+    let backend = run_issue_backend(&f);
+    let github = run_issue_github();
+    let opts = run_issue_options(&f, None);
+
+    let err = task_run::run(
+        &f.env.config_dir(),
+        &opts,
+        None,
+        &backend,
+        &github,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("reviewer: the antigravity harness {HARNESSES}")),
+        "{err:#}"
+    );
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
+}
+
+fn run_spec_options(
+    f: &Fixture,
+    spec: std::path::PathBuf,
+    reviewer_harness: Option<Harness>,
+) -> task_run::SpecOptions {
+    task_run::SpecOptions {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        spec,
+        worker_harness: None,
+        worker_model: None,
+        reviewer_harness,
+        reviewer_model: None,
+        time_limit: None,
+        reviewer_time_limit: None,
+        profile: None,
+        base: Some("main".into()),
+        repo: Some("o/r".into()),
+        clone_source: Some(task_fixture::source(f)),
+        identity: Some(f.identity.clone()),
+        disk: Default::default(),
+        location: None,
+    }
+}
+
+#[test]
+fn task_run_spec_with_a_codex_reviewer_override_reaches_the_review() {
+    let f = antigravity_reviewer_fixture();
+    let spec = task_fixture::spec_file(&f, "Build a thing.\n");
+    let id = sbxm::task::record::spec_id(&spec).unwrap().0;
+    let worker = task_fixture::play(
+        &f.env.base_dir().join("tasks").join(&id),
+        "main",
+        &id,
+        task_fixture::Play {
+            commits: vec!["a.txt".into()],
+            result_md: Some(b"done\n".to_vec()),
+            bundle_bytes: None,
+        },
+    );
+    let reviewer =
+        task_fixture::play_reviews(&f.env.base_dir(), &id, vec![CLEAN_REVIEW.to_owned()]);
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"])
+        .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE))
+        .with_exec_output_matching("codex", task_fixture::ok(task_fixture::CODEX_DONE))
+        .with_exec_hook(move |sandbox, exec| {
+            worker(sandbox, exec);
+            reviewer(sandbox, exec);
+        });
+    let github = FakeGitHub::default().with_default_branch("main");
+    let opts = run_spec_options(&f, spec, Some(Harness::Codex));
+    let mut out = Vec::new();
+    let mut warn = Vec::new();
+
+    let result = task_run::run_spec(
+        &f.env.config_dir(),
+        &opts,
+        None,
+        &backend,
+        &github,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut out,
+        &mut warn,
+    );
+
+    result.unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(text.contains("review round 1"), "{text}");
+}
+
+#[test]
+fn task_run_spec_without_a_reviewer_override_refuses_the_antigravity_reviewer() {
+    let f = antigravity_reviewer_fixture();
+    let spec = task_fixture::spec_file(&f, "Build a thing.\n");
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let github = FakeGitHub::default().with_default_branch("main");
+    let opts = run_spec_options(&f, spec, None);
+
+    let err = task_run::run_spec(
+        &f.env.config_dir(),
+        &opts,
+        None,
+        &backend,
+        &github,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap_err();
+
+    assert!(
+        format!("{err:#}").contains(&format!("reviewer: the antigravity harness {HARNESSES}")),
+        "{err:#}"
+    );
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
 }
