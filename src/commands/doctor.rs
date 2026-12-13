@@ -404,17 +404,13 @@ fn check_templates(
             template::FOLLOW_UP,
         ));
     }
-    let images = if deferred {
-        None
-    } else {
-        match backend.template_ls() {
-            Ok(images) => Some(images),
-            Err(err) => {
-                report.warn(format!(
-                    "sbx template ls: {err:#}; template images aren't checked"
-                ));
-                None
-            }
+    let images = match backend.template_ls() {
+        Ok(images) => Some(images),
+        Err(err) => {
+            report.warn(format!(
+                "sbx template ls: {err:#}; template images aren't checked"
+            ));
+            None
         }
     };
     let now = (host.now)();
@@ -479,27 +475,22 @@ fn check_templates(
         records.len(),
         if records.len() == 1 { "" } else { "s" }
     );
-    if deferred {
-        let total: u64 = records.iter().map(|(_, _, r)| r.size_bytes).sum();
-        report.pass(format!("{templates}, {} in total", gib(total)));
-    } else {
-        match &images {
-            Some(images) => {
-                let (count, total) = owned_images(&records, images);
-                report.pass(format!(
-                    "{templates} ({count} image{}), {} in total",
-                    if count == 1 { "" } else { "s" },
-                    gib(total)
-                ));
-            }
-            None => {
-                let total = records.iter().map(|(_, _, r)| r.size_bytes).sum();
-                report.pass(format!(
-                    "{templates}, {} in total (previous images not counted: sbx template ls \
-                     failed)",
-                    gib(total)
-                ));
-            }
+    match &images {
+        Some(images) => {
+            let (count, total) = owned_images(&records, images);
+            report.pass(format!(
+                "{templates} ({count} image{}), {} in total",
+                if count == 1 { "" } else { "s" },
+                gib(total)
+            ));
+        }
+        None => {
+            let total = records.iter().map(|(_, _, r)| r.size_bytes).sum();
+            report.pass(format!(
+                "{templates}, {} in total (previous images not counted: sbx template ls \
+                 failed)",
+                gib(total)
+            ));
         }
     }
 }

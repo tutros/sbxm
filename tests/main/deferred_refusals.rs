@@ -1,7 +1,7 @@
 //! What `sbx` 0.55 can't do yet is refused before anything is created (issue 755, decisions 357,
 //! 358, 362 (7)): templates and strict profiles (#752), Pi and Antigravity (#753), Jev (#754).
 
-use sbxm::backend::{FakeBackend, Location, SBX_MIN};
+use sbxm::backend::{FakeBackend, Location, SBX_MIN, TemplateImage};
 use sbxm::commands::{
     config_show, doctor, list, new, open, run, run_show, task_ready_check, task_start,
     template_build, template_ls, template_rm,
@@ -584,7 +584,85 @@ fn doctor_names_752_for_template_records_instead_of_advising_refused_commands() 
         text.contains("sbxm-default-claude:0123456789ab-20231114t2213"),
         "tag missing: {text}"
     );
-    assert!(text.contains("1 template, "), "totals missing: {text}");
+    assert!(
+        text.contains("1 template (0 images), 0.0 GiB in total"),
+        "totals missing: {text}"
+    );
+    assert!(!text.contains("sbxm template"), "{text}");
+}
+
+fn template_image(tag: &str, size: u64) -> TemplateImage {
+    let (name, version) = tag.split_once(':').unwrap();
+    TemplateImage {
+        id: "fake".into(),
+        repository: format!("docker.io/library/{name}"),
+        tag: version.into(),
+        created_at: "2023-11-14T22:13:20Z".into(),
+        size,
+    }
+}
+
+const GIB: u64 = 1 << 30;
+const CURRENT_TAG: &str = "sbxm-default-claude:0123456789ab-20231114t2213";
+const PREVIOUS_TAG: &str = "sbxm-default-claude:aaaaaaaaaa00-20231101t1000";
+
+fn doctor_template_record_with_previous() -> serde_json::Value {
+    serde_json::json!({
+        "tag": CURRENT_TAG,
+        "template_hash": "0123456789ab",
+        "warm": false,
+        "lock_files": [],
+        "lock_hash": null,
+        "sbx_version": "0.46.0",
+        "size_bytes": 2 * GIB,
+        "created_at": "2023-11-14T22:13:20Z",
+        "previous": [PREVIOUS_TAG],
+    })
+}
+
+#[test]
+fn doctor_counts_retained_template_images_in_the_total() {
+    let env = Env::new();
+    let templates = env.base_dir().join(".sbxm").join("templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(
+        templates.join("default-claude.json"),
+        doctor_template_record_with_previous().to_string(),
+    )
+    .unwrap();
+    let backend = FakeBackend::default().with_templates(vec![
+        template_image(CURRENT_TAG, 2 * GIB),
+        template_image(PREVIOUS_TAG, 2 * GIB),
+    ]);
+
+    let text = doctor::run(&env.config_dir(), &backend, &host()).render();
+
+    assert!(
+        text.contains("1 template (2 images), 4.0 GiB in total"),
+        "{text}"
+    );
+    assert!(!text.contains("sbxm template"), "{text}");
+}
+
+#[test]
+fn doctor_counts_only_present_images_when_the_current_one_is_gone() {
+    let env = Env::new();
+    let templates = env.base_dir().join(".sbxm").join("templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(
+        templates.join("default-claude.json"),
+        doctor_template_record_with_previous().to_string(),
+    )
+    .unwrap();
+    let backend =
+        FakeBackend::default().with_templates(vec![template_image(PREVIOUS_TAG, GIB)]);
+
+    let text = doctor::run(&env.config_dir(), &backend, &host()).render();
+
+    assert!(
+        text.contains("1 template (1 image), 1.0 GiB in total"),
+        "{text}"
+    );
     assert!(!text.contains("sbxm template"), "{text}");
 }
 
