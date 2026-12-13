@@ -4,14 +4,22 @@
 
 use crate::common;
 
+use std::path::PathBuf;
+
 use common::Env;
+use common::cloud_task::{CLEAN, cloud_backend, identity, run_options, spec, task_record};
 use common::slot::set_slots;
-use sbxm::backend::{FakeBackend, SandboxInfo};
-use sbxm::commands::{list, open, rm, run, stop, task_ready_check, template_build};
+use common::task_fixture::{Fixture, Probe, fixture_with, issue_text, open_issue, source};
+use sbxm::backend::{FakeBackend, Location, SandboxInfo};
+use sbxm::commands::{
+    list, open, rm, run, stop, task_fix, task_ready_check, task_review, task_run, task_start,
+    template_build,
+};
 use sbxm::config::GlobalConfig;
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
-use sbxm::task::record::SystemProbe;
+use sbxm::task::gates::FakeHostRunner;
+use sbxm::task::record::{self, SystemProbe};
 
 /// A config with `sandbox_slots = 0`.
 fn cloud_only() -> Env {
@@ -224,4 +232,320 @@ fn rm_still_runs() {
     )
     .unwrap();
     assert_eq!(backend.removes(), ["sbxm-demo-claude"]);
+}
+
+// ---- tasks, reviews and fixes ----
+
+const LOCAL_TOML: &str = "[sandbox]\nprofile = \"default\"\nlocation = \"local\"\n\n\
+                          [gates]\nsandbox = [\"cargo test\"]\n";
+
+/// A repo whose `sbxm-task.toml` says `location = "local"`, on a cloud-only PC.
+fn task_fixture() -> Fixture {
+    let f = fixture_with(LOCAL_TOML);
+    set_slots(&f.env, 0);
+    f
+}
+
+fn cloud_fs(f: &Fixture) -> PathBuf {
+    f.env.tmp.path().join("cloud-fs")
+}
+
+fn repo_root(f: &Fixture) -> PathBuf {
+    f.env.tmp.path().join("target-repo")
+}
+
+/// `result` is the refusal of `--local`, before any call or task folder.
+fn assert_local_refused(f: &Fixture, backend: &FakeBackend, result: anyhow::Result<()>) {
+    assert_eq!(format!("{:#}", result.unwrap_err()), refusal(&f.env));
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+    assert_eq!(backend.secret_service_calls(), 0);
+    assert!(!record::tasks_root(&f.env.base_dir()).exists());
+    assert!(!f.env.base_dir().join("tasks").exists());
+}
+
+/// `result` is the cloud slot's refusal: the command went to the cloud.
+fn assert_went_to_the_cloud(result: anyhow::Result<()>) {
+    let err = format!("{:#}", result.unwrap_err());
+    assert!(err.starts_with(&common::cloud_slot::refusal()), "{err}");
+}
+
+fn start(
+    f: &Fixture,
+    location: Option<Location>,
+    disk: sbxm::disk::Guard,
+    backend: &FakeBackend,
+) -> anyhow::Result<()> {
+    task_start::run_with(
+        &f.env.config_dir(),
+        &task_start::Options {
+            repo_root: repo_root(f),
+            issues: vec![41],
+            workers: None,
+            worker_harness: None,
+            worker_model: None,
+            time_limit: None,
+            reviewer_time_limit: None,
+            profile: None,
+            base: Some("main".into()),
+            repo: Some("o/r".into()),
+            clone_source: Some(source(f)),
+            identity: Some(identity()),
+            disk,
+            location,
+        },
+        None,
+        backend,
+        &FakeGitHub::default().with_issue_text(issue_text(41)),
+        &Probe,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+fn start_spec(
+    f: &Fixture,
+    location: Option<Location>,
+    disk: sbxm::disk::Guard,
+    backend: &FakeBackend,
+) -> anyhow::Result<()> {
+    let (path, _) = spec(f);
+    let run = run_options(f, path, location);
+    task_start::run_spec(
+        &f.env.config_dir(),
+        &task_start::SpecOptions {
+            repo_root: run.repo_root,
+            spec: run.spec,
+            worker_harness: None,
+            worker_model: None,
+            time_limit: None,
+            reviewer_time_limit: None,
+            profile: None,
+            base: run.base,
+            repo: run.repo,
+            clone_source: run.clone_source,
+            identity: run.identity,
+            disk,
+            location,
+        },
+        backend,
+        &FakeGitHub::default(),
+        &Probe,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+fn run_list(
+    f: &Fixture,
+    location: Option<Location>,
+    disk: sbxm::disk::Guard,
+    backend: &FakeBackend,
+) -> anyhow::Result<()> {
+    let (path, _) = spec(f);
+    let run = run_options(f, path.clone(), location);
+    task_run::run_list(
+        &f.env.config_dir(),
+        &task_run::ListOptions {
+            repo_root: run.repo_root,
+            worker_harness: None,
+            worker_model: None,
+            reviewer_harness: None,
+            reviewer_model: None,
+            time_limit: None,
+            reviewer_time_limit: None,
+            profile: None,
+            base: run.base,
+            repo: run.repo,
+            clone_source: run.clone_source,
+            identity: run.identity,
+            disk,
+            location,
+        },
+        &[task_run::Target::Spec(path)],
+        None,
+        backend,
+        &FakeGitHub::default(),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+fn review_pr(
+    f: &Fixture,
+    location: Option<Location>,
+    disk: sbxm::disk::Guard,
+    backend: &FakeBackend,
+) -> anyhow::Result<()> {
+    task_review::run(
+        &f.env.config_dir(),
+        &task_review::Options {
+            repo_root: repo_root(f),
+            target: task_review::Target::Pr(7),
+            repo: Some("o/r".into()),
+            base: Some("main".into()),
+            clone_source: Some(source(f)),
+            reviewer_harness: None,
+            reviewer_model: None,
+            reviewer_time_limit: None,
+            time_limit: None,
+            profile: None,
+            resolved_spec_id: None,
+            force: false,
+            disk,
+            location,
+            identity: None,
+        },
+        backend,
+        &FakeGitHub::default().with_pr(common::fix_task::pr7(&"a".repeat(40))),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+/// PR 7 closes #9, which is labeled `run-local`: a fix with no flag still goes to the cloud.
+fn fix(
+    f: &Fixture,
+    location: Option<Location>,
+    disk: sbxm::disk::Guard,
+    backend: &FakeBackend,
+) -> anyhow::Result<()> {
+    let head = common::fix_task::new_head(f);
+    let mut pr = common::fix_task::pr7(&head);
+    pr.closing_issues = vec![9];
+    let github = FakeGitHub::default()
+        .with_user("tutros")
+        .with_default_branch("main")
+        .with_pr(pr)
+        .with_pr_comments(7, vec![common::fix_task::posted_review(&head)])
+        .with_open_issues(vec![open_issue(9, &["run-local"], "Why\n")]);
+    task_fix::run(
+        &f.env.config_dir(),
+        &task_fix::Options {
+            repo_root: repo_root(f),
+            pr: 7,
+            repo: Some("o/r".into()),
+            base: None,
+            clone_source: Some(source(f)),
+            identity: Some(identity()),
+            disk,
+            check_run: None,
+            location,
+        },
+        backend,
+        &github,
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+type Command =
+    fn(&Fixture, Option<Location>, sbxm::disk::Guard, &FakeBackend) -> anyhow::Result<()>;
+
+const COMMANDS: [(&str, Command); 5] = [
+    ("task start --issue", start),
+    ("task start --spec", start_spec),
+    ("task run", run_list),
+    ("task review --pr", review_pr),
+    ("task fix", fix),
+];
+
+fn cloud_ready() -> FakeBackend {
+    FakeBackend::with_secrets(&["anthropic", "openai"]).with_version(common::cloud_task::CLOUD_MIN)
+}
+
+#[test]
+fn local_is_refused_by_each_task_command() {
+    for (name, command) in COMMANDS {
+        println!("{name}");
+        let f = task_fixture();
+        let backend = cloud_ready();
+        let result = command(&f, Some(Location::Local), Default::default(), &backend);
+        assert_local_refused(&f, &backend, result);
+    }
+}
+
+/// `--local` on a review of a task under review is the same refusal.
+#[test]
+fn local_is_refused_by_a_review_of_an_issue() {
+    let f = task_fixture();
+    let backend = cloud_ready();
+    let result = task_review::run(
+        &f.env.config_dir(),
+        &task_review::Options {
+            repo_root: repo_root(&f),
+            target: task_review::Target::Issue(41),
+            repo: None,
+            base: None,
+            clone_source: None,
+            reviewer_harness: None,
+            reviewer_model: None,
+            reviewer_time_limit: None,
+            time_limit: None,
+            profile: None,
+            resolved_spec_id: None,
+            force: false,
+            disk: Default::default(),
+            location: Some(Location::Local),
+            identity: None,
+        },
+        &backend,
+        &FakeGitHub::default(),
+        &Probe,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+    assert_local_refused(&f, &backend, result);
+}
+
+/// No flag, `location = "local"`: the cloud slot (held by another command) is what refuses.
+#[test]
+fn each_task_command_goes_to_the_cloud_whatever_the_config_says() {
+    for (name, command) in COMMANDS {
+        for flag in [None, Some(Location::Cloud)] {
+            println!("{name} {flag:?}");
+            let f = task_fixture();
+            let disk = common::cloud_slot::full(&f.env, true);
+            let backend = cloud_ready();
+            assert_went_to_the_cloud(command(&f, flag, disk, &backend));
+            assert!(backend.creates().is_empty(), "{:?}", backend.log());
+        }
+    }
+}
+
+/// An implicit cloud run needs no `cloud_slots`; one set works as well.
+#[test]
+fn a_task_run_with_no_flag_finishes_in_the_cloud_with_or_without_cloud_slots() {
+    for slots in [None, Some(1)] {
+        let f = task_fixture();
+        let disk = match slots {
+            None => sbxm::disk::Guard::default(),
+            Some(_) => common::cloud_slot::free(&f.env),
+        };
+        let (path, id) = spec(&f);
+        let backend = cloud_backend(&cloud_fs(&f), &id, &[CLEAN]);
+        let mut opts = run_options(&f, path, None);
+        opts.disk = disk;
+
+        task_run::run_spec(
+            &f.env.config_dir(),
+            &opts,
+            None,
+            &backend,
+            &FakeGitHub::default(),
+            &Probe,
+            &FakeHostRunner::default(),
+            &mut Vec::new(),
+            &mut Vec::new(),
+        )
+        .unwrap();
+
+        assert_eq!(task_record(&f, &id).location, Location::Cloud);
+    }
 }

@@ -144,6 +144,22 @@ pub fn choose_location(flag: Option<Location>, config: &TaskConfig) -> Location 
     flag.unwrap_or(config.sandbox.location)
 }
 
+/// [`choose_location`] on this PC: a cloud-only one (`sandbox_slots = 0`, decision 353) refuses
+/// `--local` and runs everything else in the cloud, whatever `[sandbox] location` says.
+pub fn location_here(
+    global: &GlobalConfig,
+    flag: Option<Location>,
+    config: &TaskConfig,
+) -> Result<Location> {
+    if !global.cloud_only() {
+        return Ok(choose_location(flag, config));
+    }
+    if flag == Some(Location::Local) {
+        global.require_local()?;
+    }
+    Ok(Location::Cloud)
+}
+
 /// What every phase of a task needs; the command layer builds it from flags and the environment.
 pub struct Ctx<'a> {
     pub config_dir: &'a Path,

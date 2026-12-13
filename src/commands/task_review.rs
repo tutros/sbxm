@@ -156,6 +156,10 @@ fn run_unrecorded(
             .or_else(|| record::spec_id(path).ok().map(|(id, _)| id)),
     };
     let mut config = config::load_for_task(&opts.repo_root, config_dir, named.as_deref())?;
+    // Refused before anything else on a cloud-only PC, whatever is under review.
+    if opts.location == Some(Location::Local) {
+        GlobalConfig::load(config_dir)?.require_local()?;
+    }
     if opts.location.is_some() && !matches!(opts.target, Target::Pr(_)) {
         bail!(
             "--cloud and --local go with --pr only; a task under review runs where its task.json \
@@ -598,7 +602,7 @@ fn run_pr(
     // where its record says (decision 253), and a flag that says otherwise is refused rather
     // than quietly ignored.
     let location = match finish::exists(&base_dir, &id) {
-        false => pipeline::choose_location(opts.location, config),
+        false => pipeline::location_here(&GlobalConfig::load(config_dir)?, opts.location, config)?,
         true => {
             let recorded = Prepared::open(&base_dir, &id)?.record.location;
             if let Some(flag) = opts.location.filter(|l| *l != recorded) {

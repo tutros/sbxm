@@ -112,6 +112,8 @@ fn run_unrecorded(
     // wait; it is read again below, once the slot is held.
     let pinned = match opts.location {
         Some(flag) => Some(flag),
+        // A cloud-only PC fixes in the cloud, wherever the PR's task ran (decision 353).
+        None if global.cloud_only() => None,
         None => match location::recorded(&global.base_dir, &repo_name, number) {
             Some(recorded) => Some(recorded),
             None => {
@@ -121,7 +123,7 @@ fn run_unrecorded(
             }
         },
     };
-    let location = pinned.unwrap_or_else(|| pipeline::choose_location(None, &config));
+    let location = pipeline::location_here(&global, pinned, &config)?;
     // Held until the fix ends (decision 304); a cloud fix takes a cloud slot below, once all its
     // inputs are checked (issue 599).
     let task = format!("fix of PR #{number}");
