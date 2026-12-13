@@ -384,6 +384,8 @@ pub fn take(
     task: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
+    // On a cloud-only PC (decision 353) a wait would never end.
+    config.require_local()?;
     take_in(Pool::Local, true, config, gate, task, warn)
 }
 
@@ -396,6 +398,10 @@ pub fn take_for_step(
     task: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
+    // A cloud-only PC has no local sandbox a host build could run next to, so none is held.
+    if config.cloud_only() {
+        return Ok(Slot::none());
+    }
     take_in(Pool::Local, false, config, gate, task, warn)
 }
 
