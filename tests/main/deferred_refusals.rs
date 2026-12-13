@@ -3,7 +3,8 @@
 
 use sbxm::backend::{FakeBackend, Location, SBX_MIN};
 use sbxm::commands::{
-    config_show, doctor, list, new, open, run, task_start, template_build, template_ls, template_rm,
+    config_show, doctor, list, new, open, run, run_show, task_start, template_build, template_ls,
+    template_rm,
 };
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
@@ -396,6 +397,79 @@ fn a_run_with_eval_jev_is_refused_naming_754() {
     );
 
     assert_eq!(err, JEV);
+}
+
+#[test]
+fn run_show_on_a_stored_jev_result_still_prints() {
+    let env = Env::new();
+    let id = "2026-12-01-abc123";
+    let meta = env.base_dir().join(".sbxm").join("runs").join(id);
+    let pair = meta.join("0").join("0");
+    std::fs::create_dir_all(&pair).unwrap();
+    let helper = env.tmp.path().join("token");
+    std::fs::write(&helper, "").unwrap();
+    let helper = common::toml_path(&helper);
+    let pair1 = meta.join("1").join("0");
+    std::fs::create_dir_all(&pair1).unwrap();
+    std::fs::write(
+        meta.join("run-config.toml"),
+        format!(
+            "[task]\nprompt = \"p\"\n\
+             [[contestants]]\nharness = \"claude\"\nmodel = \"m\"\n\
+             [[contestants]]\nharness = \"codex\"\nmodel = \"m2\"\n\
+             [[eval.rubric]]\nid = \"correct\"\nkind = \"pass_fail\"\nweight = 1.0\n\
+             [eval.jev]\ntoken_command = {helper}\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        meta.join("run.json"),
+        serde_json::json!({
+            "run_id": id,
+            "started_at": "2026-12-01T10:00:00Z",
+            "completed_at": "2026-12-01T10:01:00Z",
+            "sbxm_version": "0.1.0",
+            "sbx_version": "0.46.0",
+            "skills": null,
+            "profile": "default",
+            "resources": {"cpus": 4, "memory": "8g"},
+            "repeat": 1,
+            "contestants": [
+                {"index": 0, "harness": "claude", "model": "m", "profile": "default"},
+                {"index": 1, "harness": "codex", "model": "m2", "profile": "default"},
+            ],
+            "harnesses": [],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    for (p, score) in [(&pair, 0.9), (&pair1, 0.4)] {
+        std::fs::write(
+            p.join("result.json"),
+            serde_json::json!({"status": "completed", "error": null, "usage": {}, "diff": {"status": "ok", "skipped": []}}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            p.join("evals.json"),
+            serde_json::json!({
+                "jev": {
+                    "status": "ok",
+                    "model": "jev-1.13.0",
+                    "chunks": 1,
+                    "truncated": false,
+                    "criteria": {"correct": {"score": score, "confidence": 0.95}},
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    let shown = run_show::render(&env.config_dir(), id, &Default::default()).unwrap();
+
+    assert!(shown.contains("Jev ranking"), "{shown}");
+    assert!(shown.contains("jev-1.13.0"), "{shown}");
+    assert!(shown.contains("correct 0.90"), "{shown}");
 }
 
 #[test]
