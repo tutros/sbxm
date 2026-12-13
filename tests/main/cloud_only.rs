@@ -6,6 +6,7 @@ use crate::common;
 
 use std::path::PathBuf;
 
+use crate::task_loop_parallel::several;
 use common::Env;
 use common::cloud_task::{CLEAN, cloud_backend, identity, run_options, spec, task_record};
 use common::slot::set_slots;
@@ -15,8 +16,8 @@ use common::task_fixture::{
 };
 use sbxm::backend::{FakeBackend, Location, SandboxInfo};
 use sbxm::commands::{
-    list, open, rm, run, stop, task_fix, task_gates, task_ready_check, task_resume, task_review,
-    task_run, task_start, template_build,
+    list, open, rm, run, stop, task_fix, task_gates, task_loop, task_ready_check, task_resume,
+    task_review, task_run, task_start, template_build,
 };
 use sbxm::config::GlobalConfig;
 use sbxm::github::fake::FakeGitHub;
@@ -722,4 +723,162 @@ fn resume_still_pushes_a_ready_local_fix() {
 
     assert!(backend.creates().is_empty(), "{:?}", backend.log());
     assert_ne!(common::fix_task::origin_head(&f), head, "{id} was pushed");
+}
+
+// ---- the loop ----
+
+/// The loop's fixture on a cloud-only PC.
+fn loop_fixture(cloud_slots: Option<u32>) -> several::Fixture {
+    let f = several::fixture(cloud_slots);
+    set_slots(&f.env, 0);
+    f
+}
+
+fn never() -> bool {
+    false
+}
+
+/// Issues 1 (`run-local`), 2 (`run-cloud`) and 3 (no location label).
+fn labelled() -> FakeGitHub {
+    several::github(&[(1, &["run-local"]), (2, &["run-cloud"]), (3, &[])])
+}
+
+const SKIPPED: &str = "run-local, but this PC runs no local sandboxes: sandbox_slots = 0";
+
+#[test]
+fn the_loop_skips_run_local_issues_and_takes_the_others_to_the_cloud() {
+    for cloud_slots in [1, 2] {
+        let f = loop_fixture(Some(cloud_slots));
+        let play = several::Play::new(&f.base());
+
+        let run = several::run_loop(&f, &play, &labelled(), &never);
+
+        run.result.unwrap();
+        let mut starts: Vec<String> = play.events();
+        starts.retain(|e| e.starts_with("start"));
+        starts.sort();
+        assert_eq!(
+            starts,
+            ["start 2 run cloud", "start 3 run cloud"],
+            "{}",
+            run.out
+        );
+        assert!(
+            run.out.contains(&format!("skipped #1 Fix 1: {SKIPPED}")),
+            "{}",
+            run.out
+        );
+    }
+}
+
+/// The refusal of a loop with `cloud_slots` unset (decision 354).
+fn needs_cloud_slots(env: &Env) -> String {
+    format!(
+        "{}, so the loop needs cloud_slots; set [resources] cloud_slots there",
+        refusal(env)
+    )
+}
+
+#[test]
+fn the_loop_refuses_to_start_without_cloud_slots() {
+    let f = loop_fixture(None);
+    let play = several::Play::new(&f.base());
+
+    let run = several::run_loop(&f, &play, &labelled(), &never);
+
+    assert_eq!(
+        format!("{:#}", run.result.unwrap_err()),
+        needs_cloud_slots(&f.env)
+    );
+    assert!(play.events().is_empty(), "{:?}", play.events());
+    assert!(!f.base().join(".sbxm").exists(), "no lock, no log");
+}
+
+fn loop_opts(f: &several::Fixture) -> task_loop::Options {
+    task_loop::Options {
+        repo_root: f.repo_root.clone(),
+        issues: Vec::new(),
+        cap: None,
+        repo: Some("o/r".into()),
+        wait: false,
+    }
+}
+
+fn check(f: &several::Fixture, gh: &FakeGitHub) -> anyhow::Result<String> {
+    let mut out = Vec::new();
+    task_loop::check(&f.env.config_dir(), &loop_opts(f), gh, &Probe, &mut out)?;
+    Ok(String::from_utf8(out).unwrap())
+}
+
+#[test]
+fn check_says_what_the_loop_would_do() {
+    let unset = loop_fixture(None);
+    let err = check(&unset, &labelled()).unwrap_err();
+    assert_eq!(format!("{err:#}"), needs_cloud_slots(&unset.env));
+
+    let out = check(&loop_fixture(Some(1)), &labelled()).unwrap();
+    assert!(out.contains(&format!("#1 Fix 1: skip: {SKIPPED}")), "{out}");
+    assert!(
+        out.contains("command: sbxm task loop --issue 2 --issue 3"),
+        "{out}"
+    );
+}
+
+/// PR 110 was opened by a task that ran here before the setting: its queued fix runs in the
+/// cloud, never waiting for a local slot.
+#[test]
+fn a_queued_fix_of_a_pr_made_locally_runs() {
+    let f = loop_fixture(Some(1));
+    several::loop_pr(&f.base(), 10, 110, Location::Local);
+    let queue = sbxm::task::jobs::queue_dir(&f.base());
+    std::fs::create_dir_all(&queue).unwrap();
+    std::fs::write(queue.join("fix.json"), r#"{"kind": "fix", "pr": 110}"#).unwrap();
+    let play = several::Play::new(&f.base());
+    let gh = several::github(&[]).with_pr(several::pr(110));
+
+    let run = several::run_loop(&f, &play, &gh, &never);
+
+    run.result.unwrap();
+    assert!(
+        play.events().contains(&"resolve 110".to_owned()),
+        "{:?} {}",
+        play.events(),
+        run.out
+    );
+}
+
+// ---- status ----
+
+/// The plan's done check: `sbxm status` says why the loop passes a `run-local` issue over, and
+/// that there are no local slots to hold.
+#[test]
+fn status_says_why_a_run_local_issue_waits() {
+    let f = loop_fixture(Some(1));
+    let config = load(&f.env);
+    let mut env = sbxm::commands::status::Env::real(&config);
+    env.terminal = false;
+    let gh = labelled();
+    let source = sbxm::commands::status::LoopSource {
+        github: &gh,
+        repo: Ok("o/r".into()),
+    };
+    let mut out = Vec::new();
+
+    sbxm::commands::status::run_with(
+        &f.base(),
+        &FakeBackend::default(),
+        &Probe,
+        &env,
+        None,
+        Some(&source),
+        &mut out,
+    )
+    .unwrap();
+
+    let out = String::from_utf8(out).unwrap();
+    assert!(out.contains(&format!("blocked: {SKIPPED}")), "{out}");
+    assert!(
+        out.contains("sandbox slots: none, sandbox_slots = 0 (this PC runs no local sandboxes)"),
+        "{out}"
+    );
 }

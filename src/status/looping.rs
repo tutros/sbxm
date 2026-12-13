@@ -649,7 +649,7 @@ fn first_line(error: &anyhow::Error) -> String {
 /// Asks GitHub for the queue (`gh issue list`) and for the state of each PR a loop opened, and
 /// checks each queued issue as `task loop --check` does, as with `cloud_slots` unset.
 pub fn fetch(github: &dyn GitHubBackend, repo: &Result<String, String>, base: &Path) -> Snapshot {
-    fetch_checking(github, repo, base, None, None)
+    fetch_checking(github, repo, base, None, None, false)
 }
 
 /// [`fetch`], checking the issues of `listed` (a loop's `--issue` list still to come, issue 536)
@@ -661,6 +661,7 @@ pub fn fetch_checking(
     base: &Path,
     listed: Option<&[u32]>,
     cloud_slots: Option<u32>,
+    cloud_only: bool,
 ) -> Snapshot {
     let repo = match repo {
         Ok(repo) => repo,
@@ -697,6 +698,7 @@ pub fn fetch_checking(
                     match crate::commands::task_loop::skip_reason(
                         base,
                         cloud_slots,
+                        cloud_only,
                         repo,
                         github,
                         open,

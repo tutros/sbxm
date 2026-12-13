@@ -18,6 +18,10 @@ pub const RUN_LOCAL_LABEL: &str = "run-local";
 /// opt-in for the loop (decision 317(3)).
 pub const NEEDS_CLOUD_SLOTS: &str = "run-cloud needs [resources] cloud_slots";
 
+/// Why the loop skips a `run-local` issue on a cloud-only PC (decision 353).
+pub const NO_LOCAL_SANDBOXES: &str =
+    "run-local, but this PC runs no local sandboxes: sandbox_slots = 0";
+
 /// The location an issue's labels pin, `None` for neither; both is the reason the loop skips it.
 pub fn pinned(labels: &[String]) -> Result<Option<Location>, String> {
     let has = |label: &str| labels.iter().any(|l| l == label);
@@ -32,10 +36,17 @@ pub fn pinned(labels: &[String]) -> Result<Option<Location>, String> {
 }
 
 /// Where the loop runs an issue labeled `labels`, `None` leaving it to `[sandbox] location` as
-/// before; `Err` is why the loop skips it, creating nothing: both labels, or `run-cloud` while
-/// `cloud_slots` is unset.
-pub fn for_loop(labels: &[String], cloud_slots: Option<u32>) -> Result<Option<Location>, String> {
+/// before; `Err` is why the loop skips it, creating nothing: both labels, `run-cloud` while
+/// `cloud_slots` is unset, or `run-local` on a `cloud_only` PC.
+pub fn for_loop(
+    labels: &[String],
+    cloud_slots: Option<u32>,
+    cloud_only: bool,
+) -> Result<Option<Location>, String> {
     let pinned = pinned(labels)?;
+    if pinned == Some(Location::Local) && cloud_only {
+        return Err(NO_LOCAL_SANDBOXES.to_owned());
+    }
     if pinned == Some(Location::Cloud) && cloud_slots.is_none() {
         return Err(NEEDS_CLOUD_SLOTS.to_owned());
     }

@@ -1166,7 +1166,7 @@ impl Loop<'_> {
         }
         // Where its labels pin it (issue 600), refused as the loop's own pick refuses it: the
         // reasons above read `cloud_slots` now, the loop when it started.
-        let location = location::for_loop(&found.labels, self.cloud_slots)
+        let location = location::for_loop(&found.labels, self.cloud_slots, self.cloud_only)
             .map_err(|reason| Ended::new(Outcome::Refused, reason))?;
         Ok(RunIssue {
             location,
