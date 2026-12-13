@@ -95,8 +95,10 @@ pub fn run(
     }
     if remade {
         // Before the slot (decision 304(2)): only the worker's sandbox is made.
-        let worker = pipeline::recorded_planned_worker(&config, &prepared.record);
-        pipeline::check_planned(config_dir, worker.as_slice(), backend)?;
+        if pipeline::gates_make_worker(backend, &prepared.record)? {
+            let worker = pipeline::recorded_planned_worker(&config, &prepared.record);
+            pipeline::check_planned(config_dir, worker.as_slice(), backend)?;
+        }
         disk::require(&global, config_dir, &opts.disk)?;
     }
     // The host tier runs in the sandbox slot too (decision 317(5)): a local task's for all its

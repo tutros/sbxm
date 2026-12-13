@@ -4,7 +4,7 @@
 use sbxm::backend::{FakeBackend, Location, SBX_MIN, SandboxInfo, TemplateImage};
 use sbxm::commands::{
     config_show, doctor, list, new, open, run, run_show, task_gates, task_ready_check, task_resume,
-    task_run, task_start, template_build, template_ls, template_rm,
+    task_review, task_run, task_start, template_build, template_ls, template_rm,
 };
 use sbxm::github::IssueText;
 use sbxm::github::fake::FakeGitHub;
@@ -974,7 +974,7 @@ fn task_run_spec_without_a_reviewer_override_refuses_the_antigravity_reviewer() 
 fn antigravity_task(stage: Stage, status: Status) -> Fixture {
     let f = task_fixture::fixture_with(
         "[sandbox]\nprofile = \"default\"\n[worker]\nharness = \"antigravity\"\n\
-         [gates]\nsandbox = [\"true\"]\n",
+         [reviewer]\nharness = \"codex\"\n[gates]\nsandbox = [\"true\"]\n",
     );
     let backend = FakeBackend::with_secrets(&["anthropic", "openai", "google"])
         .with_deferred_features()
@@ -1099,6 +1099,286 @@ fn list_advises_no_removal_or_rebuild_of_a_sandbox_that_cannot_be_made_again() {
 
     assert!(table.contains("#753"), "{table}");
     assert!(!table.contains("recreates it"), "{table}");
+}
+
+// ---- A deferred worker blocks only what would make its sandbox ----
+
+/// [`antigravity_task`] with `fix_rounds` in its record, changed further by `change`.
+fn antigravity_task_with(
+    stage: Stage,
+    status: Status,
+    fix_rounds: u32,
+    change: impl FnOnce(&mut record::Record),
+) -> Fixture {
+    let f = antigravity_task(stage, status);
+    let meta = record::task_dir(&f.env.base_dir(), "issue-41");
+    let mut task = record::read(&meta.join("task.json")).unwrap();
+    task.fix_rounds = fix_rounds;
+    change(&mut task);
+    record::write(&meta, &task).unwrap();
+    f
+}
+
+fn reviewed(must_fix: u32) -> impl FnOnce(&mut record::Record) {
+    move |task| {
+        task.review = Some(record::ReviewResult {
+            round: 1,
+            commit: None,
+            posted: None,
+            must_fix,
+            full: true,
+            repeat: false,
+            risk: Default::default(),
+            risk_reasons: Vec::new(),
+            not_run: None,
+        });
+    }
+}
+
+/// A backend without the deferred features, with a clean codex reviewer; with `listed`, the
+/// task's worker sandbox is still there, though the record has no open entry for it.
+fn supported_backend(f: &Fixture, listed: bool) -> FakeBackend {
+    let reviewer =
+        task_fixture::play_reviews(&f.env.base_dir(), "issue-41", vec![CLEAN_REVIEW.to_owned()]);
+    let worker = task_fixture::play_tasks(
+        &f.env.base_dir(),
+        "main",
+        task_fixture::Play {
+            commits: Vec::new(),
+            result_md: None,
+            bundle_bytes: None,
+        },
+    );
+    let sandboxes = if listed {
+        vec![SandboxInfo {
+            name: "sbxm-task-issue-41-antigravity".into(),
+            agent: "antigravity".into(),
+            status: "running".into(),
+        }]
+    } else {
+        Vec::new()
+    };
+    FakeBackend::with_secrets(&["anthropic", "openai"])
+        .and_sandboxes(sandboxes)
+        .with_exec_output_matching("codex", task_fixture::ok(task_fixture::CODEX_DONE))
+        .with_exec_hook(move |sandbox, spec| {
+            worker(sandbox, spec);
+            reviewer(sandbox, spec);
+        })
+}
+
+fn resume_task(f: &Fixture, backend: &FakeBackend, disk: sbxm::disk::Guard) -> anyhow::Result<()> {
+    task_resume::run(
+        &f.env.config_dir(),
+        &task_resume::Options {
+            repo_root: f.env.tmp.path().join("target-repo"),
+            target: task_resume::Target::Issue(41),
+            rounds: None,
+            forget_ambiguous: false,
+            should_fix: false,
+            identity: None,
+            disk,
+        },
+        backend,
+        &FakeGitHub::default(),
+        &Gone,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+}
+
+fn stage_of(f: &Fixture) -> Stage {
+    let meta = record::task_dir(&f.env.base_dir(), "issue-41");
+    record::read(&meta.join("task.json")).unwrap().stage
+}
+
+fn only_the_reviewer_was_made(backend: &FakeBackend) {
+    let made: Vec<_> = backend.creates().iter().map(|c| c.name.clone()).collect();
+    assert_eq!(made, ["sbxm-task-issue-41-review-codex"]);
+}
+
+#[test]
+fn an_interrupted_review_with_no_fix_round_left_runs_only_its_reviewer() {
+    let f = antigravity_task_with(Stage::Reviewing, Status::Running, 0, |_| {});
+    let backend = supported_backend(&f, false);
+
+    resume_task(&f, &backend, Default::default()).unwrap();
+
+    only_the_reviewer_was_made(&backend);
+    assert_eq!(stage_of(&f), Stage::Ready);
+}
+
+#[test]
+fn a_clean_full_review_is_replayed_without_the_deferred_worker() {
+    let f = antigravity_task_with(Stage::Reviewing, Status::Completed, 1, reviewed(0));
+    let backend = supported_backend(&f, false);
+
+    resume_task(&f, &backend, Default::default()).unwrap();
+
+    nothing_changed(&backend);
+    assert_eq!(stage_of(&f), Stage::Ready);
+}
+
+#[test]
+fn a_replayed_review_that_needs_a_fix_is_refused_before_the_slot() {
+    let f = antigravity_task_with(Stage::Reviewing, Status::Completed, 1, reviewed(1));
+    let backend = supported_backend(&f, false);
+
+    let err = resume_task(&f, &backend, slot::full(&f.env, true)).unwrap_err();
+
+    assert_eq!(
+        format!("{err:#}"),
+        format!("worker: the antigravity harness {HARNESSES}")
+    );
+    nothing_changed(&backend);
+    assert_eq!(stage_of(&f), Stage::Reviewing);
+}
+
+/// The finished fix round is the last one, though not counted yet.
+#[test]
+fn a_resume_after_the_last_fix_round_reuses_the_listed_worker() {
+    let f = antigravity_task_with(Stage::Fixing, Status::Completed, 1, |_| {});
+    let backend = supported_backend(&f, true);
+
+    resume_task(&f, &backend, Default::default()).unwrap();
+
+    only_the_reviewer_was_made(&backend);
+    assert_eq!(stage_of(&f), Stage::Ready);
+}
+
+#[test]
+fn a_resume_that_would_remake_the_worker_for_passed_gates_is_refused_before_the_slot() {
+    let f = antigravity_task_with(Stage::Gating, Status::Passed, 0, |_| {});
+    // The gates passed for the branch as it is, so no review would run them again.
+    let meta = record::task_dir(&f.env.base_dir(), "issue-41");
+    let mut task = record::read(&meta.join("task.json")).unwrap();
+    task.gate_run = Some(record::GateRun {
+        commit: Some(common::git(
+            &meta.join("repo.git"),
+            &["rev-parse", &task.branch],
+        )),
+        sandbox: true,
+        host: false,
+    });
+    record::write(&meta, &task).unwrap();
+    let backend = supported_backend(&f, false);
+
+    let err = resume_task(&f, &backend, slot::full(&f.env, true)).unwrap_err();
+
+    assert_eq!(
+        format!("{err:#}"),
+        format!("worker: the antigravity harness {HARNESSES}")
+    );
+    nothing_changed(&backend);
+}
+
+#[test]
+fn a_review_reuses_a_listed_worker_that_has_no_open_entry() {
+    let f = antigravity_task_with(Stage::Working, Status::Completed, 0, |_| {});
+    let backend = supported_backend(&f, true);
+    let opts = task_review::Options {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        target: task_review::Target::Issue(41),
+        repo: Some("o/r".into()),
+        base: None,
+        clone_source: None,
+        reviewer_harness: None,
+        reviewer_model: None,
+        reviewer_time_limit: None,
+        time_limit: None,
+        profile: None,
+        resolved_spec_id: None,
+        force: false,
+        disk: Default::default(),
+        location: None,
+        identity: None,
+    };
+
+    task_review::run(
+        &f.env.config_dir(),
+        &opts,
+        &backend,
+        &FakeGitHub::default(),
+        &Gone,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    only_the_reviewer_was_made(&backend);
+}
+
+#[test]
+fn gates_reuse_a_listed_worker_that_has_no_open_entry() {
+    let f = antigravity_task_with(Stage::Working, Status::Completed, 0, |_| {});
+    let backend = supported_backend(&f, true);
+    let opts = task_gates::Options {
+        repo_root: f.env.tmp.path().join("target-repo"),
+        issue: 41,
+        tiers: Tiers {
+            sandbox: true,
+            host: true,
+        },
+        dry_run: false,
+        identity: None,
+        disk: Default::default(),
+    };
+
+    task_gates::run(
+        &f.env.config_dir(),
+        &opts,
+        &backend,
+        &Gone,
+        &FakeHostRunner::default(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    assert!(backend.creates().is_empty(), "{:?}", backend.log());
+}
+
+#[test]
+fn list_advises_nothing_for_strict_profiles_that_cannot_be_made_again() {
+    let env = Env::new();
+    env.write_profile("tight", "");
+    let options = new::Options {
+        profile: Some("tight".into()),
+        ..new::Options::default()
+    };
+    env.run_with("demo", &options, &FakeBackend::default())
+        .unwrap();
+    env.write_profile("tight", STRICT);
+    let claude = |name: &str| SandboxInfo {
+        name: name.into(),
+        agent: "claude".into(),
+        status: "running".into(),
+    };
+    let table = |sandboxes| {
+        let backend = FakeBackend::with_sandboxes(sandboxes);
+        list::render_table(&list::entries(&env.config_dir(), &backend).unwrap())
+    };
+
+    // The recorded profile is strict, the default one isn't.
+    let changed = table(vec![claude("sbxm-demo-claude")]);
+    assert!(
+        changed.contains("strict profile 'tight' is not on sbx 0.55 yet; follow-up #752"),
+        "{changed}"
+    );
+    assert!(!changed.contains("--rebuild"), "{changed}");
+
+    // No state: the default profile is the one a new sandbox would take.
+    env.write_profile("default", STRICT);
+    let unrecorded = table(vec![
+        claude("sbxm-demo-claude"),
+        claude("sbxm-other-claude"),
+    ]);
+    assert!(
+        unrecorded.contains("strict profile 'default' is not on sbx 0.55 yet; follow-up #752"),
+        "{unrecorded}"
+    );
+    assert!(!unrecorded.contains("sbx rm"), "{unrecorded}");
 }
 
 // ---- M-2: a deferred harness is refused before taking a slot ----

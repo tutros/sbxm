@@ -206,6 +206,52 @@ fn a_matching_pi_sandbox_still_attaches() {
     assert_eq!(backend.log(), ["attach sbxm-demo-pi"]);
 }
 
+/// A strict profile blocks recreation of a supported harness too (decision 362(7)).
+fn refused_strict_without_advice(env: &Env, profile: &str) {
+    let backend = FakeBackend::with_sandboxes(vec![sandbox("running")]);
+
+    let err = format!("{:#}", open_demo(env, &backend).unwrap_err());
+
+    assert!(
+        err.contains(&format!(
+            "strict profile '{profile}' is not on sbx 0.55 yet; follow-up #752"
+        )),
+        "{err}"
+    );
+    assert!(
+        err.contains("deleting it now won't restore access"),
+        "{err}"
+    );
+    assert!(!err.contains("sbx rm"), "{err}");
+    assert!(!err.contains("--rebuild"), "{err}");
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+}
+
+const STRICT: &str = "[template]\nstrict = true\nallow = []\n";
+
+#[test]
+fn an_unrecorded_sandbox_of_a_strict_default_profile_is_not_advised_to_be_removed() {
+    let env = Env::new();
+    env.write_profile("default", STRICT);
+
+    refused_strict_without_advice(&env, "default");
+}
+
+#[test]
+fn a_changed_sandbox_of_a_strict_recorded_profile_is_not_advised_to_be_rebuilt() {
+    let env = Env::new();
+    env.write_profile("tight", "");
+    let options = new::Options {
+        profile: Some("tight".into()),
+        ..new::Options::default()
+    };
+    env.run_with("demo", &options, &FakeBackend::default())
+        .unwrap();
+    env.write_profile("tight", STRICT);
+
+    refused_strict_without_advice(&env, "tight");
+}
+
 #[test]
 fn invalid_name_makes_no_backend_calls() {
     let env = Env::new();

@@ -5538,17 +5538,45 @@ pub fn check_on_sbx(
     )
 }
 
-/// Whether a review of `task` may have to make its worker sandbox: for a fix round while the
-/// budget has one, or, for a local task that no longer holds the sandbox, to run its gates again.
-pub fn review_may_make_worker(config: &TaskConfig, task: &Prepared) -> bool {
-    let record = &task.record;
-    let Some(worker) = &record.worker else {
-        return false;
+/// Whether `sbx` doesn't list `task`'s worker sandbox, so that a step needing it makes it.
+pub(super) fn worker_unlisted(backend: &dyn SandboxBackend, task: &Record) -> Result<bool> {
+    let Some(worker) = &task.worker else {
+        return Ok(false);
     };
-    may_fix(record)
-        || (record.location == Location::Local
-            && !gates_are_current(config, task)
-            && !record.has_open_sandbox(&worker.sandbox))
+    Ok(!backend.list()?.iter().any(|s| s.name == worker.sandbox))
+}
+
+/// Whether running a local task's gates makes its worker sandbox ([`ensure_local_worker`]): the
+/// task holds no open entry for it, and `sbx` doesn't list one to reuse.
+pub fn gates_make_worker(backend: &dyn SandboxBackend, task: &Record) -> Result<bool> {
+    let Some(worker) = &task.worker else {
+        return Ok(false);
+    };
+    Ok(task.location == Location::Local
+        && !task.has_open_sandbox(&worker.sandbox)
+        && worker_unlisted(backend, task)?)
+}
+
+/// Whether a review of `task` may have to make its worker sandbox: for a fix round while the
+/// budget has one, or to run its gates again.
+pub fn review_may_make_worker(
+    config: &TaskConfig,
+    task: &Prepared,
+    backend: &dyn SandboxBackend,
+) -> Result<bool> {
+    Ok(may_fix(&task.record)
+        || (!gates_are_current(config, task) && gates_make_worker(backend, &task.record)?))
+}
+
+/// Whether [`review_rounds`], replaying `result`, can still come to a fix round: not after a
+/// clean full review, nor after a second repeat, nor with no round left.
+pub(super) fn replay_may_fix(task: &Record, result: &record::ReviewResult) -> bool {
+    let ends = if result.must_fix == 0 {
+        result.full
+    } else {
+        result.repeat && task.repeat_tolerated
+    };
+    !ends && may_fix(task)
 }
 
 /// [`check_planned`] for a review of `task`: its reviewer, and its recorded worker when the
@@ -5560,7 +5588,7 @@ pub fn check_review_on_sbx(
     backend: &dyn SandboxBackend,
 ) -> Result<()> {
     let mut planned = Vec::new();
-    if review_may_make_worker(config, task) {
+    if review_may_make_worker(config, task, backend)? {
         planned.extend(recorded_planned_worker(config, &task.record));
     }
     planned.push(planned_reviewer(config));
