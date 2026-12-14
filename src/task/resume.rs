@@ -348,8 +348,10 @@ pub fn rounds_cap(task: &Record, n: u32) -> Option<u32> {
 fn count_fix_round(task: &Record) -> Result<u32> {
     task.round.checked_add(1).with_context(|| {
         format!(
-            "task {} has no fix round number left after {}; remove the task with `sbxm task rm`",
-            task.id, task.round
+            "task {} has no fix round number left after {}; remove the task with `sbxm task rm {}`",
+            task.id,
+            task.round,
+            next::record_flag(task)
         )
     })
 }

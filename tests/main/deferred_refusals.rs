@@ -1404,7 +1404,7 @@ fn counter_refused(status: Status) {
     assert_eq!(
         format!("{err:#}"),
         "task issue-41 has no fix round number left after 4294967295; remove the task with \
-         `sbxm task rm`"
+         `sbxm task rm --issue 41`"
     );
     nothing_changed(&backend);
     assert_eq!(task_json(&f), before);
