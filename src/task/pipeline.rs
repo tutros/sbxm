@@ -4244,6 +4244,12 @@ fn budget_left(record: &record::Record) -> bool {
     record.round < record.fix_rounds
 }
 
+/// Whether a review with must-fix findings stops the task with `repeat-finding`, even with fix
+/// rounds left: it repeats one, and the task's one tolerated repeat is used up (decision 325).
+fn stops_on_repeat(record: &record::Record, repeat: bool) -> bool {
+    repeat && record.repeat_tolerated
+}
+
 /// Refuses a recorded review result that [`review_rounds`] would follow with another review
 /// round (a clean narrow review, or findings with fix-round budget left and no repeat or the
 /// task's first, issue 647) when no review round number is left after it, so `task resume`
@@ -4252,7 +4258,7 @@ pub(super) fn check_replay(prepared: &Prepared, result: &record::ReviewResult) -
     let another_review = if result.must_fix == 0 {
         !result.full
     } else {
-        !(result.repeat && prepared.record.repeat_tolerated) && budget_left(&prepared.record)
+        !stops_on_repeat(&prepared.record, result.repeat) && budget_left(&prepared.record)
     };
     if another_review {
         // `result.round` came from the record, not freshly read from `review-<n>.md` files.
@@ -4311,7 +4317,7 @@ pub(super) fn review_rounds(
         // with rounds left in the budget, before the rounds-exhausted check below. The task's
         // first one is tolerated once (issue 647): it gets one more fix round if the budget
         // has one, and stops as rounds-exhausted if not.
-        if repeat && prepared.record.repeat_tolerated {
+        if stops_on_repeat(&prepared.record, repeat) {
             prepared.record.stopped = Some(record::Stopped::RepeatFinding);
             break;
         }
@@ -5600,7 +5606,7 @@ pub(super) fn replay_may_fix(task: &Record, result: &record::ReviewResult) -> bo
     let ends = if result.must_fix == 0 {
         result.full
     } else {
-        result.repeat && task.repeat_tolerated
+        stops_on_repeat(task, result.repeat)
     };
     !ends && may_fix(task)
 }

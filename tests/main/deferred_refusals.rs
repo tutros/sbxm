@@ -1220,6 +1220,46 @@ fn a_clean_full_review_is_replayed_without_the_deferred_worker() {
     assert_eq!(stage_of(&f), Stage::Ready);
 }
 
+/// [`antigravity_task_with`] whose completed review repeats a must-fix finding, with 2 of 3 fix
+/// rounds used; `tolerated` says whether an earlier repeat had its extra round (decision 325).
+fn repeated_review_task(tolerated: bool) -> Fixture {
+    antigravity_task_with(Stage::Reviewing, Status::Completed, 3, |task| {
+        reviewed(1)(task);
+        task.review.as_mut().unwrap().repeat = true;
+        task.round = 2;
+        task.repeat_tolerated = tolerated;
+    })
+}
+
+#[test]
+fn a_replayed_second_repeat_stops_ready_without_the_deferred_worker() {
+    let f = repeated_review_task(true);
+    let backend = supported_backend(&f, false);
+
+    resume_task(&f, &backend, Default::default()).unwrap();
+
+    nothing_changed(&backend);
+    let meta = record::task_dir(&f.env.base_dir(), "issue-41");
+    let task = record::read(&meta.join("task.json")).unwrap();
+    assert_eq!(task.stage, Stage::Ready);
+    assert_eq!(task.stopped, Some(record::Stopped::RepeatFinding));
+}
+
+#[test]
+fn a_replayed_first_repeat_with_a_round_left_is_refused_before_the_slot() {
+    let f = repeated_review_task(false);
+    let backend = supported_backend(&f, false);
+
+    let err = resume_task(&f, &backend, slot::full(&f.env, true)).unwrap_err();
+
+    assert_eq!(
+        format!("{err:#}"),
+        format!("worker: the antigravity harness {HARNESSES}")
+    );
+    nothing_changed(&backend);
+    assert_eq!(stage_of(&f), Stage::Reviewing);
+}
+
 #[test]
 fn a_replayed_review_that_needs_a_fix_is_refused_before_the_slot() {
     let f = antigravity_task_with(Stage::Reviewing, Status::Completed, 1, reviewed(1));
