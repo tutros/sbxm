@@ -1420,6 +1420,14 @@ fn a_resume_of_a_timed_out_fix_at_the_maximum_round_is_refused_before_the_slot()
     counter_refused(Status::TimedOut);
 }
 
+/// A fix round run again is counted once it is over too.
+#[test]
+fn a_resume_of_an_unfinished_fix_at_the_maximum_round_is_refused_before_the_slot() {
+    for status in [Status::Running, Status::Failed] {
+        counter_refused(status);
+    }
+}
+
 /// The counter reaches the maximum, so what is left to run out is the next review's number.
 #[test]
 fn a_fix_round_one_below_the_maximum_is_counted_once() {
