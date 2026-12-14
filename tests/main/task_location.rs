@@ -33,18 +33,21 @@ fn labels(names: &[&str]) -> Vec<String> {
 
 #[test]
 fn no_label_leaves_the_location_to_the_default() {
-    assert_eq!(location::for_loop(&labels(&["size:S"]), None), Ok(None));
-    assert_eq!(location::for_loop(&labels(&[]), Some(2)), Ok(None));
+    assert_eq!(
+        location::for_loop(&labels(&["size:S"]), None, false),
+        Ok(None)
+    );
+    assert_eq!(location::for_loop(&labels(&[]), Some(2), false), Ok(None));
 }
 
 #[test]
 fn run_local_is_local_even_with_cloud_slots_set() {
     assert_eq!(
-        location::for_loop(&labels(&[RUN_LOCAL_LABEL]), Some(2)),
+        location::for_loop(&labels(&[RUN_LOCAL_LABEL]), Some(2), false),
         Ok(Some(Location::Local))
     );
     assert_eq!(
-        location::for_loop(&labels(&[RUN_LOCAL_LABEL]), None),
+        location::for_loop(&labels(&[RUN_LOCAL_LABEL]), None, false),
         Ok(Some(Location::Local))
     );
 }
@@ -52,11 +55,11 @@ fn run_local_is_local_even_with_cloud_slots_set() {
 #[test]
 fn run_cloud_with_cloud_slots_set_is_cloud() {
     assert_eq!(
-        location::for_loop(&labels(&["size:S", RUN_CLOUD_LABEL]), Some(2)),
+        location::for_loop(&labels(&["size:S", RUN_CLOUD_LABEL]), Some(2), false),
         Ok(Some(Location::Cloud))
     );
     assert_eq!(
-        location::for_loop(&labels(&[RUN_CLOUD_LABEL]), Some(1)),
+        location::for_loop(&labels(&[RUN_CLOUD_LABEL]), Some(1), false),
         Ok(Some(Location::Cloud))
     );
 }
@@ -64,7 +67,7 @@ fn run_cloud_with_cloud_slots_set_is_cloud() {
 #[test]
 fn run_cloud_with_cloud_slots_unset_is_a_skip_with_its_reason() {
     assert_eq!(
-        location::for_loop(&labels(&[RUN_CLOUD_LABEL]), None),
+        location::for_loop(&labels(&[RUN_CLOUD_LABEL]), None, false),
         Err(NEEDS_CLOUD_SLOTS.to_owned())
     );
     assert_eq!(NEEDS_CLOUD_SLOTS, "run-cloud needs [resources] cloud_slots");
@@ -73,8 +76,8 @@ fn run_cloud_with_cloud_slots_unset_is_a_skip_with_its_reason() {
 #[test]
 fn both_labels_are_a_skip_naming_both() {
     for slots in [None, Some(2)] {
-        let why =
-            location::for_loop(&labels(&[RUN_LOCAL_LABEL, RUN_CLOUD_LABEL]), slots).unwrap_err();
+        let why = location::for_loop(&labels(&[RUN_LOCAL_LABEL, RUN_CLOUD_LABEL]), slots, false)
+            .unwrap_err();
         assert!(
             why.contains("run-cloud") && why.contains("run-local"),
             "{why}"
@@ -453,8 +456,10 @@ fn status_says_why_a_queued_run_cloud_issue_waits_while_cloud_slots_is_unset() {
     let gh = ready_issue(&[RUN_CLOUD_LABEL]);
     let repo = Ok(REPO.to_owned());
 
-    let unset = sbxm::status::looping::fetch_checking(&gh, &repo, &env.base_dir(), None, None);
-    let set = sbxm::status::looping::fetch_checking(&gh, &repo, &env.base_dir(), None, Some(2));
+    let unset =
+        sbxm::status::looping::fetch_checking(&gh, &repo, &env.base_dir(), None, None, false);
+    let set =
+        sbxm::status::looping::fetch_checking(&gh, &repo, &env.base_dir(), None, Some(2), false);
 
     assert_eq!(
         unset.blocked.get(&3).map(String::as_str),

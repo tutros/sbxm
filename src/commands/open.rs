@@ -31,6 +31,7 @@ pub fn run(
 ) -> Result<()> {
     project::validate_name(name)?;
     let config = GlobalConfig::load(config_dir)?;
+    config.require_local()?;
     let harness = options.harness;
     let sandbox = project::sandbox_name(name, harness.as_str());
     let metadata_dir = project::metadata_dir(&config.base_dir, name);

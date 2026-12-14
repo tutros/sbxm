@@ -315,7 +315,8 @@ fn run_issue(
     // a cloud `[sandbox] location` holds for the whole command (P14).
     let location = {
         let mut config = TaskConfig::load(&opts.repo_root)?;
-        let location = pipeline::choose_location(opts.location, &config);
+        let location =
+            pipeline::location_here(&GlobalConfig::load(config_dir)?, opts.location, &config)?;
         if let Some(harness) = opts.worker_harness {
             let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
                 .map_err(|e| anyhow!(e))?;
@@ -575,7 +576,8 @@ fn run_spec_task(
     // has spent its time (spec §5.2).
     let location = {
         let mut config = TaskConfig::load(&opts.repo_root)?;
-        let location = pipeline::choose_location(opts.location, &config);
+        let location =
+            pipeline::location_here(&GlobalConfig::load(config_dir)?, opts.location, &config)?;
         if let Some(harness) = opts.worker_harness {
             let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
                 .map_err(|e| anyhow!(e))?;
@@ -631,7 +633,8 @@ fn run_spec_task(
     // identity, base or spec file is caught here too: `--restart`'s discard below must not cost
     // the old task its result over an input that was always going to be rejected (issue #194
     // review finding M-1).
-    let mut resolved = task_start::resolve_spec_start(&start, github)?;
+    let mut resolved =
+        task_start::resolve_spec_start(&GlobalConfig::load(config_dir)?, &start, github)?;
     // The worker's secret, checked the same way the reviewer's already is above, before anything
     // is discarded: a missing one must not be found only after the old task is gone (issue #194
     // review finding M-2).
@@ -674,7 +677,8 @@ fn run_spec_task(
             // Either way the old task, set aside rather than deleted (decision 185), is put back:
             // its preparation never got far enough to need it gone for good.
             let discarded = resolved.id.clone();
-            let refreshed = task_start::resolve_spec_start(&start, github)
+            let refreshed = GlobalConfig::load(config_dir)
+                .and_then(|g| task_start::resolve_spec_start(&g, &start, github))
                 .context("the old task was discarded, but the new one could not be started")
                 .and_then(|fresh| {
                     if fresh.id == discarded {
@@ -1100,8 +1104,15 @@ pub fn run_list(
     // One location for the whole list (P14), resolved once: every target runs where the first
     // does, whatever happens to `sbxm-task.toml` meanwhile. A config that can't be read is each
     // target's own failure, found as it starts (decision 193 point 1), as before.
+    let global = GlobalConfig::load(config_dir)?;
     let location = match TaskConfig::load(&opts.repo_root) {
-        Ok(config) => pipeline::choose_location(opts.location, &config),
+        Ok(config) => pipeline::location_here(&global, opts.location, &config)?,
+        Err(_) if global.cloud_only() => {
+            if opts.location == Some(Location::Local) {
+                global.require_local()?;
+            }
+            Location::Cloud
+        }
         Err(_) => opts.location.unwrap_or_default(),
     };
     let opts = &ListOptions {

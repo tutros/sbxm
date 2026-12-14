@@ -63,6 +63,9 @@ pub struct GlobalConfig {
     /// by [`GlobalConfig::load`] rather than silently ignored.
     #[serde(default)]
     default_harness: Option<toml::Value>,
+    /// The file this was loaded from, for messages that name it.
+    #[serde(skip)]
+    path: PathBuf,
 }
 
 /// `antigravity_auth`: how `agy` authenticates in an interactive sandbox (`new`/`open`). Headless
@@ -106,7 +109,8 @@ pub struct Resources {
     pub cpus: u32,
     pub memory: String,
     /// How many commands that create a local sandbox may run on this machine at once (decision
-    /// 304); unset means no limit. Not per sandbox, so not part of any config hash.
+    /// 304); unset means no limit, 0 that this PC runs no local sandboxes (decision 353). Not per
+    /// sandbox, so not part of any config hash.
     #[serde(default, skip_serializing)]
     pub sandbox_slots: Option<u32>,
     /// How many commands that create a cloud sandbox may run on this machine at once (decisions
@@ -174,13 +178,6 @@ impl GlobalConfig {
                 )
             })?,
         };
-        if config.resources.sandbox_slots == Some(0) {
-            bail!(
-                "sandbox_slots = 0 in [resources] of {} leaves no command a sandbox; set 1 or \
-                 more, or delete the line for no limit",
-                path.display()
-            );
-        }
         if config.resources.cloud_slots == Some(0) {
             bail!(
                 "cloud_slots = 0 in [resources] of {} leaves no command a cloud sandbox; set 1 or \
@@ -191,6 +188,7 @@ impl GlobalConfig {
         config
             .profiles_dir
             .get_or_insert_with(|| config_dir.join("profiles"));
+        config.path = path;
         Ok(config)
     }
 
@@ -212,6 +210,22 @@ impl GlobalConfig {
             config_hash
         };
         Ok(hash(profile_name, &profile, &self.resources, harness))
+    }
+
+    /// Whether this PC runs no local sandboxes: `sandbox_slots = 0` (decision 353).
+    pub fn cloud_only(&self) -> bool {
+        self.resources.sandbox_slots == Some(0)
+    }
+
+    /// The refusal of anything that needs a local sandbox on a [`Self::cloud_only`] PC.
+    pub fn require_local(&self) -> Result<()> {
+        if self.cloud_only() {
+            bail!(
+                "this PC runs no local sandboxes: sandbox_slots = 0 in {}",
+                self.path.display()
+            );
+        }
+        Ok(())
     }
 
     pub fn profiles_dir(&self) -> &Path {

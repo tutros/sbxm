@@ -196,6 +196,7 @@ fn run_logged(
     };
     let run_config = RunConfig::load(config_path)?;
     let global = GlobalConfig::load(config_dir)?;
+    global.require_local()?;
     // Before preflight's calls to `sbx`, like every other refusal (decision 194).
     disk::require(&global, config_dir, disk)?;
     let checked = preflight::check(config_dir, &run_config, backend)?;

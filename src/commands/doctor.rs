@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 
 use super::new;
@@ -628,10 +628,34 @@ fn check_sandbox(
 ) -> Result<()> {
     let services = &profile.secrets.services;
     if !services.is_empty() {
+        // A cloud-only PC's sandboxes get the cloud's secrets, not this machine's (issue 751).
+        let cloud = config.cloud_only();
         if stored.is_none() {
-            *stored = Some(backend.secret_services()?);
+            *stored = Some(if cloud {
+                backend
+                    .located(Location::Cloud)
+                    .secret_services()
+                    .context("cannot list the cloud's secrets; check `sbx --cloud secret ls`")?
+            } else {
+                backend.secret_services()?
+            });
         }
-        new::require_secrets(services, stored.as_deref().unwrap_or_default())?;
+        let stored = stored.as_deref().unwrap_or_default();
+        if !cloud {
+            new::require_secrets(services, stored)?;
+        } else if let Some(missing) = services.iter().find(|s| !stored.contains(s)) {
+            if crate::task::pipeline::CLOUD_OAUTH_PROVIDERS.contains(&missing.as_str()) {
+                bail!(
+                    "the cloud has no global '{missing}' secret (secrets.services); store it \
+                     with `sbx secret set {missing} --oauth --cloud`"
+                );
+            } else {
+                bail!(
+                    "the cloud has no global '{missing}' secret (secrets.services), and only \
+                     the anthropic and openai OAuth logins can be stored there (decision 262(f))"
+                );
+            }
+        }
     }
     static RUN: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(
