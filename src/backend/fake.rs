@@ -91,6 +91,9 @@ impl std::fmt::Debug for ListingHook {
 /// Records calls instead of running `sbx`. Used by tests.
 #[derive(Debug, Default)]
 pub struct FakeBackend {
+    /// What `located(Cloud)` answers with, once [`FakeBackend::with_cloud_logins`] sets it apart
+    /// from this backend.
+    cloud_view: Option<Box<FakeBackend>>,
     creates: Mutex<Vec<CreateSpec>>,
     deferred_features: bool,
     stops: Mutex<Vec<String>>,
@@ -742,6 +745,14 @@ impl FakeBackend {
         }
     }
 
+    /// A backend whose cloud instance has these global secrets, apart from its local ones.
+    pub fn with_cloud_logins(self, names: &[&str]) -> Self {
+        Self {
+            cloud_view: Some(Box::new(Self::with_secrets(names))),
+            ..self
+        }
+    }
+
     /// Makes `remove_custom_secret` record the call and then fail.
     pub fn failing_remove_custom_secret(self) -> Self {
         Self {
@@ -921,7 +932,10 @@ impl SandboxBackend for FakeBackend {
 
     fn located(&self, location: Location) -> &dyn SandboxBackend {
         self.locations.lock().unwrap().push(location);
-        self
+        match (&self.cloud_view, location) {
+            (Some(cloud), Location::Cloud) => cloud.as_ref(),
+            _ => self,
+        }
     }
 
     fn copy_in(&self, sandbox: &str, host: &Path, path: &str) -> Result<()> {

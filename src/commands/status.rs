@@ -158,7 +158,17 @@ pub fn run_with(
         frame.section(&runs::render(&comparisons, started, width))?;
         if let Some(source) = loop_source {
             let cloud_slots = env.cloud_slots.as_ref().map(|(count, _)| *count);
-            let mut view = loop_view(base, probe, source, cloud_slots, &mut cache, started);
+            // No local slot at all: a cloud-only PC (decision 353).
+            let cloud_only = env.slots.as_ref().is_some_and(|(count, _)| *count == 0);
+            let mut view = loop_view(
+                base,
+                probe,
+                source,
+                cloud_slots,
+                cloud_only,
+                &mut cache,
+                started,
+            );
             // Only read with `cloud_slots` set, so only shown then (issue 648).
             view.cloud_first = cloud_slots.is_some() && env.placement == Placement::CloudFirst;
             frame.section(&looping::render(&view, width))?;
@@ -244,6 +254,7 @@ fn loop_view(
     probe: &dyn ProcessProbe,
     source: &LoopSource,
     cloud_slots: Option<u32>,
+    cloud_only: bool,
     cache: &mut looping::Cache,
     now: u64,
 ) -> looping::View {
@@ -267,6 +278,7 @@ fn loop_view(
                 base,
                 pending.as_deref(),
                 cloud_slots,
+                cloud_only,
             )
         })
         .clone();

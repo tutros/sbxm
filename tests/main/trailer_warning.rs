@@ -101,13 +101,19 @@ fn status_watch_warns_while_it_is_still_running() {
         env!("CARGO_BIN_EXE_sbxm"),
         dir.path().join("stderr").display()
     );
-    let status = Command::new("script")
+    let status = match Command::new("script")
         .args(["-qec", &line, "/dev/null"])
         .env("PATH", bin)
         .env("SBXM_CONFIG_DIR", config)
         .stdout(std::process::Stdio::null())
         .status()
-        .unwrap();
+    {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("skipping: `script` not found");
+            return;
+        }
+        other => other.unwrap(),
+    };
     let _ = status;
     let stderr = std::fs::read_to_string(dir.path().join("stderr")).unwrap();
     assert!(stderr.contains("sbx: review427 watch"), "{stderr}");

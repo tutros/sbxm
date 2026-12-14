@@ -348,7 +348,8 @@ fn start(
 
     // Everything that can be wrong with the inputs, before anything is created.
     let mut config = TaskConfig::load(&opts.repo_root)?;
-    let location = pipeline::choose_location(opts.location, &config);
+    let global = GlobalConfig::load(config_dir)?;
+    let location = pipeline::location_here(&global, opts.location, &config)?;
     if let Some(harness) = opts.worker_harness {
         let harness =
             headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
@@ -379,7 +380,6 @@ fn start(
     pipeline::check_on_sbx(config_dir, &config, backend)?;
     // The machine's slot is held until the start ends, by all its workers: a sandbox slot
     // (decision 304), a cloud slot in the cloud (issue 599).
-    let global = GlobalConfig::load(config_dir)?;
     let ids: Vec<String> = opts.issues.iter().map(|n| format!("issue-{n}")).collect();
     let task = (!ids.is_empty()).then(|| ids.join(", "));
     let _slot = match location {
@@ -839,6 +839,7 @@ pub(crate) struct SpecStart {
 }
 
 pub(crate) fn resolve_spec_start(
+    global: &GlobalConfig,
     opts: &SpecOptions,
     github: &dyn GitHubBackend,
 ) -> Result<SpecStart> {
@@ -894,6 +895,7 @@ pub(crate) fn resolve_spec_start(
     }
     let source_text = pipeline::validate_spec_file(&opts.spec)?;
     let (id, title) = record::spec_id(&opts.spec)?;
+    let location = pipeline::location_here(global, opts.location, &config)?;
     let mut warnings = Vec::new();
     if config.sink == Sink::Pr {
         check_pr_sink(github, &repo_name, &source_text, &mut warnings)?;
@@ -904,7 +906,6 @@ pub(crate) fn resolve_spec_start(
         .clone_source
         .clone()
         .unwrap_or_else(|| format!("https://github.com/{repo_name}.git"));
-    let location = pipeline::choose_location(opts.location, &config);
     Ok(SpecStart {
         config,
         location,
@@ -1011,7 +1012,7 @@ pub fn run_spec_with_seams(
     sleep: &(dyn Fn(std::time::Duration) + Sync),
     scoped_secrets: &[ScopedSecret],
 ) -> Result<()> {
-    let start = resolve_spec_start(opts, github)?;
+    let start = resolve_spec_start(&GlobalConfig::load(config_dir)?, opts, github)?;
     // Both harnesses are checked before the slot (decision 304(2)): waiting cannot make a
     // deferred harness usable. `run_spec_from` checks again inside `prepare_source_with`, but
     // that runs after the slot. The check only reads `runs_deferred_features`, so the unlocated

@@ -27,14 +27,13 @@ fn a_number_of_slots_is_read() {
     assert_eq!(config.resources.sandbox_slots, Some(2));
 }
 
+/// Decision 353 (issue 751): 0 is a cloud-only PC, no longer an error.
 #[test]
-fn zero_slots_is_a_config_error_naming_the_setting() {
+fn zero_slots_is_read() {
     let env = Env::new();
     with_slots(&env, "sandbox_slots = 0");
-    let err = format!("{:#}", GlobalConfig::load(&env.config_dir()).unwrap_err());
-    assert!(err.contains("sandbox_slots = 0"), "{err}");
-    assert!(err.contains("[resources]"), "{err}");
-    assert!(err.contains("config.toml"), "{err}");
+    let config = GlobalConfig::load(&env.config_dir()).unwrap();
+    assert_eq!(config.resources.sandbox_slots, Some(0));
 }
 
 #[test]

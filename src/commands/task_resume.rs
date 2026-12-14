@@ -200,7 +200,16 @@ fn run_unrecorded(
     // Held until the resumed task ends (decision 304). A cloud task's cloud slot is taken by the
     // resume itself once all its checks have passed, and never for a push alone (issue 599).
     let _slot = match location {
+        // Only the push of a finished fix is left: no sandbox, so a cloud-only PC does it too.
+        Location::Local
+            if global.cloud_only()
+                && !opts.should_fix
+                && resume::only_push_left(&prepared.record) =>
+        {
+            slot::Slot::none()
+        }
         Location::Local => {
+            global.require_local()?;
             disk::require(&global, config_dir, &opts.disk)?;
             slot::take(&global, &opts.disk.slot, Some(&id), warn)?
         }

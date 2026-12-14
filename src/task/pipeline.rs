@@ -55,12 +55,19 @@ const SHOULD_FIX_COPY: &str = "should-fix.md";
 /// The `sbx` floor a cloud task checks (P12, decision 262): the one floor since decision 362 (6).
 pub const CLOUD_MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 
-/// What every refusal of [`cloud_preflight`] ends with (decision 261).
-const LOCAL_INSTEAD: &str = "or run it here with `--local`";
+/// Every refusal of [`cloud_preflight`] ends with the alternative (decision 261), unless the PC
+/// is cloud-only (decision 353) where `--local` is itself refused.
+fn local_hint(cloud_only: bool) -> &'static str {
+    if cloud_only {
+        ""
+    } else {
+        ", or run it here with `--local`"
+    }
+}
 
 /// The provider OAuth logins the cloud stores (`sbx secret set <provider> --oauth --cloud`), the
 /// only secrets with a value source in the cloud (P8 (a), decision 262(f)); `google` isn't one.
-const CLOUD_OAUTH_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
+pub(crate) const CLOUD_OAUTH_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
 
 /// The cloud preflight (milestone 4 slice 2, decision 261): everything a cloud task needs from
 /// `sbx` and the cloud, checked in this order before any write, delete or changing backend call,
@@ -73,15 +80,17 @@ fn cloud_preflight(
     who: &str,
     profile_name: &str,
     profile: &Profile,
+    cloud_only: bool,
 ) -> Result<()> {
+    let hint = local_hint(cloud_only);
     // 1. The `sbx` version (P12): the client's, which the cloud instance reads without `--cloud`.
     let version = backend
         .version()
-        .map_err(|e| SbxUnavailable(format!("{e:#}; {LOCAL_INSTEAD}")))?;
+        .map_err(|e| SbxUnavailable(format!("{e:#}{hint}")))?;
     if crate::commands::doctor::older(&version, CLOUD_MIN_SBX_VERSION) {
         bail!(
             "sbx {version} is older than {CLOUD_MIN_SBX_VERSION}, the version a cloud task needs; \
-             upgrade sbx, {LOCAL_INSTEAD}"
+             upgrade sbx{hint}"
         );
     }
     // 2. The cloud answers (decision 267): `sbx --cloud ls --json`, failing for any reason. No
@@ -89,7 +98,7 @@ fn cloud_preflight(
     backend.list().map_err(|e| {
         SbxUnavailable(format!(
             "the cloud didn't answer `sbx --cloud ls --json`: {e:#}; if you're not logged in, \
-             run `sbx login`, {LOCAL_INSTEAD}"
+             run `sbx login`{hint}"
         ))
     })?;
     // 3. A secret with no cloud value source (P8 (a)): the harness's own provider login, then
@@ -98,8 +107,7 @@ fn cloud_preflight(
     if !CLOUD_OAUTH_PROVIDERS.contains(&own) {
         bail!(
             "{who}'s harness {}'s provider login '{own}' can't be stored in the cloud (only \
-             the anthropic and openai OAuth logins can); use a claude or codex harness, \
-             {LOCAL_INSTEAD}",
+             the anthropic and openai OAuth logins can); use a claude or codex harness{hint}",
             harness.as_str()
         );
     }
@@ -112,7 +120,7 @@ fn cloud_preflight(
         bail!(
             "secret '{secret}' (in secrets.services of profile '{profile_name}') has no value \
              source in the cloud yet; only the anthropic and openai OAuth logins do (decision \
-             262(f)), so take it out of the profile, {LOCAL_INSTEAD}"
+             262(f)), so take it out of the profile{hint}"
         );
     }
     // 4. Every provider login the task needs is stored in the cloud at global scope (P8 (d),
@@ -120,7 +128,7 @@ fn cloud_preflight(
     // the cloud instance lists `sbx --cloud secret ls --json`'s global service entries only.
     let stored = backend
         .secret_services()
-        .map_err(|e| SbxUnavailable(format!("{e:#}; {LOCAL_INSTEAD}")))?;
+        .map_err(|e| SbxUnavailable(format!("{e:#}{hint}")))?;
     let mut needed = vec![(own, format!("{who}, {}", harness.as_str()))];
     needed.extend(profile.secrets.services.iter().map(|s| {
         (
@@ -131,7 +139,7 @@ fn cloud_preflight(
     if let Some((missing, reason)) = needed.iter().find(|(s, _)| !stored.iter().any(|t| t == s)) {
         return Err(MissingSecret(format!(
             "the cloud has no global '{missing}' login (needed by {reason}); store it with \
-             `sbx secret set {missing} --oauth --cloud`, {LOCAL_INSTEAD}"
+             `sbx secret set {missing} --oauth --cloud`{hint}"
         ))
         .into());
     }
@@ -142,6 +150,22 @@ fn cloud_preflight(
 /// decision 262(k)). The only place the two are weighed; once the task exists, its record decides.
 pub fn choose_location(flag: Option<Location>, config: &TaskConfig) -> Location {
     flag.unwrap_or(config.sandbox.location)
+}
+
+/// [`choose_location`] on this PC: a cloud-only one (`sandbox_slots = 0`, decision 353) refuses
+/// `--local` and runs everything else in the cloud, whatever `[sandbox] location` says.
+pub fn location_here(
+    global: &GlobalConfig,
+    flag: Option<Location>,
+    config: &TaskConfig,
+) -> Result<Location> {
+    if !global.cloud_only() {
+        return Ok(choose_location(flag, config));
+    }
+    if flag == Some(Location::Local) {
+        global.require_local()?;
+    }
+    Ok(Location::Cloud)
 }
 
 /// What every phase of a task needs; the command layer builds it from flags and the environment.
@@ -1493,6 +1517,7 @@ fn prepare_source_with(
                 "the worker",
                 &ctx.config.sandbox.profile,
                 &profile,
+                global.cloud_only(),
             )?;
             template::check_strict_cloud(
                 &ctx.config.sandbox.profile,
@@ -5387,6 +5412,7 @@ pub(super) fn check_cloud_rebuild(
         "the worker",
         profile_name,
         &profile,
+        global.cloud_only(),
     )?;
     template::check_strict_cloud(
         profile_name,
@@ -5633,6 +5659,7 @@ pub fn check_reviewer_inputs(
                 "the reviewer",
                 profile_name,
                 &profile,
+                global.cloud_only(),
             )?;
             template::check_strict_cloud(profile_name, &profile, reviewer.harness, backend)?;
             lifetime::reviewer_ttl(config)?;
@@ -5683,6 +5710,7 @@ pub fn check_worker_inputs(
                 "the worker",
                 profile_name,
                 &profile,
+                global.cloud_only(),
             )?;
             template::check_strict_cloud(profile_name, &profile, worker.harness, backend)?;
             lifetime::worker_ttl_or(config, config.fix_rounds, lifetime::new_task_fix)?;

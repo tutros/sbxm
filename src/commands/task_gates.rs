@@ -76,6 +76,9 @@ pub fn run(
     pipeline::check_can_gate(&prepared.record, probe)?;
     // The gates run where the task's record says (decision 253), whatever the config says now.
     let location = prepared.record.location;
+    if location == Location::Local {
+        global.require_local()?;
+    }
     // A local task whose worker sandbox went when its last phase ended makes it again for the
     // gates (issue 341), so the drive of `sbx`'s sandbox state is checked first (decision 194),
     // and the machine's sandbox slot is held until the gates end (decision 304).

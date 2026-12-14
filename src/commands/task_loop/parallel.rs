@@ -214,6 +214,11 @@ impl<'a> Loop<'a> {
             return false;
         };
         let at = location.unwrap_or(self.default_location);
+        // A pool with no slot at all (a cloud-only PC's local one) has nothing to wait for: the
+        // step's own command refuses what needs a local sandbox.
+        if slots.of(at) == 0 {
+            return false;
+        }
         let taken = self.run_jobs.iter().filter(|r| r.slot == at).count();
         let held = self.children.iter().filter(|&&l| l == at).count() + self.jobs_in(at) + taken;
         held >= slots.of(at) as usize
@@ -222,7 +227,7 @@ impl<'a> Loop<'a> {
     /// The places with a free slot for a new child.
     fn free(&self) -> Free {
         Free {
-            local: !self.slot_taken(Some(Location::Local)),
+            local: !self.cloud_only && !self.slot_taken(Some(Location::Local)),
             cloud: !self.slot_taken(Some(Location::Cloud)),
         }
     }
@@ -1230,7 +1235,7 @@ impl Loop<'_> {
                 let open = self.github.issues_open(&self.repo).ok()?;
                 let found = open.iter().find(|i| i.number == issue)?;
                 (
-                    location::for_loop(&found.labels, self.cloud_slots).ok()?,
+                    location::for_loop(&found.labels, self.cloud_slots, self.cloud_only).ok()?,
                     task,
                 )
             }
@@ -1252,6 +1257,9 @@ impl Loop<'_> {
     /// the PR's task ran, else its closing issue's label, else `[sandbox] location`. A failed
     /// read of GitHub falls back to the recorded place alone.
     pub(super) fn fix_slot(&self, pr: u32) -> Option<Location> {
+        if self.cloud_only {
+            return Some(Location::Cloud);
+        }
         location::of_pr(&self.base_dir, &self.repo, pr, self.github)
             .unwrap_or_else(|_| self.fix_location(pr))
     }

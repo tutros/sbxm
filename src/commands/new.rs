@@ -43,6 +43,7 @@ pub fn run(
     project::validate_name(name)?;
     options.harness.check_on_sbx("", backend)?;
     let config = GlobalConfig::load(config_dir)?;
+    config.require_local()?;
     let profile_name = options
         .profile
         .as_deref()
