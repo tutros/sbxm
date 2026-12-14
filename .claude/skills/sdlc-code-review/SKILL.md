@@ -63,7 +63,7 @@ The most common miss in this project is a change applied in one place but not in
   same thing, e.g. `new` and `open` both create sandboxes; `doctor` must check what `new` would do.
 - **State and hash.** Anything that changes what a sandbox is built from joins the config hash (decisions 55, 69), and
   anything stored in `state.json` survives old state files (`#[serde(default)]`).
-- **Docs.** `README.md` (user-facing behavior), `AGENTS.md` (commands, constraints, the short code layout), `sdlc/milestone-1.md` (progress) and
+- **Docs.** `README.md` (user-facing behavior), `AGENTS.md` (commands, constraints, the short code layout), `docs/project.md` (current state) and
   `sdlc/decisions/` (a new decision is a new file) are updated in the same change. Example commands in docs are ones that actually run.
 
 ## 5. Checklist: tests
@@ -110,7 +110,7 @@ Rank each finding:
 | Severity | Meaning | What happens next |
 |---|---|---|
 | **Must fix** | Meets the bar in "What counts as must-fix" below | Fixed before the slice is reported or the branch merged |
-| **Should fix** | Incomplete sweep, misleading message or doc, duplicated knowledge | Fixed now, or put in `sdlc/milestone-1.md` carry-over items with the user's OK |
+| **Should fix** | Incomplete sweep, misleading message or doc, duplicated knowledge | Fixed now, or filed as an issue (section 8) |
 | **Question** | Suspicion without evidence, or a gap no decision covers | Asked the user, one at a time, with a recommendation |
 
 ### What counts as must-fix
@@ -309,7 +309,7 @@ when it needs to build and run the tests. Nothing here needs GitHub access.
 3. Give Codex this prompt (it reads `AGENTS.md` but not `.claude/skills/`, so it names the skill file):
    "Review <scope, e.g. milestone 2a> of this repo. Follow `.claude/skills/sdlc-code-review/SKILL.md`: the checklist
    plus the cross-cutting sweep, and run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
-   `cargo test`. Scope: `git diff origin/main..HEAD`. Read `sdlc/milestone-2.md`, `sdlc/decisions/` and `AGENTS.md` first. Write
+   `cargo test`. Scope: `git diff origin/main..HEAD`. Read the current milestone plan (`docs/project.md` names it), `sdlc/decisions/` and `AGENTS.md` first. Write
    `sdlc/reviews/<date>-<scope>.md` in the **Review file format** of section 8, including acceptance criteria for every
    must-fix and should-fix finding. Don't edit code."
 4. Copy the review file out of the clone into the real repo's `sdlc/reviews/`, check its evidence yourself (the main

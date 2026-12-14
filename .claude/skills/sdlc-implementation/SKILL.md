@@ -83,7 +83,7 @@ The spec is a file (e.g. `sdlc/spikes/<id>.md` for spikes) and must contain:
 | **Stop rules** | Same error twice → record as Blocked and move on. Forbidden commands (interactive auth, anything that changes global or shared state). Limits on web research. No scope creep: new questions go to a Follow-ups list. |
 | **Side effects** | Allowed write locations and files; naming prefix for anything created; no git state changes unless the spec says so; nothing outside the prefix is deleted. |
 | **Cleanup** | Steps that always run, including after failure, plus commands whose output proves it. |
-| **Output contract** | One results file with a fixed template (create it with the spec), plus the shape of the final message. The worker doesn't edit `sdlc/decisions.md` or `sdlc/decisions/`, `sdlc/milestone-1.md` or `CLAUDE.md`; the main session merges conclusions. |
+| **Output contract** | One results file with a fixed template (create it with the spec), plus the shape of the final message. The worker doesn't edit `sdlc/decisions.md` or `sdlc/decisions/`, `docs/project.md` or `AGENTS.md`; the main session merges conclusions. |
 | **Exit criteria** | When the work is done: every item has a status, cleanup is confirmed, the results file is complete. |
 
 Pre-decide every judgment call the worker would otherwise have to ask about: a background worker can't ask questions
@@ -169,9 +169,8 @@ A milestone is built as one batch, reviewed once at the end, plus a parallel rev
      becomes a fix commit (TDD) on the milestone branch once the current step is green. A should-fix is fixed in the
      next slice or filed as an issue before the milestone review starts; the slice report and then the milestone PR
      list each filed one with its issue number, and the end-of-milestone reviewer is given that list
-     (`sdlc-code-review` section 1), so the review doesn't raise it again (decision 242, an experiment for the next milestone;
-     milestone 3 parked 10 that came back at its review, 3 as must-fix). The next slice report says what the reviewer
-     found.
+     (`sdlc-code-review` section 1), so the review doesn't raise it again (decision 242). The next slice report says
+     what the reviewer found.
 4. **At the end of the milestone,** one full review of `main..<milestone branch>` with the `sdlc-code-review` skill
    (full checklist plus the cross-cutting sweep), written to `sdlc/reviews/<date>-milestone-<n>.md`. Its findings become
    GitHub issues (`must-fix`, `should-fix`, `question`).
@@ -216,8 +215,8 @@ When a slice is done, report to the user: what now works, the commits made, and 
 
 ## Project context
 
-- The plan and constraints are in `sdlc/milestone-1.md` and `sdlc/decisions/`. Follow them; if code needs to depart from a decision, stop and ask, then record the new decision as a new file in `sdlc/decisions/`.
-- Tests never need Docker by default. Tests against real `sbx` are `#[ignore]` and must use a base dir **outside** `%TEMP%`/AppData (see Spike results S1).
+- The plan and constraints are in the current milestone plan (`docs/project.md` names it) and `sdlc/decisions/`. Follow them; if code needs to depart from a decision, stop and ask, then record the new decision as a new file in `sdlc/decisions/`.
+- Tests never need Docker by default. Tests against real `sbx` are `#[ignore]` and must use a base dir that is not on `C:` (decision 56).
 
 ## Code conventions from past decisions
 
