@@ -1,4 +1,4 @@
-# S19 inventory: sbxm's `sbx` calls against sbx 0.48-0.54
+# S19 inventory: sbxm's `sbx` calls against sbx 0.48-0.54 ([write-up](S19.md), [findings](S19-results.md))
 
 Gathered 2026-11-22 by reading the code at main `af7edaa` against the `sbx` release notes for 0.47.0-0.54.0 (https://github.com/docker/sbx-releases/releases). Nothing was run against `sbx` 0.54; spike S19 [336] settles the MAYBE items. Planning round 1 of milestone 6 (issue #740, decisions 334-343).
 
