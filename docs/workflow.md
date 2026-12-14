@@ -37,9 +37,11 @@ is at most 24 hours. README, *Kits and the cloud*, has the details.
 
 - `task start`, `run`, `review`, `fix` and `resume` run in the cloud whatever `[sandbox] location` says, and `--local`
   is refused.
-- `sbxm new`, `open`, `run`, `template build` and `task ready-check --judge` are refused (`this PC runs no local
+- `sbxm new`, `open`, `run` and `task ready-check --judge` are refused (`this PC runs no local
   sandboxes: sandbox_slots = 0 in <path>`), and so are `task gates`, `task review` and `task resume` of a task made
   here. `list`, `stop`, `rm` and `task rm` keep working.
+- `template build`, `template ls` and `template rm` are refused whatever the slot count, with another message:
+  templates are not on `sbx` 0.55 yet (#752).
 - `task loop` refuses to start without `cloud_slots`, and skips `run-local` issues (`sbxm status` says why).
 - `doctor` checks each profile's `secrets.services` against the cloud's global secrets.
 
@@ -524,7 +526,7 @@ A worker can fix a PR's review finding from a spec. The branch to fix must be wh
 
 To have a long command run without your terminal or a watcher in the agent's session, queue a job with `sbxm task
 queue` (issue 529): `run --issue N`, `review --pr N`, `fix --pr N [--check-run ID]`, `rm-merged`, `spec --file NAME`
-or `template <profile> [--harness h] [--warm]`. It makes the loop's checks at once (below) and refuses with the reason,
+or `template <profile> [--harness h] [--warm]` (`template`: not available on `sbx` 0.55 yet, #752). It makes the loop's checks at once (below) and refuses with the reason,
 writing nothing, as it does a job of the same kind and target already in `queue/` or `queue/running/`; else it
 writes the file as described next and prints its path. It is one command an allow rule can name. By hand, write a job
 file to `<base_dir>/.sbxm/queue/` and let `sbxm task loop` run it (decision 309): `{"kind": "review", "pr": N}`, `{"kind":
