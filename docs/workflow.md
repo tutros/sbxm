@@ -35,11 +35,13 @@ is at most 24 hours. README, *Kits and the cloud*, has the details.
 
 `[resources] sandbox_slots = 0` in `config.toml` means this PC runs no local sandboxes:
 
-- `task start`, `run`, `review`, `fix` and `resume` run in the cloud whatever `[sandbox] location` says, and `--local`
-  is refused.
-- `sbxm new`, `open`, `run` and `task ready-check --judge` are refused (`this PC runs no local
-  sandboxes: sandbox_slots = 0 in <path>`), and so are `task gates`, `task review` and `task resume` of a task made
-  here. `list`, `stop`, `rm` and `task rm` keep working.
+- New tasks (`task start`, `task run`, `task fix --pr N`, and `task review --pr N` of a PR with no task yet) run in
+  the cloud whatever `[sandbox] location` says, and `--local` is refused.
+- An existing task keeps the location its record says. A cloud one goes on as before. A local one stays local, so
+  `task gates`, `task review` (`--pr` too) and `task resume` of it are refused, with two exceptions: `task gates
+  --dry-run` still prints the commands, and `task resume --pr N` of a ready fix that only needs its push still pushes.
+- `sbxm new`, `open`, `run` and `task ready-check --judge` are refused (`this PC runs no local sandboxes:
+  sandbox_slots = 0 in <path>`). `list`, `stop`, `rm` and `task rm` keep working.
 - `template build`, `template ls` and `template rm` are refused whatever the slot count, with another message:
   templates are not on `sbx` 0.55 yet (#752).
 - `task loop` refuses to start without `cloud_slots`, and skips `run-local` issues (`sbxm status` says why).

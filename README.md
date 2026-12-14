@@ -300,11 +300,14 @@ machine at once (decision 304); unset, there is no limit and nothing is written.
 
 `sandbox_slots = 0` means this PC runs no local sandboxes (decision 353):
 
-- `task start`, `task run`, `task review`, `task fix` and `task resume` run in the cloud, whatever
-  `[sandbox] location` says, and `--local` is refused. An implicit cloud run needs no `cloud_slots`.
-- `new`, `open`, `run` (comparisons) and `task ready-check --judge` are refused, and so are
-  `task gates`, `task review` and `task resume` of a task that was made here (a ready fix that only needs its push is
-  still pushed). `list`, `stop`, `rm` and `task rm` keep working, to find and remove old local sandboxes.
+- New tasks (`task start`, `task run`, `task fix --pr N`, and `task review --pr N` of a PR with no task yet) run in
+  the cloud, whatever `[sandbox] location` says, and `--local` is refused. An implicit cloud run needs no
+  `cloud_slots`.
+- An existing task keeps the location its record says. A cloud one goes on as before. A local one stays local, so
+  `task gates`, `task review` (`--pr` too) and `task resume` of it are refused, with two exceptions: `task gates
+  --dry-run` still prints the commands, and `task resume --pr N` of a ready fix that only needs its push still pushes.
+- `new`, `open`, `run` (comparisons) and `task ready-check --judge` are refused. `list`, `stop`, `rm` and `task rm`
+  keep working, to find and remove old local sandboxes.
 - `template build`, `template ls` and `template rm` are refused whatever the slot count, with another message:
   templates are not on `sbx` 0.55 yet (#752).
 - `task loop` needs `cloud_slots` and refuses to start without it (decision 354). It skips `run-local` issues, and
