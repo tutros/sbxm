@@ -13,7 +13,7 @@ every fix goes back through the `sdlc-implementation` skill (a bug fix starts wi
 | Trigger | Scope (`<base>..<head>`) | Depth |
 |---|---|---|
 | A slice is done, when the user asks or the slice is risky (implementation rule 8, step 3: a risky slice is reviewed in the background by an independent reviewer while the next slice is built, but its own compile and test runs wait until no slice build is running, decision 219; other slices wait for the end-of-milestone review) | The slice's commits: `git log --oneline <before-slice>..HEAD` | Checklist sections 3–6 on the diff |
-| Before merging a coding worktree (implementation rule 6) | `main..<branch>` | Full checklist, plus the merge-ready criteria in rule 6 |
+| Before a coding worktree's PR (implementation rule 6) | `main..<branch>` | Full checklist, plus the PR-ready criteria in rule 6 |
 | A plan or docs-only branch (milestone plan, decisions) | `main..<branch>` | Sections 2 and 3, judged by the must-fix bar in section 7 |
 | End of a milestone (the normal review; implementation rule 8), or the user asks | `main..<milestone branch>`, or what the user names | Full checklist, plus the cross-cutting sweep in section 4; record in `sdlc/reviews/<date>-milestone-<n>.md` |
 
@@ -158,7 +158,7 @@ user merge, when a round finds no must-fix: file the remaining should-fix items 
 looping. A should-fix item fixed by hand after that round gets a narrow re-review of the fix's diff only, and anything
 that re-review finds outside the diff is filed as an issue with a trigger, never another round (decision 274; #322
 and #329 ran five rounds past this point). If three rounds in a row keep finding must-fix in the same document, stop and ask the user whether the
-scope or the design needs rethinking; more review won't converge it.
+scope or the design needs rethinking (decision 370); more review won't converge it.
 
 Write each as: severity, `file:line`, what happens (with the evidence), why it matters (decision or convention), and
 the smallest fix. For more than five findings, put them in `sdlc/reviews/<date>-<scope>.md` and keep the chat report short.

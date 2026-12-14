@@ -88,8 +88,9 @@ build sbxm tasks run with (a machine's own wrapper; never a fresh `cargo run`).
 
 ## 5. Review loop
 
-- Stop at the first round with 0 must-fix (decision 274). After 2 rounds that still have must-fix, stop and ask
-  the user. A fix round hands back what it can't verify or settle (decision 272): that is the user's question.
+- Stop at the first round with 0 must-fix (decision 274). After 3 rounds in a row that still have must-fix,
+  stop and ask the user whether the scope or the design needs rethinking (decision 370). A fix round hands back what
+  it can't verify or settle (decision 272): that is the user's question.
 - Fix rounds run in the sandbox (`<sbxm> task resume --issue N --rounds N`), not by hand. A hand fix ticks the
   boxes it meets in the PR's review comment, names the commit, and gets a narrow re-review (decision 251).
 

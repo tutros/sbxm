@@ -156,6 +156,10 @@ Decision 362: `sdlc/decisions/` (P1-P5 of `sdlc/milestone-6.md`: provider hosts 
 
 Decision 363: `sdlc/decisions/` (after slice 4, the remaining slices run as cloud tasks with `--base milestone-6`, each a PR into the milestone branch; slices 5 and 6 at once, 7 after; amends 344 (3)).
 
+## Round 32: prompt audit (2026-12-14)
+
+Decision 370: `sdlc/decisions/` (the user's answers to the 2026-12-14 prompt audit).
+
 ## Open research spikes
 - **S1–S4:** Done 2026-09-24; see "Spike results" below.
 - **S6:** Done 2026-09-24 (partial); spec `sdlc/spikes/S6.md`, evidence `sdlc/spikes/S6-results.md`, conclusions in decisions 48 and 49.

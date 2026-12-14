@@ -100,25 +100,33 @@ and post a short report after each slice:
 - Stop if a slice's scope grows beyond its row in the plan.
 - Checks only the user can do (e.g. attaching to an interactive agent) end the batch with exact steps for the user.
 
-## 6. Merging worktrees
+## 6. Landing worktrees
 
-Unattended work runs in a git worktree. Nothing merges automatically; the main session does it, the same way every time.
+Unattended work runs in a git worktree. Nothing lands on `main` from the session: every result goes to a branch and a
+PR, the independent reviewer checks it, and the user merges it (or GitHub's auto-merge does, for a low-risk PR, as
+`sdlc-issue-flow` stage 7 says; decisions 86, 187, 266, 280). The main session prepares that PR the same way every
+time.
 
 **Spike or research worktrees** (the worker doesn't commit):
 1. Check scope: `git -C <worktree> status` shows only the results file changed. Anything else → tell the user before using the results.
 2. Check the evidence behind every Answered claim, and re-run the cleanup checks yourself instead of trusting pasted output.
-3. Copy the results file into the main tree and commit it. Record conclusions as new decision files in `sdlc/decisions/` (and the plan, if slices change) after showing the user.
+3. Copy the results file onto a new branch made from the latest `main`, record conclusions as new decision files in
+   `sdlc/decisions/` (and the plan, if slices change) after showing the user, commit, push the branch and open a PR.
 4. `git worktree remove <path>` and `git branch -D <branch>`; confirm with `git worktree list`.
 
 **Coding worktrees** (the worker commits green TDD steps):
-1. Merge-ready means: the spec's exit criteria are met, the branch is clean, and it doesn't touch `sdlc/decisions.md` or `sdlc/decisions/`, `sdlc/milestone-1.md` or `CLAUDE.md` (the main session owns those).
-2. Rebase onto the latest `main`, checking every commit:
-   `git rebase main --exec "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"`.
-   Fix a conflict or a red commit in *that* commit, so each commit stays green.
-3. `git merge --ff-only <branch>`. No merge commits, no squashing (it erases the red → green record).
-4. Re-run the checks on `main`, plus the `#[ignore]` real-`sbx` tests if the work touched `sbx`.
-5. Update docs, report to the user (commits, tests, deferred items), then remove the worktree and branch.
-6. Merge one branch at a time; rebase each remaining branch onto the new `main` before it lands.
+1. PR-ready means: the spec's exit criteria are met, the branch is clean, and it doesn't touch `sdlc/decisions.md` or `sdlc/decisions/`, `docs/project.md` or `AGENTS.md` (the main session owns those).
+2. Bring the branch up to date with `main`. Before it is pushed, rebase, checking every commit:
+   `git rebase main --exec "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"`, and fix
+   a conflict or a red commit in *that* commit, so each commit stays green. Once it is pushed, never rewrite it:
+   merge `main` in instead.
+3. Push the branch and open a PR whose description lists the commits, the tests and any deferred items. Never push to
+   `main`.
+4. Run the `#[ignore]` real-`sbx` tests if the work touched `sbx`, and give their result to the review. The
+   independent review is `sbxm task review --pr <n>`.
+5. Merging follows `sdlc-issue-flow` stages 7 and 8. After the merge, remove the worktree and the local branch.
+6. One PR per worktree. When one merges, bring each remaining branch up to date with the new `main` (step 2) before
+   its review.
 
 ## 7. Working a GitHub issue
 
