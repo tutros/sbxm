@@ -1381,6 +1381,70 @@ fn list_advises_nothing_for_strict_profiles_that_cannot_be_made_again() {
     assert!(!unrecorded.contains("sbx rm"), "{unrecorded}");
 }
 
+// ---- Issue 759: a fix-round counter that can't advance is a diagnostic ----
+
+/// A task at `fixing` with `round` fix rounds counted, of a budget of [`u32::MAX`].
+fn task_at_fix_round(status: Status, round: u32) -> Fixture {
+    antigravity_task_with(Stage::Fixing, status, u32::MAX, |task| task.round = round)
+}
+
+fn task_json(f: &Fixture) -> Vec<u8> {
+    std::fs::read(record::task_dir(&f.env.base_dir(), "issue-41").join("task.json")).unwrap()
+}
+
+/// Resumes a task at the maximum count with the only slot taken, expecting the counter's
+/// diagnostic and nothing done.
+fn counter_refused(status: Status) {
+    let f = task_at_fix_round(status, u32::MAX);
+    let backend = supported_backend(&f, false);
+    let before = task_json(&f);
+
+    let err = resume_task(&f, &backend, slot::full(&f.env, true)).unwrap_err();
+
+    assert_eq!(
+        format!("{err:#}"),
+        "task issue-41 has no fix round number left after 4294967295; remove the task with \
+         `sbxm task rm --issue 41`"
+    );
+    nothing_changed(&backend);
+    assert_eq!(task_json(&f), before);
+}
+
+#[test]
+fn a_resume_of_a_completed_fix_at_the_maximum_round_is_refused_before_the_slot() {
+    counter_refused(Status::Completed);
+}
+
+#[test]
+fn a_resume_of_a_timed_out_fix_at_the_maximum_round_is_refused_before_the_slot() {
+    counter_refused(Status::TimedOut);
+}
+
+/// A fix round run again is counted once it is over too.
+#[test]
+fn a_resume_of_an_unfinished_fix_at_the_maximum_round_is_refused_before_the_slot() {
+    for status in [Status::Running, Status::Failed] {
+        counter_refused(status);
+    }
+}
+
+/// The counter reaches the maximum, so what is left to run out is the next review's number.
+#[test]
+fn a_fix_round_one_below_the_maximum_is_counted_once() {
+    for status in [Status::Completed, Status::TimedOut] {
+        let f = task_at_fix_round(status, u32::MAX - 1);
+        let backend = supported_backend(&f, true);
+
+        let err = resume_task(&f, &backend, Default::default()).unwrap_err();
+
+        assert_eq!(
+            format!("{err:#}"),
+            "task issue-41 has no review round number left after 4294967295; remove the task \
+             with `sbxm task rm`"
+        );
+    }
+}
+
 // ---- M-2: a deferred harness is refused before taking a slot ----
 
 #[test]

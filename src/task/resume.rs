@@ -188,6 +188,11 @@ pub fn check_can_resume_with(
         );
     }
     if allowed {
+        // The resume of a finished fix round counts it (issue 759): refused while nothing has
+        // been taken or changed.
+        if task.stage == Stage::Fixing {
+            count_fix_round(task)?;
+        }
         return Ok(());
     }
     match task.stage {
@@ -337,6 +342,20 @@ pub fn rounds_cap(task: &Record, n: u32) -> Option<u32> {
     task.round.checked_add(n)
 }
 
+/// The fix rounds counted once the round the task is at is over, or an error when the counter
+/// can't advance (issue 759): only an inconsistent record gets there, as a fix round starts only
+/// with one left in the budget.
+fn count_fix_round(task: &Record) -> Result<u32> {
+    task.round.checked_add(1).with_context(|| {
+        format!(
+            "task {} has no fix round number left after {}; remove the task with `sbxm task rm {}`",
+            task.id,
+            task.round,
+            next::record_flag(task)
+        )
+    })
+}
+
 /// Why `task resume` refuses a `ready` task that the table's `Resume` and `ResumeRounds` rows
 /// refuse (spec section 5.2): `--rounds N` adds rounds from any stop, without it a stop needs
 /// rounds left in the budget (decision 177(q)), and a task that did not stop has nothing to
@@ -420,7 +439,7 @@ fn resume_may_make_worker(
         (stage, status) => {
             let mut counted = task.clone();
             if stage == Stage::Fixing && matches!(status, Status::Completed | Status::TimedOut) {
-                counted.round += 1;
+                counted.round = count_fix_round(task)?;
             }
             pipeline::may_fix(&counted) || pipeline::worker_unlisted(backend, task)?
         }
@@ -616,7 +635,7 @@ fn resume_checked(
                 return Err(e);
             }
             if prepared.record.stage == Stage::Fixing {
-                prepared.record.round += 1;
+                prepared.record.round = count_fix_round(&prepared.record)?;
             }
         }
         // Stopped `ready`: the budget becomes the rounds used plus `--rounds` ([`rounds_cap`]),
