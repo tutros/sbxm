@@ -835,6 +835,7 @@ fn start_cloud(f: &Fixture, spec: PathBuf, backend: &FakeBackend) {
             worker_harness: None,
             worker_model: None,
             time_limit: None,
+            reviewer_harness: None,
             reviewer_time_limit: None,
             profile: None,
             base: Some("main".into()),
@@ -1013,6 +1014,7 @@ fn a_gone_worker_whose_recorded_profile_fails_preflight_refuses_the_review_befor
             worker_harness: None,
             worker_model: None,
             time_limit: None,
+            reviewer_harness: None,
             reviewer_time_limit: None,
             profile: start.profile,
             base: start.base,
@@ -1069,6 +1071,7 @@ fn a_gone_worker_whose_recorded_profile_drifted_refuses_the_review_before_any_ch
             worker_harness: None,
             worker_model: None,
             time_limit: None,
+            reviewer_harness: None,
             reviewer_time_limit: None,
             profile: start.profile,
             base: start.base,
@@ -1360,6 +1363,7 @@ fn a_reviewer_sandbox_gets_the_scoped_secrets_and_its_removal_is_retried_then_th
             worker_harness: None,
             worker_model: None,
             time_limit: None,
+            reviewer_harness: None,
             reviewer_time_limit: None,
             profile: None,
             base: Some("main".into()),
@@ -1637,8 +1641,9 @@ fn a_strict_cloud_run_holds_the_worker_each_reviewer_and_a_rebuilt_fix_sandbox()
     f.env.write_profile("default", STRICT_PROFILE);
     let (spec, id) = spec(&f);
     let root = f.env.tmp.path().join("cloud-fs");
-    let backend =
-        cloud_backend_listing(&root, &id, &[ONE, CLEAN], false).with_cloud_allow(&strict_list());
+    let backend = cloud_backend_listing(&root, &id, &[ONE, CLEAN], false)
+        .with_deferred_features()
+        .with_cloud_allow(&strict_list());
     let (worker, reviewer, clone) = (
         worker_sandbox(&id),
         reviewer_sandbox(&id),
@@ -1704,6 +1709,7 @@ fn started_strict(
             worker_harness: None,
             worker_model: None,
             time_limit: None,
+            reviewer_harness: None,
             reviewer_time_limit: None,
             profile: None,
             base: Some("main".into()),
@@ -1736,6 +1742,7 @@ fn a_strict_reviewer_with_a_host_left_is_removed_then_its_secret_then_refused() 
     f.env.write_profile("default", STRICT_PROFILE);
     let probe_id = spec(&f).1;
     let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &probe_id, &[CLEAN])
+        .with_deferred_features()
         .with_undeniable_cloud_host_in("-review-", "api.x.ai")
         .with_cloud_allow(&{
             let mut list = strict_list();
@@ -1829,6 +1836,7 @@ fn a_rebuilt_strict_fix_sandbox_whose_list_cannot_be_read_is_removed_then_refuse
     // fix sandbox's first, fails.
     let backend =
         cloud_backend_listing(&f.env.tmp.path().join("cloud-fs"), &probe_id, &[ONE], false)
+            .with_deferred_features()
             .with_cloud_allow(&strict_list())
             .failing_cloud_policy_ls_from(4);
     let secrets = [fake_secret()];

@@ -95,6 +95,7 @@ pub struct FakeBackend {
     /// from this backend.
     cloud_view: Option<Box<FakeBackend>>,
     creates: Mutex<Vec<CreateSpec>>,
+    deferred_features: bool,
     stops: Mutex<Vec<String>>,
     removes: Mutex<Vec<String>>,
     /// The lines each `create` and `remove` prints, `{name}` standing for the sandbox's name
@@ -276,6 +277,13 @@ impl std::fmt::Debug for ExecResponder {
 }
 
 impl FakeBackend {
+    /// Runs what the real `sbx` 0.55 refuses
+    /// ([`SandboxBackend::runs_deferred_features`]).
+    pub fn with_deferred_features(mut self) -> Self {
+        self.deferred_features = true;
+        self
+    }
+
     /// A backend whose `create` records the call and then fails.
     pub fn failing_create() -> Self {
         Self {
@@ -918,6 +926,10 @@ fn copy_as_is(from: &Path, to: &Path) -> Result<()> {
 }
 
 impl SandboxBackend for FakeBackend {
+    fn runs_deferred_features(&self) -> bool {
+        self.deferred_features
+    }
+
     fn located(&self, location: Location) -> &dyn SandboxBackend {
         self.locations.lock().unwrap().push(location);
         match (&self.cloud_view, location) {

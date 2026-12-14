@@ -162,7 +162,9 @@ fn warm_record(
     profile: &Profile,
     harness: Harness,
 ) -> Result<Option<template::Record>> {
-    if !profile.template.as_ref().is_some_and(|t| t.strict)
+    // No template is rebuilt or checked on an `sbx` without them (decision 357).
+    if !backend.runs_deferred_features()
+        || !profile.template.as_ref().is_some_and(|t| t.strict)
         || !matches!(harness, Harness::Claude | Harness::Codex)
         || template::check_sbx_version(&backend.version()?).is_err()
     {

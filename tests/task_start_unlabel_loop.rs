@@ -38,6 +38,7 @@ fn a_start_the_loop_runs_leaves_the_label_to_the_loop() {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: None,

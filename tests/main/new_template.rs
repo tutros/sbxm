@@ -23,7 +23,9 @@ fn strict(profile: &str) -> String {
 }
 
 fn sbx_min() -> FakeBackend {
-    FakeBackend::default().with_version(sbxm::backend::SBX_MIN)
+    FakeBackend::default()
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN)
 }
 
 /// Builds the template of `default` for claude and returns its tag.
@@ -99,7 +101,7 @@ fn a_matching_template_is_used_with_the_runtime_kit() {
 #[test]
 fn a_profile_without_template_never_asks_sbx_about_templates() {
     let env = Env::new();
-    let backend = FakeBackend::default();
+    let backend = FakeBackend::default().with_deferred_features();
 
     let (result, _) = new_demo(&env, &backend);
 
@@ -303,7 +305,7 @@ fn hash_of(env: &Env, backend: &FakeBackend, project: &str) -> String {
 fn a_template_sandbox_hashes_the_runtime_allow_list_and_an_install_one_does_not() {
     let env = Env::new();
     env.write_profile("default", PROFILE);
-    let without = FakeBackend::default();
+    let without = FakeBackend::default().with_deferred_features();
     let install = hash_of(&env, &without, "one");
     let backend = sbx_min();
     build_template(&env, &backend);

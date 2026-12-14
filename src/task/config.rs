@@ -515,7 +515,7 @@ impl Validator<'_> {
     }
 
     fn harness(&self, at: &str, name: Option<&str>) -> Result<Option<Harness>> {
-        name.map(|n| headless_harness(at, n, "tasks"))
+        name.map(|n| headless_harness(at, n))
             .transpose()
             .map_err(|problem| self.err(problem))
     }

@@ -59,13 +59,17 @@ fn refused(env: &Env, helper: &Path, backend: &FakeBackend) -> String {
 }
 
 fn fine() -> FakeBackend {
-    FakeBackend::with_secrets(&["anthropic"]).with_version(sbxm::backend::SBX_MIN)
+    FakeBackend::with_secrets(&["anthropic"])
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN)
 }
 
 #[test]
 fn an_sbx_older_than_the_floor_is_refused() {
     let env = Env::new();
-    let backend = FakeBackend::with_secrets(&["anthropic"]).with_version("0.55.1");
+    let backend = FakeBackend::with_secrets(&["anthropic"])
+        .with_deferred_features()
+        .with_version("0.55.1");
     let err = refused(&env, &helper(&env), &backend);
     assert!(
         err.contains("0.55.1") && err.contains("0.55.2") && err.contains("eval.jev"),
@@ -125,7 +129,9 @@ fn a_scoped_secret_or_another_host_or_env_is_no_conflict() {
 fn a_run_without_jev_never_lists_custom_secrets() {
     let env = Env::new();
     // An old sbx and a failing listing are fine when nothing needs them.
-    let backend = FakeBackend::with_secrets(&["anthropic"]).failing_custom_secrets();
+    let backend = FakeBackend::with_secrets(&["anthropic"])
+        .with_deferred_features()
+        .failing_custom_secrets();
     let path = env.tmp.path().join("run.toml");
     std::fs::write(
         &path,

@@ -398,6 +398,47 @@ fn resume_runs_worker(task: &Record) -> bool {
     )
 }
 
+/// Whether [`resume_checked`] may make or run `task`'s worker sandbox, told from what it does
+/// at the recorded stage, not from the record as it is now. A cloud task's worker is always
+/// checked, as its rebuild's preflight is (decision 261).
+fn resume_may_make_worker(
+    backend: &dyn crate::backend::SandboxBackend,
+    task: &Record,
+) -> Result<bool> {
+    if task.location == Location::Cloud || resume_runs_worker(task) {
+        return Ok(true);
+    }
+    Ok(match (task.stage, task.status) {
+        // No gates and no sandbox first: only what follows the review can need the worker.
+        (Stage::Reviewing, Status::Completed) => match &task.review {
+            Some(result) => pipeline::replay_may_fix(task, result),
+            None => pipeline::may_fix(task),
+        },
+        (Stage::Reviewing, _) => pipeline::may_fix(task),
+        // The others get the sandbox made first when `sbx` doesn't list it. A finished fix round
+        // is counted before anything else.
+        (stage, status) => {
+            let mut counted = task.clone();
+            if stage == Stage::Fixing && matches!(status, Status::Completed | Status::TimedOut) {
+                counted.round += 1;
+            }
+            pipeline::may_fix(&counted) || pipeline::worker_unlisted(backend, task)?
+        }
+    })
+}
+
+/// [`pipeline::check_planned`] for a resume of `prepared`: its reviewer, and its recorded worker
+/// when the resume may make or run its sandbox.
+pub fn check_on_sbx(env: &TaskEnv, prepared: &Prepared) -> Result<()> {
+    let task = &prepared.record;
+    let mut planned = Vec::new();
+    if resume_may_make_worker(env.backend, task)? {
+        planned.extend(pipeline::recorded_planned_worker(env.config, task));
+    }
+    planned.push(pipeline::planned_reviewer(env.config));
+    pipeline::check_planned(env.config_dir, &planned, env.backend)
+}
+
 /// Continues the task from its recorded stage (issue 118). Checks first: nothing runs or is
 /// written when [`check_can_resume`], the reviewer's checks, (when the worker will run) the
 /// worker's checks, or (when a recorded review is replayed) [`pipeline::check_replay`] refuse.

@@ -311,7 +311,7 @@ fn a_reviewer_that_fails_fails_the_command() {
 #[test]
 fn the_reviewer_flags_override_the_file_and_are_checked_before_anything_is_created() {
     let f = config("codex");
-    let good = backend(&f, &[CLEAN]);
+    let good = backend(&f, &[CLEAN]).with_deferred_features();
     worked_task(&f, &good);
     let mut opts = options(&f);
     opts.reviewer_harness = Some(Harness::Antigravity);
@@ -330,7 +330,7 @@ fn the_reviewer_flags_override_the_file_and_are_checked_before_anything_is_creat
 #[test]
 fn login_mode_still_needs_the_google_secret_for_an_antigravity_reviewer() {
     let f = config("codex");
-    let good = backend(&f, &[CLEAN]);
+    let good = backend(&f, &[CLEAN]).with_deferred_features();
     worked_task(&f, &good);
     f.env.set_config("antigravity_auth = \"login\"");
     let mut opts = options(&f);
@@ -347,7 +347,7 @@ fn login_mode_still_needs_the_google_secret_for_an_antigravity_reviewer() {
 #[test]
 fn a_harness_that_cannot_run_headless_is_refused_before_anything_happens() {
     let f = config("codex");
-    let good = backend(&f, &[CLEAN]);
+    let good = backend(&f, &[CLEAN]).with_deferred_features();
     worked_task(&f, &good);
     let mut opts = options(&f);
     opts.reviewer_harness = Some(Harness::Pi);
@@ -356,7 +356,7 @@ fn a_harness_that_cannot_run_headless_is_refused_before_anything_happens() {
     let message = format!("{:#}", go(&f, &opts, &good).result.unwrap_err());
 
     assert!(
-        message.contains("pi") && message.contains("claude, codex or antigravity"),
+        message.contains("pi") && message.contains("follow-up #753"),
         "{message}"
     );
     assert_eq!(good.execs().len(), before);
@@ -1178,6 +1178,197 @@ fn no_free_slot_with_no_wait_refuses_before_the_review() {
     assert_eq!(std::fs::read(meta(&f).join("task.json")).unwrap(), before);
 }
 
+// ---- What `sbx` 0.55 defers is refused up front (issue 755, decision 304(2)) ----
+
+/// A saved local task of an Antigravity worker whose gates passed and whose sandbox is gone,
+/// made while the harness still ran.
+fn antigravity_worker(fix_rounds: u32) -> Fixture {
+    let f = fixture_with(&format!(
+        "[sandbox]\nprofile = \"default\"\n\n[worker]\nharness = \"antigravity\"\n\
+         fix_rounds = {fix_rounds}\n\n[gates]\nsandbox = [\"cargo test\"]\n\n\
+         [reviewer]\nharness = \"codex\"\n"
+    ));
+    let made = backend(&f, &[CLEAN])
+        .with_deferred_features()
+        .and_secrets(&["anthropic", "openai", "google"])
+        .with_exec_output_matching("agy", ok(AGY_DONE));
+    let github = FakeGitHub::default()
+        .with_default_branch("main")
+        .with_issue_text(common::task_fixture::issue_text(41))
+        .with_open_issues(vec![common::task_fixture::open_issue(
+            41,
+            &["should-fix"],
+            "",
+        )]);
+    sbxm::commands::task_start::run(
+        &f.env.config_dir(),
+        &sbxm::commands::task_start::Options {
+            repo_root: f.env.tmp.path().join("target-repo"),
+            issues: vec![41],
+            workers: None,
+            worker_harness: None,
+            worker_model: None,
+            time_limit: None,
+            reviewer_harness: None,
+            reviewer_time_limit: None,
+            profile: None,
+            base: None,
+            repo: Some("o/r".into()),
+            clone_source: Some(common::task_fixture::source(&f)),
+            identity: Some(f.identity.clone()),
+            disk: Default::default(),
+            location: None,
+        },
+        &made,
+        &github,
+        &Probe,
+        &mut Vec::new(),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let task = record::read(&meta(&f).join("task.json")).unwrap();
+    assert_eq!(
+        (task.stage, task.status),
+        (record::Stage::Gating, record::Status::Passed)
+    );
+    assert!(!task.has_open_sandbox(&task.worker.as_ref().unwrap().sandbox));
+    f
+}
+
+/// What a review could change of the task.
+fn saved(f: &Fixture) -> (Vec<u8>, Vec<u32>) {
+    (
+        std::fs::read(meta(f).join("task.json")).unwrap(),
+        sbxm::task::review::saved_rounds(&meta(f)),
+    )
+}
+
+const WORKER_753: &str = "worker: the antigravity harness is not on sbx 0.55 yet; follow-up #753";
+const REVIEWER_753: &str =
+    "reviewer: the antigravity harness is not on sbx 0.55 yet; follow-up #753";
+
+fn refused_untouched(f: &Fixture, opts: &Options, expected: &str) {
+    let before = saved(f);
+    let backend = backend(f, &[ONE, CLEAN]);
+
+    let out = go(f, opts, &backend);
+
+    let err = format!("{:#}", out.result.unwrap_err());
+    assert_eq!(err, expected);
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+    assert!(backend.creates().is_empty());
+    assert!(backend.execs().is_empty());
+    assert_eq!(saved(f), before);
+    assert!(common::slot::queue(&f.env).is_empty());
+}
+
+#[test]
+fn a_review_that_may_need_a_deferred_worker_for_a_fix_is_refused_before_it_starts() {
+    let f = antigravity_worker(1);
+
+    refused_untouched(&f, &options(&f), WORKER_753);
+}
+
+#[test]
+fn a_review_with_current_gates_and_no_fix_round_still_runs_a_supported_reviewer() {
+    let f = antigravity_worker(0);
+    let backend = backend(&f, &[CLEAN]);
+
+    go(&f, &options(&f), &backend).result.unwrap();
+
+    assert_eq!(backend.creates().len(), 1, "{:?}", backend.log());
+}
+
+#[test]
+fn a_review_that_must_rerun_gates_in_a_deferred_worker_is_refused_before_the_slot() {
+    let f = antigravity_worker(0);
+    let mut task = record::read(&meta(&f).join("task.json")).unwrap();
+    task.gate_run = None;
+    record::write(&meta(&f), &task).unwrap();
+    let mut opts = options(&f);
+    opts.disk = common::slot::full(&f.env, true);
+
+    refused_untouched(&f, &opts, WORKER_753);
+}
+
+#[test]
+fn a_deferred_reviewer_is_refused_without_waiting_for_the_slot() {
+    for no_wait in [true, false] {
+        let f = config("codex");
+        worked_task(&f, &backend(&f, &[CLEAN]));
+        let mut opts = options(&f);
+        opts.reviewer_harness = Some(Harness::Antigravity);
+        opts.disk = common::slot::full(&f.env, no_wait);
+        let holder = common::slot::holder(&f.env).map(|h| h.token);
+
+        refused_untouched(&f, &opts, REVIEWER_753);
+
+        assert_eq!(common::slot::holder(&f.env).map(|h| h.token), holder);
+    }
+}
+
+#[test]
+fn a_supported_reviewer_override_still_reaches_the_slot_check() {
+    let f = config("codex");
+    worked_task(&f, &backend(&f, &[CLEAN]));
+    std::fs::write(
+        f.env.tmp.path().join("target-repo").join("sbxm-task.toml"),
+        "[sandbox]\nprofile = \"default\"\n\n[gates]\nsandbox = [\"cargo test\"]\n\n\
+         [reviewer]\nharness = \"antigravity\"\n",
+    )
+    .unwrap();
+    let mut opts = options(&f);
+    opts.reviewer_harness = Some(Harness::Codex);
+    opts.disk = common::slot::full(&f.env, true);
+
+    let out = go(&f, &opts, &backend(&f, &[CLEAN]));
+
+    let err = format!("{:#}", out.result.unwrap_err());
+    assert!(err.starts_with(&common::slot::refusal()), "{err}");
+}
+
+#[test]
+fn a_pr_review_with_a_deferred_reviewer_is_refused_without_waiting_for_the_slot() {
+    for no_wait in [true, false] {
+        let f = config("antigravity");
+        let mut opts = options(&f);
+        opts.target = Target::Pr(7);
+        opts.disk = common::slot::full(&f.env, no_wait);
+        let backend = backend(&f, &[CLEAN]);
+
+        let out = go(&f, &opts, &backend);
+
+        assert_eq!(format!("{:#}", out.result.unwrap_err()), REVIEWER_753);
+        assert!(backend.log().is_empty(), "{:?}", backend.log());
+        assert!(!record::tasks_root(&f.env.base_dir()).exists());
+        assert!(common::slot::queue(&f.env).is_empty());
+    }
+}
+
+#[test]
+fn a_spec_review_with_a_deferred_reviewer_is_refused_without_waiting_for_the_slot() {
+    let f = config("codex");
+    let (spec, id) = common::task_fixture::ready_spec_task(&f);
+    let meta = record::task_dir(&f.env.base_dir(), &id);
+    let mut task = record::read(&meta.join("task.json")).unwrap();
+    task.stage = record::Stage::Reviewing;
+    task.status = record::Status::Failed;
+    record::write(&meta, &task).unwrap();
+    let before = std::fs::read(meta.join("task.json")).unwrap();
+    let mut opts = options(&f);
+    opts.target = Target::Spec(spec);
+    opts.reviewer_harness = Some(Harness::Antigravity);
+    opts.disk = common::slot::full(&f.env, false);
+    let backend = backend(&f, &[CLEAN]);
+
+    let out = go(&f, &opts, &backend);
+
+    assert_eq!(format!("{:#}", out.result.unwrap_err()), REVIEWER_753);
+    assert!(backend.log().is_empty(), "{:?}", backend.log());
+    assert_eq!(std::fs::read(meta.join("task.json")).unwrap(), before);
+    assert!(common::slot::queue(&f.env).is_empty());
+}
+
 const AGY_DONE: &str = include_str!("../../src/fixtures/antigravity-stream-json-pong.jsonl");
 
 /// Issue 314: an Antigravity reviewer with no model runs Antigravity's default, and the record and
@@ -1186,6 +1377,7 @@ const AGY_DONE: &str = include_str!("../../src/fixtures/antigravity-stream-json-
 fn an_antigravity_reviewer_without_a_model_records_the_default() {
     let f = config("antigravity");
     let backend = backend(&f, &[CLEAN])
+        .with_deferred_features()
         .and_secrets(&["anthropic", "openai", "google"])
         .with_exec_output_matching("agy", ok(AGY_DONE));
     worked_task(&f, &backend);

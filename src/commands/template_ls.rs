@@ -30,6 +30,7 @@ pub fn run(
     backend: &dyn SandboxBackend,
     out: &mut dyn Write,
 ) -> Result<()> {
+    template::check_available("`sbxm template ls`", backend)?;
     let config = GlobalConfig::load(config_dir)?;
     let records = template::records(&config.base_dir)?;
     if records.is_empty() {

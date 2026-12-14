@@ -209,6 +209,48 @@ fn a_fix_with_no_free_slot_and_no_wait_refuses_creating_nothing() {
     assert_eq!(origin_head(&f), head);
 }
 
+/// Issue 755: a worker or reviewer `sbx` 0.55 can't run is refused before any slot wait.
+#[test]
+fn a_fix_with_a_deferred_harness_is_refused_without_waiting_for_the_slot() {
+    for role in ["worker", "reviewer"] {
+        for no_wait in [true, false] {
+            let f = fixture_with(&format!(
+                "[sandbox]\nprofile = \"default\"\n\n[gates]\nsandbox = [\"cargo test\"]\n\n\
+                 [{role}]\nharness = \"antigravity\"\n"
+            ));
+            let head = pr_head(&f);
+            let github = github(pr7(&head), vec![posted_by("tutros", &head, 1)]);
+            let backend = backend(&f, &head, || {});
+            let options = Options {
+                disk: common::slot::full(&f.env, no_wait),
+                ..options(&f)
+            };
+            let holder = common::slot::holder(&f.env).map(|h| h.token);
+
+            let err = run(
+                &f.env.config_dir(),
+                &options,
+                &backend,
+                &github,
+                &Probe,
+                &FakeHostRunner::default(),
+                &mut Vec::new(),
+                &mut Vec::new(),
+            )
+            .unwrap_err();
+
+            assert_eq!(
+                format!("{err:#}"),
+                format!("{role}: the antigravity harness is not on sbx 0.55 yet; follow-up #753")
+            );
+            assert!(backend.log().is_empty(), "{:?}", backend.log());
+            assert!(!record::tasks_root(&f.env.base_dir()).exists());
+            assert_eq!(common::slot::holder(&f.env).map(|h| h.token), holder);
+            assert!(common::slot::queue(&f.env).is_empty());
+        }
+    }
+}
+
 #[test]
 fn a_fix_holds_the_slot_while_it_runs_and_gives_it_back() {
     let f = config();

@@ -397,6 +397,13 @@ fn check_templates(
             return;
         }
     };
+    let deferred = !backend.runs_deferred_features();
+    if deferred {
+        report.warn(format!(
+            "templates are not on sbx 0.55 yet; follow-up #{}",
+            template::FOLLOW_UP,
+        ));
+    }
     let images = match backend.template_ls() {
         Ok(images) => Some(images),
         Err(err) => {
@@ -417,47 +424,88 @@ fn check_templates(
             gib(record.size_bytes),
             age.map_or("?".to_owned(), format_duration)
         ));
-        let flag = match harness {
-            Harness::Claude => String::new(),
-            other => format!(" --harness {}", other.as_str()),
-        };
-        let warm = if record.warm { " --warm <repo>" } else { "" };
-        let rebuild = format!("rebuild it with `sbxm template build {profile_name}{flag}{warm}`");
         if images
             .as_ref()
             .is_some_and(|images| !images.iter().any(|t| t.reference() == *tag))
         {
-            report.warn(format!(
-                "template {tag}: image missing; rebuild it with `sbxm template build \
-                 {profile_name}{flag}{warm}` or remove the record with `sbxm template rm \
-                 {profile_name}{flag}`"
-            ));
+            if deferred {
+                report.warn(format!("template {tag}: image missing"));
+            } else {
+                let flag = match harness {
+                    Harness::Claude => String::new(),
+                    other => format!(" --harness {}", other.as_str()),
+                };
+                let warm = if record.warm { " --warm <repo>" } else { "" };
+                report.warn(format!(
+                    "template {tag}: image missing; rebuild it with `sbxm template build \
+                     {profile_name}{flag}{warm}` or remove the record with `sbxm template rm \
+                     {profile_name}{flag}`"
+                ));
+            }
         }
         match Profile::load(profiles_dir, profile_name) {
             Err(err) => report.warn(format!(
                 "template {tag}: profile '{profile_name}' doesn't load, so sbxm can't tell \
                  whether the template is stale ({err:#})"
             )),
-            Ok(profile) if profile.template.is_none() => report.warn(format!(
-                "template {tag}: profile '{profile_name}' no longer has [template]; remove the \
-                 template with `sbxm template rm {profile_name}{flag}`"
-            )),
+            Ok(profile) if profile.template.is_none() => {
+                if deferred {
+                    report.warn(format!(
+                        "template {tag}: profile '{profile_name}' no longer has [template]"
+                    ));
+                } else {
+                    let flag = match harness {
+                        Harness::Claude => String::new(),
+                        other => format!(" --harness {}", other.as_str()),
+                    };
+                    report.warn(format!(
+                        "template {tag}: profile '{profile_name}' no longer has [template]; \
+                         remove the template with `sbxm template rm {profile_name}{flag}`"
+                    ));
+                }
+            }
             Ok(profile)
                 if kit::template_hash(&profile, *harness, record.warm) != record.template_hash =>
             {
-                report.warn(format!(
-                    "template {tag} is stale: profile '{profile_name}' changed its install steps, \
-                     build allow list or harness kit since it was built; {rebuild}"
-                ))
+                if deferred {
+                    report.warn(format!(
+                        "template {tag} is stale: profile '{profile_name}' changed its install \
+                         steps, build allow list or harness kit since it was built"
+                    ));
+                } else {
+                    let flag = match harness {
+                        Harness::Claude => String::new(),
+                        other => format!(" --harness {}", other.as_str()),
+                    };
+                    let warm = if record.warm { " --warm <repo>" } else { "" };
+                    report.warn(format!(
+                        "template {tag} is stale: profile '{profile_name}' changed its install \
+                         steps, build allow list or harness kit since it was built; rebuild it \
+                         with `sbxm template build {profile_name}{flag}{warm}`"
+                    ));
+                }
             }
             Ok(_) => {}
         }
         if let Some(age) = age.filter(|age| *age > MAX_TEMPLATE_DAYS * DAY) {
-            report.warn(format!(
-                "template {tag} is {} old, and its agent is frozen at the version it was saved \
-                 with; {rebuild}",
-                format_duration(age)
-            ));
+            if deferred {
+                report.warn(format!(
+                    "template {tag} is {} old, and its agent is frozen at the version it was \
+                     saved with",
+                    format_duration(age)
+                ));
+            } else {
+                let flag = match harness {
+                    Harness::Claude => String::new(),
+                    other => format!(" --harness {}", other.as_str()),
+                };
+                let warm = if record.warm { " --warm <repo>" } else { "" };
+                report.warn(format!(
+                    "template {tag} is {} old, and its agent is frozen at the version it was \
+                     saved with; rebuild it with `sbxm template build {profile_name}{flag}{warm}`",
+                    format_duration(age)
+                ));
+            }
         }
     }
     let templates = format!(
@@ -477,7 +525,8 @@ fn check_templates(
         None => {
             let total = records.iter().map(|(_, _, r)| r.size_bytes).sum();
             report.pass(format!(
-                "{templates}, {} in total (previous images not counted: sbx template ls failed)",
+                "{templates}, {} in total (previous images not counted: sbx template ls \
+                 failed)",
                 gib(total)
             ));
         }
@@ -535,6 +584,7 @@ fn check_configs(
     let mut stored = None;
     for name in names {
         let result = Profile::load(profiles_dir, &name).and_then(|profile| {
+            template::check_strict(&name, &profile, backend)?;
             // Until a profile names its harnesses, Claude stands in (decision 71).
             check_sandbox(
                 &name,
@@ -588,6 +638,7 @@ fn check_configs(
             let result = Profile::load(profiles_dir, &profile_name)
                 .and_then(|p| p.with_project(&metadata_dir))
                 .and_then(|p| {
+                    template::check_strict(&profile_name, &p, backend)?;
                     check_sandbox(
                         &profile_name,
                         &p,

@@ -965,7 +965,9 @@ const TEMPLATE_PROFILE: &str = "[[setup.install]]\n\
      allow = []\n";
 
 fn sbx_min() -> FakeBackend {
-    FakeBackend::default().with_version(SBX_MIN)
+    FakeBackend::default()
+        .with_deferred_features()
+        .with_version(SBX_MIN)
 }
 
 /// Builds the cold template of `default` for claude, saved at `at`, and returns its record.
@@ -1104,7 +1106,9 @@ fn a_template_profile_or_a_cloud_repo_adds_no_version_check_of_its_own() {
     let (_repo, cloud_host) = repo_with(&env, &gates_toml("cloud", &["cargo test"]));
 
     for version in ["0.55.1", SBX_MIN] {
-        let backend = FakeBackend::default().with_version(version);
+        let backend = FakeBackend::default()
+            .with_deferred_features()
+            .with_version(version);
         let text = doctor::run(&env.config_dir(), &backend, &cloud_host).render();
 
         let version_lines: Vec<&str> = text.lines().filter(|l| l.contains("sbx 0.")).collect();
@@ -1248,6 +1252,102 @@ fn a_tag_both_current_and_previous_is_counted_once() {
     let line = total_line(&env, vec![image(CURRENT, 2 * GIB), image(OLD_1, GIB)]);
 
     assert_eq!(line, "ok   1 template (2 images), 3.0 GiB in total");
+}
+
+// ---- M6 slice 6: deferred template warnings (decision 357) ----
+//
+// The default fake backend (`runs_deferred_features() = false`) makes `deferred = true`.
+// Per-record warnings must still fire, but without advice to run refused commands.
+
+#[test]
+fn doctor_deferred_warns_about_a_missing_image_without_command_advice() {
+    let env = Env::new();
+    save_record(&env, CURRENT, &[]);
+    let backend = FakeBackend::default().with_templates(vec![]);
+
+    let text = report(&env, &backend).render();
+
+    assert!(
+        text.contains(&format!("warn template {CURRENT}: image missing\n")),
+        "{text}"
+    );
+    assert!(!text.contains("template build"), "{text}");
+    assert!(!text.contains("template rm"), "{text}");
+}
+
+#[test]
+fn doctor_deferred_warns_about_a_stale_template_without_rebuild_advice() {
+    let env = Env::new();
+    env.write_profile("default", TEMPLATE_PROFILE);
+    let backend = sbx_min();
+    let record = build_template(&env, &backend, NOW - DAY);
+    env.write_profile(
+        "default",
+        &TEMPLATE_PROFILE.replace("ripgrep", "ripgrep jq"),
+    );
+    let deferred_backend = FakeBackend::default().with_templates(vec![image(&record.tag, 2 * GIB)]);
+
+    let text = report(&env, &deferred_backend).render();
+
+    assert!(
+        text.contains(&format!(
+            "warn template {} is stale: profile 'default' changed",
+            record.tag
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("template build"), "{text}");
+}
+
+#[test]
+fn doctor_deferred_warns_about_a_15_day_old_template_without_rebuild_advice() {
+    let env = Env::new();
+    env.write_profile("default", TEMPLATE_PROFILE);
+    let backend = sbx_min();
+    let record = build_template(&env, &backend, NOW - 15 * DAY);
+    let deferred_backend = FakeBackend::default().with_templates(vec![image(&record.tag, 2 * GIB)]);
+
+    let text = report(&env, &deferred_backend).render();
+
+    assert!(
+        text.contains(&format!(
+            "warn template {} is 15d00h old, and its agent is frozen",
+            record.tag
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("template build"), "{text}");
+}
+
+#[test]
+fn doctor_deferred_does_not_warn_at_exactly_14_days() {
+    let env = Env::new();
+    env.write_profile("default", TEMPLATE_PROFILE);
+    let backend = sbx_min();
+    let record = build_template(&env, &backend, NOW - 14 * DAY);
+    let deferred_backend = FakeBackend::default().with_templates(vec![image(&record.tag, 2 * GIB)]);
+
+    let text = report(&env, &deferred_backend).render();
+
+    assert!(
+        !text.contains(&format!("warn template {}", record.tag)),
+        "{text}"
+    );
+}
+
+#[test]
+fn doctor_deferred_totals_still_use_owned_images() {
+    let env = Env::new();
+    save_record(&env, CURRENT, &[OLD_1]);
+    let backend =
+        FakeBackend::default().with_templates(vec![image(CURRENT, 2 * GIB), image(OLD_1, GIB)]);
+
+    let text = report(&env, &backend).render();
+
+    assert!(
+        text.contains("ok   1 template (2 images), 3.0 GiB in total\n"),
+        "{text}"
+    );
 }
 
 // ---- milestone 4 slice 8: the cloud (decision 259, P12, P13, P17 (a)) ----

@@ -298,8 +298,7 @@ fn run_issue(
 ) -> Result<()> {
     // The review's flags are checked now, not after the worker has spent its time.
     if let Some(harness) = opts.reviewer_harness {
-        headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
     }
     if let Some(model) = &opts.reviewer_model {
         check_model_flag("--reviewer-model", model).map_err(|e| anyhow!(e))?;
@@ -318,13 +317,13 @@ fn run_issue(
         let location =
             pipeline::location_here(&GlobalConfig::load(config_dir)?, opts.location, &config)?;
         if let Some(harness) = opts.worker_harness {
-            let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_worker_harness(harness);
         }
         if let Some(harness) = opts.reviewer_harness {
-            let harness = headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_reviewer_harness(harness);
         }
         // The reviewer's limit is part of both TTLs the cloud preflight checks (decision 263).
@@ -340,6 +339,8 @@ fn run_issue(
         if location == Location::Local {
             disk::require(&GlobalConfig::load(config_dir)?, config_dir, &opts.disk)?;
         }
+        // Before the slot (decision 304(2)): waiting cannot make a deferred feature usable.
+        pipeline::check_on_sbx(config_dir, &config, backend.located(location))?;
         // At the cloud, the cloud preflight for the reviewer's sandboxes too (decision 261).
         pipeline::check_reviewer_inputs(config_dir, backend.located(location), &config, location)?;
         location
@@ -361,6 +362,7 @@ fn run_issue(
         worker_harness: opts.worker_harness,
         worker_model: opts.worker_model.clone(),
         time_limit: opts.time_limit.clone(),
+        reviewer_harness: opts.reviewer_harness,
         reviewer_time_limit: opts.reviewer_time_limit.clone(),
         profile: opts.profile.clone(),
         base: opts.base.clone(),
@@ -562,8 +564,7 @@ fn run_spec_task(
 ) -> Result<()> {
     // The review's flags are checked now, not after the worker has spent its time.
     if let Some(harness) = opts.reviewer_harness {
-        headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
     }
     if let Some(model) = &opts.reviewer_model {
         check_model_flag("--reviewer-model", model).map_err(|e| anyhow!(e))?;
@@ -579,13 +580,13 @@ fn run_spec_task(
         let location =
             pipeline::location_here(&GlobalConfig::load(config_dir)?, opts.location, &config)?;
         if let Some(harness) = opts.worker_harness {
-            let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_worker_harness(harness);
         }
         if let Some(harness) = opts.reviewer_harness {
-            let harness = headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-                .map_err(|e| anyhow!(e))?;
+            let harness =
+                headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
             config.set_reviewer_harness(harness);
         }
         // The reviewer's limit is part of both TTLs the cloud preflight checks (decision 263).
@@ -601,6 +602,8 @@ fn run_spec_task(
         if location == Location::Local {
             disk::require(&GlobalConfig::load(config_dir)?, config_dir, &opts.disk)?;
         }
+        // Before the slot (decision 304(2)): waiting cannot make a deferred feature usable.
+        pipeline::check_on_sbx(config_dir, &config, backend.located(location))?;
         // At the cloud, the cloud preflight for the reviewer's sandboxes too (decision 261).
         pipeline::check_reviewer_inputs(config_dir, backend.located(location), &config, location)?;
         location
@@ -620,6 +623,7 @@ fn run_spec_task(
         worker_harness: opts.worker_harness,
         worker_model: opts.worker_model.clone(),
         time_limit: opts.time_limit.clone(),
+        reviewer_harness: opts.reviewer_harness,
         reviewer_time_limit: opts.reviewer_time_limit.clone(),
         profile: opts.profile.clone(),
         base: opts.base.clone(),
@@ -1120,6 +1124,20 @@ pub fn run_list(
         ..opts.clone()
     };
     preflight_targets(config_dir, opts, targets, github)?;
+    // What every target would make, after the list's overrides, before the list's slot. A config
+    // that can't be read is left to each target's own start, as above.
+    if let Ok(mut config) = TaskConfig::load(&opts.repo_root) {
+        if let Some(harness) = opts.worker_harness {
+            config.set_worker_harness(harness);
+        }
+        if let Some(harness) = opts.reviewer_harness {
+            config.set_reviewer_harness(harness);
+        }
+        if let Some(profile) = &opts.profile {
+            config.sandbox.profile = profile.clone();
+        }
+        pipeline::check_on_sbx(config_dir, &config, backend.located(location))?;
+    }
     // The whole list holds one slot, through every target (decision 304, issue 599).
     let _hold = slot::hold();
     let _slot = take_slot(config_dir, &opts.disk, location, None, warn)?;

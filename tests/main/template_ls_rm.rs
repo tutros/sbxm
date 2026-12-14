@@ -49,7 +49,9 @@ fn write_record(env: &Env, harness: Harness, tag: &str, previous: &[&str]) {
 }
 
 fn backend_with(tags: &[&str]) -> FakeBackend {
-    FakeBackend::default().with_templates(tags.iter().map(|t| image(t)).collect())
+    FakeBackend::default()
+        .with_deferred_features()
+        .with_templates(tags.iter().map(|t| image(t)).collect())
 }
 
 fn options(harness: Harness) -> template_rm::Options {
@@ -545,7 +547,7 @@ fn the_cli_runs_template_rm_and_reports_a_refusal() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stderr.contains("profile 'default' has no template for codex"),
+        stderr.contains("is not on sbx 0.55 yet; follow-up #752"),
         "{stderr}"
     );
 }
@@ -651,20 +653,11 @@ fn the_cli_runs_template_ls() {
         .output()
         .unwrap();
 
-    assert!(output.status.success(), "{output:?}");
-    // The hint names the running executable (issue 574).
-    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(!output.status.success(), "{output:?}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stdout.starts_with("no templates; build one with `"),
-        "{stdout}"
-    );
-    assert!(
-        stdout
-            .lines()
-            .next()
-            .unwrap()
-            .ends_with(" template build <profile>`"),
-        "{stdout}"
+        stderr.contains("is not on sbx 0.55 yet; follow-up #752"),
+        "{stderr}"
     );
 }
 

@@ -149,7 +149,11 @@ fn a_comparison_run_is_refused() {
 fn template_build_is_refused() {
     let env = cloud_only();
     env.write_profile("default", "[template]\nallow = []\n");
-    let backend = FakeBackend::default().with_version(sbxm::backend::SBX_MIN);
+    // Templates are deferred on sbx 0.55 and refused for that first; this pins the refusal
+    // that holds once they are back.
+    let backend = FakeBackend::default()
+        .with_version(sbxm::backend::SBX_MIN)
+        .with_deferred_features();
     let result = template_build::run(
         &env.config_dir(),
         &template_build::Options {
@@ -287,6 +291,7 @@ fn start(
             issues: vec![41],
             workers: None,
             worker_harness: None,
+            reviewer_harness: None,
             worker_model: None,
             time_limit: None,
             reviewer_time_limit: None,
@@ -321,6 +326,7 @@ fn start_spec(
             repo_root: run.repo_root,
             spec: run.spec,
             worker_harness: None,
+            reviewer_harness: None,
             worker_model: None,
             time_limit: None,
             reviewer_time_limit: None,
@@ -527,6 +533,7 @@ fn a_local_spec_start_with_a_pr_sink_is_refused_before_github() {
             repo_root: run.repo_root,
             spec: run.spec,
             worker_harness: None,
+            reviewer_harness: None,
             worker_model: None,
             time_limit: None,
             reviewer_time_limit: None,

@@ -30,6 +30,14 @@ pub fn check(
     run_config: &RunConfig,
     backend: &dyn SandboxBackend,
 ) -> Result<Preflight> {
+    // Every contestant and the judge, before anything is written or created (decision 358).
+    for (i, c) in run_config.contestants.iter().enumerate() {
+        c.harness
+            .check_on_sbx(&format!("contestants[{i}]: "), backend)?;
+    }
+    if let Some(judge) = &run_config.eval.judge {
+        judge.harness.check_on_sbx("eval.judge: ", backend)?;
+    }
     let global = GlobalConfig::load(config_dir)?;
     if let Some(seed_dir) = &run_config.task.seed {
         check_seed(seed_dir, &global.base_dir, config_dir)?;

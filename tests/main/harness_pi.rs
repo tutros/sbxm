@@ -26,7 +26,7 @@ fn pi_warnings(env: &Env) -> String {
         &env.config_dir(),
         "demo",
         &pi(),
-        &FakeBackend::default(),
+        &FakeBackend::default().with_deferred_features(),
         &mut warn,
     )
     .unwrap();
@@ -36,7 +36,7 @@ fn pi_warnings(env: &Env) -> String {
 #[test]
 fn creates_a_pi_sandbox_from_the_pinned_kit() {
     let env = Env::new();
-    let backend = FakeBackend::default();
+    let backend = FakeBackend::default().with_deferred_features();
 
     env.run_with("demo", &pi(), &backend).unwrap();
 
@@ -80,8 +80,12 @@ fn mandatory_instructions_become_the_pi_home_file() {
     )
     .unwrap();
 
-    env.run_with("demo", &pi(), &FakeBackend::default())
-        .unwrap();
+    env.run_with(
+        "demo",
+        &pi(),
+        &FakeBackend::default().with_deferred_features(),
+    )
+    .unwrap();
 
     assert_eq!(
         common::kit_file(&pi_kit_dir(&env), "/home/agent/.pi/agent/AGENTS.md").unwrap(),
@@ -169,9 +173,13 @@ fn open_pi_warnings(env: &Env, backend: &FakeBackend) -> String {
 #[test]
 fn opening_an_existing_pi_sandbox_warns_about_the_skills_store() {
     let env = Env::new();
-    env.run_with("demo", &pi(), &FakeBackend::default())
-        .unwrap();
-    let backend = FakeBackend::with_sandboxes(vec![pi_sandbox()]);
+    env.run_with(
+        "demo",
+        &pi(),
+        &FakeBackend::default().with_deferred_features(),
+    )
+    .unwrap();
+    let backend = FakeBackend::with_sandboxes(vec![pi_sandbox()]).with_deferred_features();
 
     assert_eq!(
         open_pi_warnings(&env, &backend),
@@ -185,9 +193,13 @@ fn opening_an_existing_pi_sandbox_warns_about_the_skills_store() {
 fn opening_an_existing_pi_sandbox_with_store_off_doesnt_warn() {
     let env = Env::new();
     env.write_profile("default", "[skills]\nstore = \"off\"\n");
-    env.run_with("demo", &pi(), &FakeBackend::default())
-        .unwrap();
-    let backend = FakeBackend::with_sandboxes(vec![pi_sandbox()]);
+    env.run_with(
+        "demo",
+        &pi(),
+        &FakeBackend::default().with_deferred_features(),
+    )
+    .unwrap();
+    let backend = FakeBackend::with_sandboxes(vec![pi_sandbox()]).with_deferred_features();
 
     assert_eq!(open_pi_warnings(&env, &backend), "");
 }

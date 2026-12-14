@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::backend::{SandboxBackend, SbxLog};
+use crate::backend::{SandboxBackend, SbxLog, not_on_sbx_yet};
 use crate::config::Profile;
 use crate::harness::Harness;
 use crate::kit;
@@ -21,6 +21,47 @@ pub const MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 /// The largest lock file read from a commit (decision 236): a PR's head is written by someone
 /// else, so it is never read into memory whole without a bound.
 pub const MAX_LOCK_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The follow-up issue that brings templates and strict profiles to `sbx` 0.55.
+pub const FOLLOW_UP: u32 = 752;
+
+/// Refuses `thing`, a part of the templates feature, on an `sbx` without it (decision 357).
+pub fn check_available(thing: &str, backend: &dyn SandboxBackend) -> Result<()> {
+    if !backend.runs_deferred_features() {
+        bail!("{}", not_on_sbx_yet(thing, FOLLOW_UP));
+    }
+    Ok(())
+}
+
+/// Refuses a strict profile on an `sbx` without templates (decision 362 (7)): strict is part of
+/// `[template]`, and nothing creates a sandbox that holds it there.
+pub fn check_strict(
+    profile_name: &str,
+    merged: &Profile,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    if merged.template.as_ref().is_some_and(|t| t.strict) {
+        check_available(&format!("strict profile '{profile_name}'"), backend)?;
+    }
+    Ok(())
+}
+
+/// Whether `sbx` can make a sandbox of `harness` from `merged`, a profile and its name: the one
+/// question behind every up-front refusal of a deferred feature (decisions 357, 358, 362 (7)).
+/// `at` is where the harness was chosen (`"worker: "`, or empty). A command asks it before it
+/// takes a slot, creates a sandbox or recommends removing one.
+pub fn check_creatable(
+    at: &str,
+    harness: Harness,
+    merged: Option<(&str, &Profile)>,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    harness.check_on_sbx(at, backend)?;
+    match merged {
+        Some((profile_name, profile)) => check_strict(profile_name, profile, backend),
+        None => Ok(()),
+    }
+}
 
 /// `claude` and `codex` (decisions 204, 217) and `pi` (spike S15); the rest are refused.
 pub fn check_supported(harness: Harness) -> Result<()> {
@@ -350,9 +391,11 @@ pub struct Request<'a> {
 }
 
 /// The tag to create `request.sandbox` from, `None` for the install steps: a profile without
-/// `[template]` never asks `sbx`; an unusable template refuses a strict profile (decision 200)
-/// and warns once otherwise (decision 203). A strict `pi` or `codex` sandbox is then held to its
-/// allow list by [`denied_hosts`] and [`check_kit_rules`] (decisions 221, 323).
+/// `[template]` never asks `sbx`. On an `sbx` without templates (decision 357) nothing asks it
+/// about them either: a strict profile is refused and any other warns once. Where templates
+/// run, an unusable one refuses a strict profile (decision 200) and warns once otherwise
+/// (decision 203). A strict `pi` or `codex` sandbox is then held to its allow list by
+/// [`denied_hosts`] and [`check_kit_rules`] (decisions 221, 323).
 pub fn choose(
     request: &Request,
     backend: &dyn SandboxBackend,
@@ -361,6 +404,16 @@ pub fn choose(
     let Some(table) = &request.merged.template else {
         return Ok(None);
     };
+    check_strict(request.profile_name, request.merged, backend)?;
+    if !backend.runs_deferred_features() {
+        writeln!(
+            warn,
+            "warning: templates are not on sbx 0.55 yet; follow-up #{FOLLOW_UP}; creating {} with \
+             the profile's install steps instead",
+            request.sandbox
+        )?;
+        return Ok(None);
+    }
     match usable(request, backend)? {
         Ok(tag) => Ok(Some(tag)),
         Err((reason, fix)) if table.strict => bail!("{reason}; {fix}"),
@@ -378,7 +431,9 @@ pub fn choose(
 /// Whether `request.sandbox` could be created from the template now, for `open`'s hint on an
 /// install sandbox (decision 208).
 pub fn ready(request: &Request, backend: &dyn SandboxBackend) -> Result<bool> {
-    Ok(request.merged.template.is_some() && usable(request, backend)?.is_ok())
+    Ok(backend.runs_deferred_features()
+        && request.merged.template.is_some()
+        && usable(request, backend)?.is_ok())
 }
 
 /// The template's tag, or why it can't be used and how to fix that.
@@ -646,7 +701,13 @@ fn cloud_provider_hosts(harness: Harness) -> Option<&'static [&'static str]> {
 
 /// Refuses a strict profile for a cloud sandbox of a harness with no provider host list, before
 /// anything is written (decision 264): sbxm couldn't tell which of its hosts to keep.
-pub fn check_strict_cloud(profile_name: &str, merged: &Profile, harness: Harness) -> Result<()> {
+pub fn check_strict_cloud(
+    profile_name: &str,
+    merged: &Profile,
+    harness: Harness,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    check_strict(profile_name, merged, backend)?;
     if merged.template.as_ref().is_some_and(|t| t.strict) && cloud_provider_hosts(harness).is_none()
     {
         bail!(
@@ -677,7 +738,7 @@ pub fn hold_strict_cloud(
     let Some(table) = merged.template.as_ref().filter(|t| t.strict) else {
         return Ok(());
     };
-    check_strict_cloud(profile_name, merged, harness)?;
+    check_strict_cloud(profile_name, merged, harness, backend)?;
     let provider = cloud_provider_hosts(harness).unwrap_or_default();
     let keeps = |entry: &str| {
         let host = host_of(entry);

@@ -48,6 +48,7 @@ fn played(f: &Fixture) -> FakeBackend {
         vec!["Must-fix findings: 0\n\nNothing found.\n".to_owned()],
     );
     FakeBackend::with_secrets(&["anthropic", "openai"])
+        .with_deferred_features()
         .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching("claude", task_fixture::ok(task_fixture::CLAUDE_DONE))
         .with_exec_output_matching("codex", task_fixture::ok(task_fixture::CODEX_DONE))

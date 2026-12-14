@@ -37,6 +37,7 @@ fn start_options(f: &Fixture) -> task_start::Options {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: None,
@@ -276,6 +277,7 @@ fn a_spec_task_makes_no_label_call() {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: Some("main".into()),
@@ -332,6 +334,7 @@ fn a_cloud_start_whose_warm_up_fails_still_takes_the_label_off() {
     let gh = Arc::new(github(&[READY]));
     let seen = Arc::new(Mutex::new(Vec::new()));
     let b = cloud_task::cloud_backend(&f.env.tmp.path().join("cloud-fs"), "issue-41", &[CLEAN])
+        .with_deferred_features()
         .with_cloud_allow(&[
             "api.anthropic.com",
             "claude.ai",

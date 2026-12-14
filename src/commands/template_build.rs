@@ -116,6 +116,7 @@ fn build(
     out: &mut dyn Write,
     warn: &mut dyn Write,
 ) -> Result<Refreshed> {
+    template::check_available("`sbxm template build`", backend)?;
     template::check_supported(options.harness)?;
     let config = GlobalConfig::load(config_dir)?;
     config.require_local()?;

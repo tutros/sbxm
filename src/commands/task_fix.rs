@@ -107,6 +107,8 @@ fn run_unrecorded(
         writeln!(warn, "warning: {warning}")?;
     }
     let global = GlobalConfig::load(config_dir)?;
+    // A fix makes a worker and a reviewer; checked before the slot (decision 304(2)).
+    pipeline::check_on_sbx(config_dir, &config, backend)?;
     // A fix follows its PR's task, else its issue's label (issue 600); a flag wins. A PR read
     // for its issue is checked at once, so one that can't be fixed is refused before any slot
     // wait; it is read again below, once the slot is held.

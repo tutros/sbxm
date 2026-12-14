@@ -119,6 +119,7 @@ fn spec_options(
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: Some("main".into()),
@@ -735,7 +736,9 @@ fn a_profile_secret_with_no_cloud_value_source_is_refused_naming_it_and_the_prof
 #[test]
 fn a_worker_harness_whose_provider_has_no_cloud_login_is_refused() {
     let f = fixture_with(LOCAL_TOML);
-    let backend = cloud_ready().and_secrets(&["google"]);
+    let backend = cloud_ready()
+        .with_deferred_features()
+        .and_secrets(&["google"]);
     let spec = common::task_fixture::spec_file(&f, "Build a thing.\n");
     let mut options = spec_options(&f, spec, Some(Location::Cloud));
     options.worker_harness = Some(sbxm::harness::Harness::Antigravity);
@@ -1882,7 +1885,7 @@ fn warm_backend(root: &std::path::Path, id: &str) -> (sbxm::backend::FakeBackend
         };
         record.lock().unwrap().push((what, head_of(clone)));
     });
-    (backend, seen)
+    (backend.with_deferred_features(), seen)
 }
 
 /// The calls of a strict worker start up to its agent: the create, the clone, the `warm` steps,
@@ -2143,6 +2146,7 @@ fn each_failing_warm_up_step_fails_the_start_before_any_agent() {
         cargo_base(&f);
         let id = spec_id(&f);
         let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id)
+            .with_deferred_features()
             .with_cloud_allow(&warm_list())
             .with_exec_output_matching(
                 step,
@@ -2171,6 +2175,7 @@ fn a_warm_up_past_its_limit_fails_the_start_saying_it_timed_out() {
     cargo_base(&f);
     let id = spec_id(&f);
     let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id)
+        .with_deferred_features()
         .with_cloud_allow(&warm_list())
         .with_exec_output_matching(
             "cargo clippy",
@@ -2252,7 +2257,9 @@ fn a_strict_cloud_worker_whose_list_is_the_runtime_list_runs_the_agent() {
     let sandbox = format!("sbxm-task-{id}-claude");
     let mut runtime = CLAUDE_HOSTS.to_vec();
     runtime.push("crates.io");
-    let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id).with_cloud_allow(&runtime);
+    let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id)
+        .with_deferred_features()
+        .with_cloud_allow(&runtime);
 
     let (result, out) = start_spec(&f, &backend, Some(Location::Cloud));
 
@@ -2299,7 +2306,9 @@ fn a_strict_cloud_worker_denies_every_host_outside_the_runtime_list_and_keeps_th
         "example.org",
         "postman-echo.com",
     ]);
-    let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id).with_cloud_allow(&list);
+    let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &id)
+        .with_deferred_features()
+        .with_cloud_allow(&list);
 
     let (result, out) = start_spec(&f, &backend, Some(Location::Cloud));
 
@@ -2344,6 +2353,7 @@ fn a_strict_cloud_codex_worker_keeps_the_openai_hosts() {
     let mut list = openai.to_vec();
     list.extend(["github.com", "api.anthropic.com"]);
     let backend = cloud_seeding()
+        .with_deferred_features()
         .and_secrets(&["openai"])
         .with_cloud_allow(&list);
     let spec = common::task_fixture::spec_file(&f, "Build a thing.\n");
@@ -2438,6 +2448,7 @@ fn a_host_left_after_the_denies_removes_the_sandbox_then_the_secret_then_refuses
     let mut list = CLAUDE_HOSTS.to_vec();
     list.extend(["api.x.ai", "github.com"]);
     let backend = cloud_seeding()
+        .with_deferred_features()
         .with_cloud_allow(&list)
         .with_undeniable_cloud_host("api.x.ai");
 
@@ -2475,6 +2486,7 @@ fn an_unreadable_policy_list_removes_the_sandbox_then_the_secret_then_refuses() 
         let mut list = CLAUDE_HOSTS.to_vec();
         list.push("github.com");
         let backend = cloud_seeding()
+            .with_deferred_features()
             .with_cloud_allow(&list)
             .failing_cloud_policy_ls_from(from);
 
@@ -2512,10 +2524,11 @@ fn a_strict_profile_with_an_unsupported_harness_is_refused_for_the_cloud() {
     let strict = sbxm::config::Profile::load(&f.env.profiles_dir(), "default").unwrap();
     let loose = sbxm::config::Profile::load(&f.env.profiles_dir(), "loose").unwrap();
 
+    let sbx = sbxm::backend::FakeBackend::default().with_deferred_features();
     for harness in [Harness::Pi, Harness::Antigravity] {
         let message = format!(
             "{:#}",
-            sbxm::template::check_strict_cloud("default", &strict, harness).unwrap_err()
+            sbxm::template::check_strict_cloud("default", &strict, harness, &sbx).unwrap_err()
         );
         assert!(
             message.contains("strict")
@@ -2523,10 +2536,10 @@ fn a_strict_profile_with_an_unsupported_harness_is_refused_for_the_cloud() {
                 && message.contains("--local"),
             "{message}"
         );
-        sbxm::template::check_strict_cloud("loose", &loose, harness).unwrap();
+        sbxm::template::check_strict_cloud("loose", &loose, harness, &sbx).unwrap();
     }
     for harness in [Harness::Claude, Harness::Codex] {
-        sbxm::template::check_strict_cloud("default", &strict, harness).unwrap();
+        sbxm::template::check_strict_cloud("default", &strict, harness, &sbx).unwrap();
     }
 }
 
@@ -2543,6 +2556,7 @@ fn a_strict_refusal_whose_removal_fails_keeps_the_record_and_reports_it() {
     let mut list = CLAUDE_HOSTS.to_vec();
     list.push("api.x.ai");
     let backend = cloud_seeding()
+        .with_deferred_features()
         .with_cloud_allow(&list)
         .with_undeniable_cloud_host("api.x.ai")
         .with_remove_errors(&[&error, &error, &error, &error]);

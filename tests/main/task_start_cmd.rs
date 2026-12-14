@@ -26,6 +26,7 @@ fn options(f: &Fixture) -> Options {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: None,
@@ -353,7 +354,7 @@ fn a_harness_that_cannot_run_headless_is_refused_before_anything_happens() {
     );
 
     assert!(
-        message.contains("pi") && message.contains("claude, codex or antigravity"),
+        message.contains("pi") && message.contains("follow-up #753"),
         "{message}"
     );
     assert!(backend.creates().is_empty());
@@ -771,6 +772,7 @@ fn login_mode_still_needs_the_google_secret_for_an_antigravity_worker() {
     let f = fixture();
     f.env.set_config("antigravity_auth = \"login\"");
     let backend = playing(&f)
+        .with_deferred_features()
         .and_secrets(&["anthropic"])
         .with_exec_output_matching("agy", ok(AGY_DONE));
 
@@ -790,7 +792,7 @@ fn login_mode_still_needs_the_google_secret_for_an_antigravity_worker() {
 #[test]
 fn an_antigravity_worker_without_a_model_runs_and_records_the_default() {
     let f = fixture();
-    let backend = playing_agy(&f);
+    let backend = playing_agy(&f).with_deferred_features();
 
     let out = run(&f, &antigravity_options(&f, None), &backend, &github());
 
@@ -812,7 +814,7 @@ fn an_antigravity_worker_without_a_model_runs_and_records_the_default() {
 #[test]
 fn an_antigravity_worker_with_a_model_runs_and_records_that_model() {
     let f = fixture();
-    let backend = playing_agy(&f);
+    let backend = playing_agy(&f).with_deferred_features();
 
     let out = run(
         &f,

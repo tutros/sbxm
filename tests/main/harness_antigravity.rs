@@ -28,7 +28,7 @@ fn warnings(env: &Env) -> String {
         &env.config_dir(),
         "demo",
         &antigravity(),
-        &FakeBackend::with_secrets(&["google"]),
+        &FakeBackend::with_secrets(&["google"]).with_deferred_features(),
         &mut warn,
     )
     .unwrap();
@@ -38,7 +38,7 @@ fn warnings(env: &Env) -> String {
 #[test]
 fn creates_a_sandbox_from_the_pinned_kit() {
     let env = Env::new();
-    let backend = FakeBackend::with_secrets(&["google"]);
+    let backend = FakeBackend::with_secrets(&["google"]).with_deferred_features();
 
     env.run_with("demo", &antigravity(), &backend).unwrap();
 
@@ -95,7 +95,7 @@ fn mandatory_instructions_become_the_gemini_agents_home_file() {
     env.run_with(
         "demo",
         &antigravity(),
-        &FakeBackend::with_secrets(&["google"]),
+        &FakeBackend::with_secrets(&["google"]).with_deferred_features(),
     )
     .unwrap();
 

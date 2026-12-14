@@ -28,6 +28,7 @@ pub fn run(
     backend: &dyn SandboxBackend,
     out: &mut dyn Write,
 ) -> Result<()> {
+    template::check_available("`sbxm template rm`", backend)?;
     config::validate_profile_name(&options.profile)?;
     let config = GlobalConfig::load(config_dir)?;
     let key = template::key(&options.profile, options.harness);

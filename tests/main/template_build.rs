@@ -46,7 +46,9 @@ fn refused(env: &Env, options: &template_build::Options, backend: &FakeBackend) 
 }
 
 fn sbx_min() -> FakeBackend {
-    FakeBackend::default().with_version(sbxm::backend::SBX_MIN)
+    FakeBackend::default()
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN)
 }
 
 #[test]
@@ -87,7 +89,9 @@ fn a_profile_without_template_table_is_refused() {
 fn an_sbx_older_than_the_template_minimum_is_refused() {
     let env = Env::new();
     env.write_profile("default", OPTED_IN);
-    let backend = FakeBackend::default().with_version("0.55.1");
+    let backend = FakeBackend::default()
+        .with_deferred_features()
+        .with_version("0.55.1");
 
     let message = refused(&env, &options(Harness::Claude), &backend);
 
@@ -143,7 +147,7 @@ fn the_cli_runs_template_build_and_reports_a_refusal() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stderr.contains("templates are not supported for the antigravity harness yet"),
+        stderr.contains("is not on sbx 0.55 yet; follow-up #752"),
         "{stderr}"
     );
 }
@@ -391,7 +395,9 @@ fn assert_nothing_left(env: &Env, backend: &FakeBackend) {
 fn a_failed_create_removes_the_build_sandbox_and_folders() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_create().with_version(sbxm::backend::SBX_MIN);
+    let backend = FakeBackend::failing_create()
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -413,7 +419,9 @@ fn a_failed_create_removes_the_build_sandbox_and_folders() {
 fn a_failed_stop_removes_the_build_sandbox_and_folders() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_stop().with_version(sbxm::backend::SBX_MIN);
+    let backend = FakeBackend::failing_stop()
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -429,7 +437,9 @@ fn a_failed_stop_removes_the_build_sandbox_and_folders() {
 fn a_failed_save_removes_the_build_sandbox_and_folders() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_template_save().with_version(sbxm::backend::SBX_MIN);
+    let backend = FakeBackend::failing_template_save()
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -445,7 +455,9 @@ fn a_failed_save_removes_the_build_sandbox_and_folders() {
 fn an_invalid_kit_removes_the_kits_without_a_sandbox_call() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::with_invalid_kit("bad kit").with_version(sbxm::backend::SBX_MIN);
+    let backend = FakeBackend::with_invalid_kit("bad kit")
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -462,7 +474,9 @@ fn an_invalid_kit_removes_the_kits_without_a_sandbox_call() {
 fn a_failure_after_the_save_removes_the_saved_tag_and_names_the_leftover_sandbox() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_remove().with_version(sbxm::backend::SBX_MIN);
+    let backend = FakeBackend::failing_remove()
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN);
 
     let err = build(&env, &at_now(Harness::Claude), &backend).unwrap_err();
 
@@ -858,6 +872,7 @@ fn an_interrupted_builds_leftovers_are_removed_and_the_build_goes_on() {
         agent: "claude".into(),
         status: "stopped".into(),
     }])
+    .with_deferred_features()
     .with_version(sbxm::backend::SBX_MIN);
 
     let (result, warn) = build_with(&env, &Probe(None), &backend);
@@ -916,7 +931,9 @@ fn the_lock_names_this_process_during_the_build() {
 fn the_lock_is_removed_after_a_failed_build() {
     let env = Env::new();
     env.write_profile("default", BUILD_PROFILE);
-    let backend = FakeBackend::failing_create().with_version(sbxm::backend::SBX_MIN);
+    let backend = FakeBackend::failing_create()
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN);
 
     let (result, _) = build_with(&env, &Probe(Some(NOW)), &backend);
 
@@ -1466,7 +1483,7 @@ fn the_cli_takes_warm() {
     assert!(!output.status.success());
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(
-        stderr.contains("is not a directory; point --warm at"),
+        stderr.contains("is not on sbx 0.55 yet; follow-up #752"),
         "{stderr}"
     );
 }

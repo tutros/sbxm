@@ -38,6 +38,7 @@ pub struct Options {
     pub worker_harness: Option<Harness>,
     pub worker_model: Option<String>,
     pub time_limit: Option<String>,
+    pub reviewer_harness: Option<Harness>,
     /// `task run`'s `--reviewer-time-limit`: every review round is part of a cloud worker
     /// sandbox's TTL (decision 263), so the start uses the limit the review will. `task start`
     /// has no such flag and leaves it to `[reviewer] time_limit`.
@@ -350,9 +351,14 @@ fn start(
     let global = GlobalConfig::load(config_dir)?;
     let location = pipeline::location_here(&global, opts.location, &config)?;
     if let Some(harness) = opts.worker_harness {
-        let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        let harness =
+            headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_worker_harness(harness);
+    }
+    if let Some(harness) = opts.reviewer_harness {
+        let harness =
+            headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
+        config.set_reviewer_harness(harness);
     }
     if let Some(model) = &opts.worker_model {
         check_model_flag("--worker-model", model).map_err(|e| anyhow!(e))?;
@@ -370,6 +376,8 @@ fn start(
     }
     // The task's sandboxes run where it was started (decision 253).
     let backend = backend.located(location);
+    // Before a `--restart` discards anything.
+    pipeline::check_on_sbx(config_dir, &config, backend)?;
     // The machine's slot is held until the start ends, by all its workers: a sandbox slot
     // (decision 304), a cloud slot in the cloud (issue 599).
     let ids: Vec<String> = opts.issues.iter().map(|n| format!("issue-{n}")).collect();
@@ -785,6 +793,7 @@ pub struct SpecOptions {
     pub worker_harness: Option<Harness>,
     pub worker_model: Option<String>,
     pub time_limit: Option<String>,
+    pub reviewer_harness: Option<Harness>,
     /// `task run`'s `--reviewer-time-limit`: every review round is part of a cloud worker
     /// sandbox's TTL (decision 263), so the start uses the limit the review will. `task start`
     /// has no such flag and leaves it to `[reviewer] time_limit`.
@@ -836,9 +845,14 @@ pub(crate) fn resolve_spec_start(
 ) -> Result<SpecStart> {
     let mut config = TaskConfig::load(&opts.repo_root)?;
     if let Some(harness) = opts.worker_harness {
-        let harness = headless_harness("--worker-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        let harness =
+            headless_harness("--worker-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_worker_harness(harness);
+    }
+    if let Some(harness) = opts.reviewer_harness {
+        let harness =
+            headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
+        config.set_reviewer_harness(harness);
     }
     if let Some(model) = &opts.worker_model {
         check_model_flag("--worker-model", model).map_err(|e| anyhow!(e))?;
@@ -999,6 +1013,11 @@ pub fn run_spec_with_seams(
     scoped_secrets: &[ScopedSecret],
 ) -> Result<()> {
     let start = resolve_spec_start(&GlobalConfig::load(config_dir)?, opts, github)?;
+    // Both harnesses are checked before the slot (decision 304(2)): waiting cannot make a
+    // deferred harness usable. `run_spec_from` checks again inside `prepare_source_with`, but
+    // that runs after the slot. The check only reads `runs_deferred_features`, so the unlocated
+    // backend is enough (no extra `located` call).
+    pipeline::check_on_sbx(config_dir, &start.config, backend)?;
     // A cloud sandbox doesn't use the drive holding `sbx`'s local sandbox state (P11, decision
     // 262(h)); `--ignore-disk` is still accepted there and does nothing more. The start holds the
     // machine's slot until it ends: a sandbox slot (decision 304), a cloud slot in the cloud
