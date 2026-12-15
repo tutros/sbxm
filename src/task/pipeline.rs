@@ -211,6 +211,9 @@ pub struct Prepared {
     /// What the preparation did that the screen and `run.log` show (decision 265): a cloud
     /// sandbox's create. One line each, to print before the run.
     pub events: Vec<String>,
+    /// Whether this command already said what the worker's profile can't do in its sandbox
+    /// (decision 11): the preparation's preflight does, and so does the first rebuild.
+    pub worker_warned: bool,
     /// The task's mutation lock (issue 58), held while this command changes the task: taken by
     /// the start that made the folder and by [`Prepared::open_locked`]; `None` from
     /// [`Prepared::open`], which only reads.
@@ -256,6 +259,7 @@ impl Prepared {
             kits: None,
             warnings: Vec::new(),
             events: Vec::new(),
+            worker_warned: false,
             lock: None,
             collected: None,
         })
@@ -596,6 +600,7 @@ pub fn prepare_pr_at(ctx: &Ctx, pr: &PrInfo, location: Location) -> Result<Prepa
             kits: None,
             warnings,
             events: Vec::new(),
+            worker_warned: false,
             lock: Some(lock),
             collected: None,
         }),
@@ -1785,6 +1790,7 @@ fn prepare_source_with(
             kits: Some(kits),
             warnings,
             events,
+            worker_warned: true,
             lock: Some(lock),
             collected: None,
         }),
@@ -3097,6 +3103,16 @@ pub fn copy_out_staged(
     Ok(staged)
 }
 
+/// Says, for a worker sandbox made again, what `profile` can't do there, unless this command
+/// already did.
+fn warn_unsupported_once(prepared: &mut Prepared, harness: Harness, profile: &Profile) {
+    if !std::mem::replace(&mut prepared.worker_warned, true) {
+        prepared
+            .warnings
+            .extend(harness.unsupported(profile, "the worker's sandbox"));
+    }
+}
+
 /// Makes the worker's sandbox again from the profile and resources its record saved when it is
 /// gone (`task resume`, issue 118; a sandbox can vanish between stages, workflow note G17), over
 /// the same clone: the kits are built again under the task's `kits/`. With `replace`, a sandbox
@@ -3159,6 +3175,7 @@ pub(super) fn ensure_worker_sandbox(
         },
         (&mut prepared.warnings, &mut prepared.events),
     )?;
+    warn_unsupported_once(prepared, harness, &plan.profile);
     let meta = prepared.meta.clone();
     let log = |line: &str| runlog::task_line(&meta, line);
     if replace {
@@ -3353,6 +3370,7 @@ fn ensure_cloud_worker_as(
         &prepared.meta.join("kits"),
         &mut prepared.warnings,
     )?;
+    warn_unsupported_once(prepared, env.config.worker.harness, &plan.profile);
     let repo_git = prepared.meta.join("repo.git");
     let hold = Hold::of(
         &plan,

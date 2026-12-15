@@ -193,6 +193,45 @@ fn a_gone_worker_sandbox_is_made_again_before_a_fix_round_after_must_fix_finding
     );
 }
 
+/// M6 review M-2: the gates and two fix rounds make the worker's sandbox again, and the warning is
+/// said once: by the preparation when this command made the task, else by the first
+/// rebuild.
+#[test]
+fn several_rebuilds_in_one_command_say_the_reference_instructions_warning_once() {
+    for reopened in [false, true] {
+        let f = fixture_with(
+            "[sandbox]\nprofile = \"default\"\n\n[worker]\nfix_rounds = 2\n\n\
+             [gates]\nsandbox = [\"cargo test\"]\n\n[reviewer]\nharness = \"codex\"\n",
+        );
+        f.env
+            .write_profile("default", "[instructions]\nreference = \"ref.md\"\n");
+        std::fs::write(f.env.profiles_dir().join("default/ref.md"), "background\n").unwrap();
+        let backend = backend(&f, &[ONE, ONE, CLEAN]);
+        let mut prepared = worked_task(&f, &backend);
+        // As the phase that ran the worker leaves it (issue 341).
+        pipeline::release_local_worker(&backend, &mut prepared);
+        if reopened {
+            prepared = Prepared::open(&f.env.base_dir(), "issue-41").unwrap();
+        }
+
+        review(&f, &backend, &mut prepared).unwrap();
+
+        let creates = backend
+            .creates()
+            .iter()
+            .filter(|c| c.name == WORKER)
+            .count();
+        // The preparation, the gates before the review, and both fix rounds.
+        assert_eq!(creates, 4, "reopened: {reopened}");
+        let warned = prepared
+            .warnings
+            .iter()
+            .filter(|w| w.contains("it doesn't reach the worker's sandbox (issue #748)"))
+            .count();
+        assert_eq!(warned, 1, "reopened: {reopened}; {:?}", prepared.warnings);
+    }
+}
+
 #[test]
 fn a_gone_worker_sandbox_whose_config_changed_is_refused_and_the_task_fails() {
     let f = config();

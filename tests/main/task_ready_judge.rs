@@ -362,6 +362,37 @@ fn ready_judge_a_ready_issue_prints_the_rules_the_answer_and_the_cost() {
     assert_nothing_left(&env, &backend);
 }
 
+/// M6 review M-2, decision 367: the judge's create says that `instructions.reference` isn't
+/// delivered, once, and says nothing when there is none.
+#[test]
+fn ready_judge_a_reference_instructions_file_is_warned_about_once() {
+    for (profile, expected) in [
+        ("[instructions]\nreference = \"ref.md\"\n", 1),
+        ("description = \"model only\"\n", 0),
+    ] {
+        let env = env();
+        env.write_profile("ready-check", profile);
+        std::fs::write(
+            env.profiles_dir().join("ready-check/ref.md"),
+            "background\n",
+        )
+        .unwrap();
+        let backend = backend_answering(FULL);
+
+        let ran = ran(
+            &env,
+            &judge(&env, false, false),
+            &backend,
+            &github(READY_BODY),
+        );
+
+        assert_eq!(ran.result.unwrap(), 0, "{}{}", ran.out, ran.warn);
+        let warning = "warning: instructions.reference is set, but sbx 0.55 doesn't deliver it \
+                       to the agent: it doesn't reach the judge's sandbox (issue #748)";
+        assert_eq!(ran.warn.matches(warning).count(), expected, "{}", ran.warn);
+    }
+}
+
 #[test]
 fn ready_judge_the_sandbox_is_claude_under_the_ready_check_profile_with_its_default_model() {
     let env = env();

@@ -275,6 +275,9 @@ pub fn run(
     if !profile.secrets.services.is_empty() {
         require_secrets(&profile.secrets.services, &backend.secret_services()?)?;
     }
+    for warning in HARNESS.unsupported(&profile, "the judge's sandbox") {
+        writeln!(warn, "warning: {warning}")?;
+    }
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());

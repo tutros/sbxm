@@ -197,6 +197,31 @@ fn gates_run_on_a_finished_worker_and_the_outcome_is_printed() {
     assert_eq!(record.gates[0].phase, "on-demand");
 }
 
+/// M6 review M-2, decision 367: a worker sandbox that gates make again says what the profile's
+/// settings can't do there, once. The first run uses the sandbox the worker left and removes it.
+#[test]
+fn gates_that_make_the_workers_sandbox_again_warn_about_reference_instructions_once() {
+    let f = config("\"cargo test\"", "");
+    f.env
+        .write_profile("default", "[instructions]\nreference = \"ref.md\"\n");
+    std::fs::write(f.env.profiles_dir().join("default/ref.md"), "background\n").unwrap();
+    let backend = playing(&f);
+    worked_task(&f, &backend);
+    let host = FakeHostRunner::default();
+    let run_gates = || go(&f, &options(&f, Tiers::ALL, false), &backend, &Probe, &host);
+    let warning = "warning: instructions.reference is set, but sbx 0.55 doesn't deliver it to \
+                   the agent: it doesn't reach the worker's sandbox (issue #748)";
+
+    let first = run_gates();
+    let second = run_gates();
+
+    first.result.unwrap();
+    second.result.unwrap();
+    assert_eq!(backend.creates().len(), 2, "{}", second.out);
+    assert_eq!(first.out.matches(warning).count(), 0, "{}", first.out);
+    assert_eq!(second.out.matches(warning).count(), 1, "{}", second.out);
+}
+
 #[test]
 fn failing_gates_fail_the_command_naming_the_command_and_the_log() {
     let f = config("\"cargo test\"", "");
