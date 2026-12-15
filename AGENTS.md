@@ -19,7 +19,7 @@ last review gets a narrow re-review or is named in the PR as unreviewed (decisio
 Each SDLC phase has a project skill in `.claude/skills/`; follow it for that phase:
 - `sdlc-planning`: interview rounds, numbered decisions, spikes, milestone plan.
 - `sdlc-implementation`: vertical slices, TDD (red first), smallest change per step, commit after every green step (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`). A milestone is built as one batch on one branch (rule 8): a short report per slice, a background review of each risky slice while the next is built (decision 162), one full review at the end.
-- `sdlc-code-review`: review a milestone at its end (the normal review), a worktree before merging, or a slice when asked or risky; findings need evidence, fixes go back through TDD.
+- `sdlc-code-review`: review a milestone at its end (the normal review), a worktree before its PR, or a slice when asked or risky; findings need evidence, fixes go back through TDD.
 - `sdlc-issue-flow`: one issue from open to merged and cleaned up, stage by stage (decision 279, an experiment); the checklist an orchestrator follows.
 - `sdlc-retro`: look back over the work since the last retro (numbers per task, patterns with at least two instances, last retro's experiments) and propose at most three process changes as experiments for the user to decide; records in `sdlc/retros/` (decision 196).
 

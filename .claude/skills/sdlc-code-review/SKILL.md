@@ -1,6 +1,6 @@
 ---
 name: sdlc-code-review
-description: How code is reviewed in this project - pick a scope (a slice's commits, a worktree branch before merging, or a whole milestone), check it against the plan, decisions and project conventions with evidence for every finding, rank findings, and turn each fix into a TDD step. Use after finishing a slice, before merging a worktree, at the end of a milestone, or when the user asks for a review.
+description: How code is reviewed in this project - pick a scope (a slice's commits, a worktree branch before its PR, or a whole milestone), check it against the plan, decisions and project conventions with evidence for every finding, rank findings, and turn each fix into a TDD step. Use after finishing a slice, before a worktree's PR, at the end of a milestone, or when the user asks for a review.
 ---
 
 # Code review phase
@@ -63,8 +63,11 @@ The most common miss in this project is a change applied in one place but not in
   same thing, e.g. `new` and `open` both create sandboxes; `doctor` must check what `new` would do.
 - **State and hash.** Anything that changes what a sandbox is built from joins the config hash (decisions 55, 69), and
   anything stored in `state.json` survives old state files (`#[serde(default)]`).
-- **Docs.** `README.md` (user-facing behavior), `AGENTS.md` (commands, constraints, the short code layout), `docs/project.md` (current state) and
-  `sdlc/decisions/` (a new decision is a new file) are updated in the same change. Example commands in docs are ones that actually run.
+- **Docs.** `README.md` (user-facing behavior), `AGENTS.md` (commands, constraints, the short code layout),
+  `docs/project.md` (current state) and `sdlc/decisions/` (a new decision is a new file) are updated in the same change.
+  For a coding worktree's branch, which doesn't touch `docs/project.md`, `AGENTS.md` or `sdlc/decisions/`
+  (implementation rule 6), the main session makes those updates in its own PR, and the review checks that the worktree's
+  PR description lists them as deferred. Example commands in docs are ones that actually run.
 
 ## 5. Checklist: tests
 
