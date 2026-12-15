@@ -408,7 +408,7 @@ every detail.
 
 | Command | In the cloud |
 |---|---|
-| `task start`, `task run` | Location from the flag, else the key. The preflight below, then the worker sandbox (the profile's kits, a TTL, `--on-timeout delete`, the strict denies before the agent), bundle and prompt in, worker, sandbox gates, bundle out, verify, fetch, host gates. The worker sandbox goes when the task stops. |
+| `task start`, `task run` | Location from the flag, else the key. The preflight below, then the worker sandbox (the profile's kits, a TTL, `--on-timeout delete`, the strict denies before the agent), bundle and prompt in, worker, sandbox gates, bundle out, verify, fetch, host gates. The worker sandbox goes when the task stops (one the loop holds before its review is stopped and kept). |
 | `task review --issue/--spec` | The recorded location. A reviewer sandbox per round; a fix round in the worker sandbox, made again from a bundle of the branch if it is gone. |
 | `task review --pr N` | Location as for `start`; the PR's head goes in as a bundle from `repo.git`. |
 | `task fix --pr N` | The flag, else the location the PR's task recorded, else its closing issue's `run-cloud`/`run-local` label, else the key. |
@@ -418,7 +418,7 @@ every detail.
 | `task finish` | Host-side only; then removes any cloud sandbox of the task still open (one whose removal at the stop failed), retried. |
 | `task rm`, `task rm --merged` | Remove the task's open cloud sandboxes (retried) and their scoped secrets, then the folder; a sandbox already gone counts as removed, and one that may still run keeps the folder. `--merged` archives `task.json` and `run.log`, with the lifetimes, first. An ambiguous create (below) is refused until `--forget-ambiguous`. |
 | `task status`, `status` | `task status` shows the recorded location; `status` adds the running `sbxm-` cloud sandboxes, or one line when the cloud can't be read (still exit 0). |
-| `doctor` | Lists the running cloud sandboxes (a warning when the cloud can't be read), warns about `/tmp` in the gates of a cloud repo (the current folder's). |
+| `doctor` | Lists the `sbxm-` cloud sandboxes, stopped ones with the command that removes them (a warning when the cloud can't be read), warns about `/tmp` in the gates of a cloud repo (the current folder's). |
 
 **Refused before anything is written,** each message ending "or run it here with `--local`" (decision 261; not on a
 cloud-only PC): `sbx` older than 0.55.2 (upgrade it); the cloud not answering `sbx --cloud ls` (`sbx login`); a harness whose provider
@@ -448,10 +448,13 @@ sandbox's own policy, so it runs after `create` and before any agent, and remove
   `fix_rounds` being the task's own budget (recorded at its start, or after a `task resume --rounds N` the rounds
   already used plus N):
   it lives through the task's automatic run, so fix rounds keep a warm build, and is removed when the task stops,
-  `ready` or for any other reason, so nothing is billed while the task waits for you. `task resume`, `task gates` or
+  `ready` or for any other reason, so nothing is billed while the task waits for you (except a task the loop holds
+  before its review, whose worker sandbox is only stopped and kept). `task resume`, `task gates` or
   a later review's fix round makes it again from a bundle of the branch when needed. A reviewer sandbox lives for one
   round, with the reviewer's time limit + 30 minutes. A removal that fails with "temporarily unavailable" is retried
-  after 5, 10 and 20 s; the TTL is the backstop, and `sbxm status` and `sbxm doctor` list what is still running.
+  after 5, 10 and 20 s. The TTL is the backstop for a running sandbox only: a stopped one (as a held task's) never
+  expires and stays until the task is released or removed. `sbxm status` lists what is still running, and `sbxm
+  doctor` also lists the stopped `sbxm-` cloud sandboxes, with the `sbx --cloud rm <name>` command for each.
   Every sandbox's lifetime is in `task.json`'s `sandboxes` and in `run.log`, so a retro can add up the hours (read
   them before a plain `task rm`, which deletes them; `task rm --merged` archives them).
 - **A cloud create sbxm never heard return is left to you (decision 268).** A cloud sandbox is a task's own only
@@ -466,7 +469,8 @@ sandbox's own policy, so it runs after `create` and before any agent, and remove
   stops part way, a plain `task rm` finishes it); on `task resume` it drops it and resumes. A PR task can't be
   resumed: `task rm --pr N --forget-ambiguous`, then `task review --pr N`. A listed worker name with no open lifetime
   entry of the task's (for instance after forgetting) is refused by `task gates` and fix rounds as not the task's. One you
-  forget without removing is deleted by its TTL eventually.
+  forget without removing is deleted by its TTL only while it runs: a stopped one never expires, so find it with
+  `sbxm doctor`, check it is this task's, and remove it by hand.
 - **One task at a time, for now (decision 258).** Milestone 4 adds no parallel orchestration. The experiment still
   to run after the merge: 2, then 3, cloud tasks at once as separate background `task run`s, measuring tasks per
   hour, cost and failures; a `--parallel` option is built only if it justifies one. `task start --workers N` works

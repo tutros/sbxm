@@ -918,7 +918,8 @@ takes (the create line then says so; the task's own time limits still apply):
   `task resume --rounds N` the rounds already used plus N (a `--rounds` whose TTL doesn't add up is refused before anything changes), never what
   `sbxm-task.toml` says later. It lives through the task's automatic run (worker, sandbox gates, review rounds, fix
   rounds) and is removed when the task stops, `ready` or stopped for any reason, so nothing is billed while the task
-  waits for you;
+  waits for you. The one exception is a task the loop holds before its review: its worker sandbox is only stopped,
+  and kept until the task is released;
 - a reviewer sandbox: `[reviewer] time_limit` + 30 minutes (1h15m by default), one per review round, removed after it.
 
 A removal that `sbx` answers with "temporarily unavailable" is retried after 5, 10 and 20 seconds; a sandbox already
@@ -945,7 +946,8 @@ task (`task finish` publishes and warns), naming the sandbox and the commands: l
 removed or archived, then removes the rest; if that removal stops part way, a plain `task rm` finishes it. `task resume ... --forget-ambiguous` drops it and resumes (a sandbox of that name still there is then refused like
 any other name the task didn't find free). `task gates`, `task review` and a fix round refuse before using its sandbox
 too, with no cloud call. A PR task can't be resumed: run `task rm --pr N --forget-ambiguous`, then `task review --pr
-N`. Its TTL deletes an ambiguous sandbox eventually anyway. A create that
+N`. The TTL deletes an ambiguous sandbox only while it runs: a
+stopped one never expires and stays until you remove it (see **Cost** below for finding it). A create that
 returned an error takes back the secrets it set and stops the task, so nothing of that name is removed later. Add up
 the entries for a task's sandbox hours: `task rm --merged` archives them with `task.json` and `run.log`, a plain
 `task rm` deletes them with the folder.
@@ -972,7 +974,10 @@ The other commands of a cloud task:
 
 **Cost.** Cloud sandboxes are billed by Docker. Every one has a TTL with `--on-timeout delete` and is removed when
 the task stops, but a removal can fail and a TTL can be long, so check `sbxm status` or `sbxm doctor` for running
-ones (or `sbx --cloud ls`), and read your bill. There is no budget limit in sbxm.
+ones (or `sbx --cloud ls`), and read your bill. There is no budget limit in sbxm. The TTL deletes a running
+sandbox; a stopped one (as a held task's) never expires and stays until the task is released or removed. `sbxm
+doctor` lists the stopped `sbxm-` cloud sandboxes with the `sbx --cloud rm <name>` command that removes each. Before
+removing an ambiguous one by hand, check that it is this task's (decision 268, above).
 
 [`docs/workflow.md`](docs/workflow.md) shows how the commands fit together, with the use cases and these practical
 notes in one place.
