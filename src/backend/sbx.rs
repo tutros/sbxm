@@ -1106,12 +1106,19 @@ fn create_args(spec: &CreateSpec, location: Location) -> Result<Vec<OsString>> {
              (milestone 6, section 4)"
         );
     }
+    // One flag per host and port, so `example.org` and `example.org:443` are one.
+    let mut allows: Vec<String> = Vec::new();
     for host in &spec.allow_network {
         let host = if host.contains(':') {
             host.clone()
         } else {
             format!("{host}:443")
         };
+        if !allows.contains(&host) {
+            allows.push(host);
+        }
+    }
+    for host in allows {
         args.extend(["--allow-network".into(), host.into()]);
     }
     for host in &spec.deny_network {
@@ -2078,6 +2085,53 @@ mod cloud_tests {
                 "claude"
             ]
             .map(OsString::from)
+        );
+    }
+
+    /// The values of `--allow-network` a cloud create of `hosts` gets.
+    fn allow_flags(hosts: &[&str]) -> Vec<String> {
+        let mut allowed = spec(None);
+        allowed.allow_network = hosts.iter().map(|h| (*h).to_owned()).collect();
+        let args = create_args(&allowed, Location::Cloud).unwrap();
+        args.windows(2)
+            .filter(|w| w[0] == "--allow-network")
+            .map(|w| w[1].to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// M6 review S-2: a flag per effective host and port, the first one's place kept.
+    #[test]
+    fn a_cloud_create_allows_each_effective_host_and_port_once() {
+        assert_eq!(
+            allow_flags(&["example.org", "example.org:443"]),
+            ["example.org:443"]
+        );
+        assert_eq!(
+            allow_flags(&["api.anthropic.com:443", "api.anthropic.com"]),
+            ["api.anthropic.com:443"]
+        );
+        assert_eq!(
+            allow_flags(&["example.org", "example.org:80"]),
+            ["example.org:443", "example.org:80"]
+        );
+        // A Claude task's profile hosts, then the provider's.
+        assert_eq!(
+            allow_flags(&[
+                "api.anthropic.com:443",
+                "example.org",
+                "example.org:443",
+                "example.org:80",
+                "api.anthropic.com",
+                "claude.ai",
+                "console.anthropic.com",
+            ]),
+            [
+                "api.anthropic.com:443",
+                "example.org:443",
+                "example.org:80",
+                "claude.ai:443",
+                "console.anthropic.com:443",
+            ]
         );
     }
 
