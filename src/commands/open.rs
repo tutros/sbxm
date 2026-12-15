@@ -186,8 +186,8 @@ fn check_unchanged(
 }
 
 /// Why this sandbox can't be made again from `profile` (else the default one) with the project's
-/// `sandbox.toml`, if it can't: this PC runs no local sandboxes, or `sbx` can't. A profile that doesn't load is left to the command
-/// that reads it; the harness is checked either way.
+/// `sandbox.toml`, if it can't: this PC runs no local sandboxes, or `sbx` can't. A profile that
+/// doesn't load is left to the command that reads it; the harness is checked either way.
 pub(super) fn cannot_recreate(
     config: &GlobalConfig,
     name: &str,
