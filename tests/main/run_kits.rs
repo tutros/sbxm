@@ -218,7 +218,7 @@ fn the_kits_carry_the_run_profile() {
     let run = build(&env, &two(), &FakeBackend::default()).unwrap();
 
     let common =
-        std::fs::read_to_string(run.get(Harness::Claude).unwrap().dirs[0].join("spec.yaml"))
+        std::fs::read_to_string(run.get(Harness::Claude).unwrap().dirs[0].join("kit.yaml"))
             .unwrap();
     assert!(common.contains("example.org"), "{common}");
     assert_eq!(run.profile_name, "default");
@@ -238,8 +238,7 @@ fn the_run_profile_option_selects_the_profile() {
 
     assert_eq!(run.profile_name, "strict");
     let common =
-        std::fs::read_to_string(run.get(Harness::Codex).unwrap().dirs[0].join("spec.yaml"))
-            .unwrap();
+        std::fs::read_to_string(run.get(Harness::Codex).unwrap().dirs[0].join("kit.yaml")).unwrap();
     assert!(common.contains("WHO"), "{common}");
 }
 

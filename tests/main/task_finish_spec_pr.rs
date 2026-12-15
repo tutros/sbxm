@@ -118,6 +118,7 @@ fn start_options(f: &Fixture, spec: PathBuf) -> SpecOptions {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: Some("main".into()),

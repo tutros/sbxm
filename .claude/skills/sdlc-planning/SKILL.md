@@ -5,18 +5,18 @@ description: How to take a project or milestone from an idea to an implementatio
 
 # Planning phase
 
-Planning turns a brief (e.g. `sdlc/idea.md`) into three artifacts:
+Planning turns a brief (e.g. `sdlc/idea.md`) into four artifacts:
 
 | Artifact | Contents |
 |---|---|
 | `sdlc/decisions/` | Numbered decisions, one file each (`NNNN-<slug>.md`, decision 303) |
 | `sdlc/decisions.md` | Rounds with dates (each names its decisions); spike results; open spikes |
 | `milestone-N.md` | The implementation plan for one milestone |
-| `CLAUDE.md` | The durable constraints that future sessions must know (points to the two files above) |
+| `AGENTS.md` | The durable constraints that future sessions must know (`CLAUDE.md` only imports it); `docs/project.md` names the current plan |
 
 ## Step 1: Read the brief
 
-Read every existing file (brief, CLAUDE.md, READMEs). Don't design yet. Note what's stated, what's implied, and what's missing.
+Read every existing file (brief, AGENTS.md, docs/project.md, READMEs). Don't design yet. Note what's stated, what's implied, and what's missing.
 
 ## Step 2: Interview in rounds
 
@@ -69,15 +69,15 @@ Spike rules:
 
 Reference decisions by number (`[27]`) instead of restating them.
 
-## Step 6: Update CLAUDE.md
+## Step 6: Update AGENTS.md and docs/project.md
 
-Put in `CLAUDE.md` only what every future session needs: the project's purpose, pointers to `sdlc/decisions.md` and the current milestone plan, cross-cutting constraints, and gotchas discovered in spikes. No task lists, and nothing a reader could find in the code.
+Put in `AGENTS.md` only what every future session needs: the project's purpose, cross-cutting constraints, and gotchas discovered in spikes; name the new milestone plan in `docs/project.md`. No task lists, and nothing a reader could find in the code.
 
 ## Planning is done when
 
 - every question that blocks the milestone has a numbered decision
 - every spike that affects the milestone is run or explicitly deferred to a later milestone
 - the plan's P-choices are confirmed
-- CLAUDE.md points to the current plan
+- `docs/project.md` points to the current plan
 
 Then hand off to implementation.

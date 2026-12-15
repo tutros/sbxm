@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-use crate::backend::{SkillsStore, Stdin};
+use crate::backend::{SandboxBackend, SkillsStore, Stdin, not_on_sbx_yet};
 use crate::config::Profile;
 use crate::headless::{self, HeadlessOpts, HeadlessResult};
 
@@ -40,7 +40,46 @@ const ANTIGRAVITY_KIT: &str =
 /// 2026-10-24): without `--model`, `agy` picks its own and its output never names it.
 const ANTIGRAVITY_DEFAULT_MODEL: &str = "gemini-3.8-flash-medium";
 
+/// The Anthropic hosts of the `claude` agent's built-in list (S17, decision 264).
+const CLAUDE_PROVIDER_HOSTS: [&str; 3] =
+    ["api.anthropic.com", "claude.ai", "console.anthropic.com"];
+
+/// The OpenAI hosts the built-in `codex` kit allows (decision 221); S19 part 2 reached the
+/// provider with all six under deny-all.
+const CODEX_PROVIDER_HOSTS: [&str; 6] = [
+    "api.openai.com",
+    "openai.com",
+    "auth.openai.com",
+    "chatgpt.com",
+    "files.openai.com",
+    "releases.openai.com",
+];
+
+/// The Anthropic hosts the built-in `pi` kit allows: the provider host (decision 323; provider
+/// secret `anthropic`) and the host Pi refreshes its OAuth token on (decision 324).
+const PI_PROVIDER_HOSTS: [&str; 2] = ["api.anthropic.com", "platform.claude.com"];
+
+/// `sbx` 0.55 writes a kit's `agent-context@2` body to a file nothing links into what the agent
+/// reads (decision 367); every create and `doctor` say so.
+pub const REFERENCE_UNDELIVERED: &str =
+    "instructions.reference is set, but sbx 0.55 doesn't deliver it to the agent";
+
+/// The follow-up issue that brings Pi and Antigravity to `sbx` 0.55.
+pub const FOLLOW_UP: u32 = 753;
+
 impl Harness {
+    /// Refuses creating a sandbox for Pi or Antigravity on an `sbx` without their kits
+    /// (decision 358). `at` says where the harness was chosen (`"worker: "`, or empty). The
+    /// names still parse, so old state files and configs keep loading.
+    pub fn check_on_sbx(self, at: &str, backend: &dyn SandboxBackend) -> Result<()> {
+        let deferred = matches!(self, Harness::Pi | Harness::Antigravity);
+        if deferred && !backend.runs_deferred_features() {
+            let thing = format!("{at}the {} harness", self.as_str());
+            bail!("{}", not_on_sbx_yet(&thing, FOLLOW_UP));
+        }
+        Ok(())
+    }
+
     /// The `sbx` agent name, also used in sandbox names and state keys.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -65,6 +104,18 @@ impl Harness {
             Harness::Claude | Harness::Pi => "anthropic",
             Harness::Codex => "openai",
             Harness::Antigravity => "google",
+        }
+    }
+
+    /// The hosts this harness's provider calls reach, without a port (P1 of milestone 6): a cloud
+    /// sandbox under deny-all reaches them only through its create's allows (decision 361). None
+    /// for Antigravity, which sbxm knows no list for.
+    pub fn provider_hosts(self) -> &'static [&'static str] {
+        match self {
+            Harness::Claude => &CLAUDE_PROVIDER_HOSTS,
+            Harness::Codex => &CODEX_PROVIDER_HOSTS,
+            Harness::Pi => &PI_PROVIDER_HOSTS,
+            Harness::Antigravity => &[],
         }
     }
 
@@ -245,13 +296,10 @@ impl Harness {
                 profile.skills_store.as_arg()
             ));
         }
-        // sbx writes agentInstructions above the workspace, and Pi reads
-        // parent folders (decision 75).
-        if self == Harness::Pi && profile.reference_instructions.is_some() {
+        if profile.reference_instructions.is_some() {
             warnings.push(format!(
-                "instructions.reference is set, and {name} sandboxes always load it (sbx writes \
-                 it as AGENTS.md above the workspace, and Pi reads parent folders): it takes up \
-                 context in every prompt in {sandbox}, not only on demand"
+                "{REFERENCE_UNDELIVERED}: it doesn't reach {sandbox} (issue #748); remove it to \
+                 silence this"
             ));
         }
         warnings

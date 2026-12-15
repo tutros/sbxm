@@ -1,5 +1,6 @@
 //! Slice 15b: `harness.claude.home_files` is copied into the
-//! `harness-claude` mixin's `files/home/` (decisions 61, 63).
+//! `harness-claude` mixin, as `lifecycle@1` files under `/home/agent` in kit
+//! format v3 (decisions 61, 63).
 
 use crate::common;
 
@@ -26,12 +27,10 @@ fn with_home_files(env: &Env) {
 }
 
 fn home_file(env: &Env, relative: &str) -> Option<String> {
-    let path = env
-        .harness_kit_dir("demo")
-        .join("files")
-        .join("home")
-        .join(relative);
-    std::fs::read_to_string(path).ok()
+    common::kit_file(
+        &env.harness_kit_dir("demo"),
+        &format!("/home/agent/{relative}"),
+    )
 }
 
 /// Runs `new`, expects an error, and checks nothing was created.
@@ -249,6 +248,74 @@ fn claude_md_with_mandatory_instructions_is_refused() {
 
     assert!(message.contains(".claude/CLAUDE.md"), "{message}");
     assert!(message.contains("instructions.mandatory"), "{message}");
+}
+
+/// Decision 365: v3 carries home files as text in `kit.yaml`.
+#[test]
+fn a_home_file_with_a_kit_expression_is_refused() {
+    let env = Env::new();
+    with_home_files(&env);
+    write_profile_file(&env, "home/.claude/agents/ci.md", "${{ github.sha }}");
+
+    let message = refused(&env);
+
+    let path = env
+        .profiles_dir()
+        .join("default")
+        .join("home")
+        .join(".claude")
+        .join("agents")
+        .join("ci.md");
+    assert!(
+        message.contains(&format!(
+            "home file {} contains '${{{{', which sbx reads as a kit expression; remove it \
+             from the file",
+            path.display()
+        )),
+        "{message}"
+    );
+}
+
+/// Slice 3 review SF1: a home file's name becomes a path string in `kit.yaml`.
+#[test]
+fn a_home_file_name_with_a_kit_expression_is_refused() {
+    let env = Env::new();
+    with_home_files(&env);
+    write_profile_file(&env, "home/.claude/agents/${{x}}.md", "text");
+
+    let message = refused(&env);
+
+    assert!(
+        message.contains(
+            "home file name .claude/agents/${{x}}.md in profile 'default' contains '${{', which \
+             sbx reads as a kit expression"
+        ),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_home_file_that_is_not_utf8_is_refused() {
+    let env = Env::new();
+    with_home_files(&env);
+    let path = env
+        .profiles_dir()
+        .join("default")
+        .join("home")
+        .join("x.bin");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, [0xff, 0xfe, 0x00]).unwrap();
+
+    let message = refused(&env);
+
+    assert!(
+        message.contains(&format!(
+            "home file {} is not UTF-8 text, which kits carry files as; save it as UTF-8 or \
+             remove it",
+            path.display()
+        )),
+        "{message}"
+    );
 }
 
 #[test]

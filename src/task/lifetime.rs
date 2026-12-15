@@ -76,9 +76,16 @@ pub fn reviewer_ttl(config: &TaskConfig) -> Result<Duration> {
         })
 }
 
-/// `ttl` rounded up to whole minutes; `None` past what a `Duration` holds.
+/// The longest TTL `sbx` 0.55 takes (S19 part 2): a longer one is capped there, and the task's
+/// own time limits still apply (P2 of milestone 6).
+const MAX_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// `ttl` rounded up to whole minutes, at most [`MAX_TTL`]; `None` past what a `Duration` holds.
 fn rounded(ttl: Duration) -> Option<Duration> {
-    whole_minutes(ttl).checked_mul(60).map(Duration::from_secs)
+    let minutes = whole_minutes(ttl)
+        .checked_mul(60)
+        .map(Duration::from_secs)?;
+    Some(minutes.min(MAX_TTL))
 }
 
 /// The waits before each retry of a removal that `sbx` says to retry (P6 (a), decision 262): up
@@ -128,10 +135,16 @@ pub fn remove_sandbox(
     }
 }
 
-/// The line the screen and `run.log` show at a cloud create (decision 265).
+/// The line the screen and `run.log` show at a cloud create (decision 265); at [`MAX_TTL`] it says
+/// that is `sbx`'s limit (P2 of milestone 6).
 pub fn created_line(name: &str, role: SandboxRole, ttl: Duration) -> String {
+    let limit = if ttl >= MAX_TTL {
+        ", sbx's limit; the task's time limits still apply"
+    } else {
+        ""
+    };
     format!(
-        "cloud sandbox {name} created ({}, TTL {})",
+        "cloud sandbox {name} created ({}, TTL {}{limit})",
         role.name(),
         ttl_arg(ttl)
     )
@@ -148,16 +161,18 @@ pub fn not_removed(name: &str, error: &str) -> String {
 
 /// The refusal of every recovery and removal path for a cloud create that was started and never
 /// recorded as returned (decision 268): names the sandbox, says why sbxm leaves it and its
-/// secrets alone, gives the manual commands and the TTL, and ends with `then`, how to tell sbxm
-/// it's handled on the caller's path.
+/// secrets alone, gives the manual commands and what the TTL does (nothing once the sandbox is
+/// stopped, decision 362 P3), and ends with `then`, how to tell sbxm it's handled on the caller's
+/// path.
 pub fn ambiguous_create(name: &str, then: &str) -> String {
     format!(
         "cloud sandbox {name}'s create was started but sbxm never heard it return, so it can't \
          tell whether it made that sandbox or another caller did, and leaves it and every secret \
-         scoped to it alone (its TTL deletes the sandbox eventually); look with `sbx --cloud ls` \
-         and `sbx --cloud secret ls`, and if it is this task's, remove it with `sbx --cloud rm \
-         {name} -f` and each secret with `sbx --cloud secret rm <service> --sandbox {name} -f`; \
-         then {then}"
+         scoped to it alone (its TTL deletes it only while it runs: a stopped one never expires \
+         and stays until removed, and `sbxm doctor` lists stopped sbxm cloud sandboxes); look \
+         with `sbx --cloud ls` and `sbx --cloud secret ls`, and if it is this task's, remove it \
+         with `sbx --cloud rm {name} -f` and each secret with `sbx --cloud secret rm <service> \
+         --sandbox {name} -f`; then {then}"
     )
 }
 

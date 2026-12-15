@@ -5,12 +5,15 @@ this file shows how the commands fit together and when to use which. `sbxm` has 
 
 ## Setup (once)
 
+sbxm needs `sbx` 0.55.2 or newer (the one minimum, templates and cloud included; a newer one than sbxm was tested
+with only warns) and a running Docker Desktop, which builds sbxm's kits on your machine, even for cloud sandboxes.
+
 1. `sbxm config init` writes `config.toml` and a `default` profile (refuses to overwrite).
 2. Set `base_dir` in `config.toml` to a folder that is **not on `C:`**: on the Windows host this was built on, `sbx` fails
    to mount a workspace on `C:` (decision 56).
 3. `sbxm doctor`: every line should start with `ok`. A `skip` line says what to set for a check to run (on macOS and
    Linux, `sandbox_state_dir` for the sandbox drive), and a `warn` line is a problem that doesn't fail `doctor` yet
-   (the sandbox drive under `min_free_disk`).
+   (the sandbox drive under `min_free_disk`). `doctor` also creates the `sbxm` buildx builder when it's missing.
 4. Store the provider secrets in `sbx` (`sbx secret ls`): `anthropic` for Claude, `openai` for Codex (also the default
    reviewer for a Claude worker), `google` for Antigravity. For `sbxm task`, run `gh auth setup-git` once.
    For interactive Antigravity you can sign in inside the sandbox instead: `antigravity_auth = "login"` in
@@ -19,6 +22,32 @@ this file shows how the commands fit together and when to use which. `sbxm` has 
 5. `just deploy-profiles` copies the repo's `profiles/*` into the folder `sbxm config profiles-dir` reports. It replaces
    whole profiles, so deploy from an up-to-date `main`: a profile change that is still on an open PR is lost if you
    deploy from another branch.
+
+### Kits and the cloud
+
+sbxm compiles a profile into v3 `sbx` kits, one common kit plus one per harness. Their images are built locally, so
+sbxm uses its own `sbxm` buildx builder, named to every `sbx` call with `BUILDX_BUILDER`. A cloud create passes the
+profile's whole allow list, plus the harness's provider hosts, as `--allow-network`, under the account's deny-all
+(`sbx --cloud policy init deny-all`); `sbxm doctor` checks that when `cloud_slots` is set. A cloud sandbox's `--ttl`
+is at most 24 hours. README, *Kits and the cloud*, has the details.
+
+### A PC that runs cloud only
+
+`[resources] sandbox_slots = 0` in `config.toml` means this PC runs no local sandboxes:
+
+- New tasks (`task start`, `task run`, `task fix --pr N`, and `task review --pr N` of a PR with no task yet) run in
+  the cloud whatever `[sandbox] location` says, and `--local` is refused.
+- An existing task keeps the location its record says. A cloud one goes on as before. A local one stays local, so
+  `task gates`, `task review` (`--pr` too) and `task resume` of it are refused, with two exceptions: `task gates
+  --dry-run` still prints the commands, and `task resume --pr N` of a ready fix that only needs its push still pushes.
+- `sbxm new`, `open`, `run` and `task ready-check --judge` are refused (`this PC runs no local sandboxes:
+  sandbox_slots = 0 in <path>`). `list`, `stop`, `rm` and `task rm` keep working.
+- `template build`, `template ls` and `template rm` are refused whatever the slot count, with another message:
+  templates are not on `sbx` 0.55 yet (#752).
+- `task loop` refuses to start without `cloud_slots`, and skips `run-local` issues (`sbxm status` says why).
+- `doctor` checks each profile's `secrets.services` against the cloud's global secrets.
+
+README, *The sandbox slots*, has every detail.
 
 ## Use case 1: a sandbox for a project
 
@@ -36,6 +65,8 @@ merged result is recorded with the sandbox. If the config changed, `open` refuse
 
 ### Antigravity, interactive
 
+Not available on `sbx` 0.55 yet: #753
+
 ```
 # config.toml: antigravity_auth = "login"
 sbxm open demo --harness antigravity    # creates it without the `google` secret and attaches
@@ -51,6 +82,8 @@ sandboxes are throwaway and unattended, so nobody can sign in to them. The `mcp-
 only before headless runs; an interactive attach starts `agy` as the kit leaves it.
 
 ### Faster sandboxes from a template (optional, per profile)
+
+Not available on `sbx` 0.55 yet: #752
 
 ```
 sbxm template build sbxm-dev --warm .   # once, and again when it goes stale
@@ -68,10 +101,6 @@ per harness), and a second task needing it meanwhile waits for that build. A tas
 files stops instead, with a "Needs a decision" hand-back (decision 291): add the crate to `main` in a small PR of its
 own, merge it, then resume the task. A non-strict profile warns and installs as before. `sbxm doctor` lists the templates and warns about stale ones, missing images and templates
 over 14 days old (the agent inside is frozen at the version it was saved with; rebuild to update it).
-
-Which minimum `sbx` version applies: `min_sbx_version` in `config.toml` (default 0.43.0) for everything, and 0.46.0
-built into sbxm for templates. `doctor` fails on the template minimum only when a profile has `[template]`;
-`template build` refuses below it; a create treats an older `sbx` like a missing template.
 
 ## Use case 2: compare agents on one task
 
@@ -379,7 +408,7 @@ every detail.
 
 | Command | In the cloud |
 |---|---|
-| `task start`, `task run` | Location from the flag, else the key. The preflight below, then the worker sandbox (the profile's kits, a TTL, `--on-timeout delete`, the strict denies before the agent), bundle and prompt in, worker, sandbox gates, bundle out, verify, fetch, host gates. The worker sandbox goes when the task stops. |
+| `task start`, `task run` | Location from the flag, else the key. The preflight below, then the worker sandbox (the profile's kits, a TTL, `--on-timeout delete`, the strict denies before the agent), bundle and prompt in, worker, sandbox gates, bundle out, verify, fetch, host gates. The worker sandbox goes when the task stops (one the loop holds before its review is stopped and kept). |
 | `task review --issue/--spec` | The recorded location. A reviewer sandbox per round; a fix round in the worker sandbox, made again from a bundle of the branch if it is gone. |
 | `task review --pr N` | Location as for `start`; the PR's head goes in as a bundle from `repo.git`. |
 | `task fix --pr N` | The flag, else the location the PR's task recorded, else its closing issue's `run-cloud`/`run-local` label, else the key. |
@@ -389,10 +418,10 @@ every detail.
 | `task finish` | Host-side only; then removes any cloud sandbox of the task still open (one whose removal at the stop failed), retried. |
 | `task rm`, `task rm --merged` | Remove the task's open cloud sandboxes (retried) and their scoped secrets, then the folder; a sandbox already gone counts as removed, and one that may still run keeps the folder. `--merged` archives `task.json` and `run.log`, with the lifetimes, first. An ambiguous create (below) is refused until `--forget-ambiguous`. |
 | `task status`, `status` | `task status` shows the recorded location; `status` adds the running `sbxm-` cloud sandboxes, or one line when the cloud can't be read (still exit 0). |
-| `doctor` | Lists the running cloud sandboxes (a warning when the cloud can't be read), warns about an `sbx` older than 0.46.0 while the cloud is in use, and about `/tmp` in the gates of a cloud repo (the current folder's). |
+| `doctor` | Lists the `sbxm-` cloud sandboxes, stopped ones with the command that removes them (a warning when the cloud can't be read), warns about `/tmp` in the gates of a cloud repo (the current folder's). |
 
-**Refused before anything is written,** each message ending "or run it here with `--local`" (decision 261): `sbx`
-older than 0.46.0 (upgrade it); the cloud not answering `sbx --cloud ls` (`sbx login`); a harness whose provider
+**Refused before anything is written,** each message ending "or run it here with `--local`" (decision 261; not on a
+cloud-only PC): `sbx` older than 0.55.2 (upgrade it); the cloud not answering `sbx --cloud ls` (`sbx login`); a harness whose provider
 login the cloud can't store (only `claude` and `codex` run there); a profile secret other than the `anthropic` and
 `openai` logins, which has no value source in the cloud yet (take it out of the profile); a provider login the task
 needs missing in the cloud, the harness's own or one the profile names (`sbx secret set <provider> --oauth
@@ -412,16 +441,20 @@ sandbox's own policy, so it runs after `create` and before any agent, and remove
   ```
   `sbxm doctor`, run in a repo whose `sbxm-task.toml` says `location = "cloud"`, warns about each sandbox gate that
   still names `/tmp`.
-- **How long a cloud sandbox lives (decisions 259, 263).** Each is created with `--ttl` and `--on-timeout delete`.
+- **How long a cloud sandbox lives (decisions 259, 263).** Each is created with `--ttl` (at most 24 hours, the longest `sbx`
+  takes) and `--on-timeout delete`.
   The worker sandbox's TTL is the worker's time limit + every sandbox gate's timeout + `fix_rounds` x (the reviewer's
   time limit + the worker's + every sandbox gate's timeout) + 30 minutes (14h45m with the defaults and three gates),
   `fix_rounds` being the task's own budget (recorded at its start, or after a `task resume --rounds N` the rounds
   already used plus N):
   it lives through the task's automatic run, so fix rounds keep a warm build, and is removed when the task stops,
-  `ready` or for any other reason, so nothing is billed while the task waits for you. `task resume`, `task gates` or
+  `ready` or for any other reason, so nothing is billed while the task waits for you (except a task the loop holds
+  before its review, whose worker sandbox is only stopped and kept). `task resume`, `task gates` or
   a later review's fix round makes it again from a bundle of the branch when needed. A reviewer sandbox lives for one
   round, with the reviewer's time limit + 30 minutes. A removal that fails with "temporarily unavailable" is retried
-  after 5, 10 and 20 s; the TTL is the backstop, and `sbxm status` and `sbxm doctor` list what is still running.
+  after 5, 10 and 20 s. The TTL is the backstop for a running sandbox only: a stopped one (as a held task's) never
+  expires and stays until the task is released or removed. `sbxm status` lists what is still running, and `sbxm
+  doctor` also lists the stopped `sbxm-` cloud sandboxes, with the `sbx --cloud rm <name>` command for each.
   Every sandbox's lifetime is in `task.json`'s `sandboxes` and in `run.log`, so a retro can add up the hours (read
   them before a plain `task rm`, which deletes them; `task rm --merged` archives them).
 - **A cloud create sbxm never heard return is left to you (decision 268).** A cloud sandbox is a task's own only
@@ -436,12 +469,15 @@ sandbox's own policy, so it runs after `create` and before any agent, and remove
   stops part way, a plain `task rm` finishes it); on `task resume` it drops it and resumes. A PR task can't be
   resumed: `task rm --pr N --forget-ambiguous`, then `task review --pr N`. A listed worker name with no open lifetime
   entry of the task's (for instance after forgetting) is refused by `task gates` and fix rounds as not the task's. One you
-  forget without removing is deleted by its TTL eventually.
+  forget without removing is deleted by its TTL only while it runs: a stopped one never expires, so find it with
+  `sbxm doctor`, check it is this task's, and remove it by hand.
 - **One task at a time, for now (decision 258).** Milestone 4 adds no parallel orchestration. The experiment still
   to run after the merge: 2, then 3, cloud tasks at once as separate background `task run`s, measuring tasks per
   hour, cost and failures; a `--parallel` option is built only if it justifies one. `task start --workers N` works
   in the cloud as it does here.
-- **Troubleshooting a strict cloud sandbox (decision 264).** sbxm *removes* hosts from a strict profile's cloud
+- **Troubleshooting a strict cloud sandbox (decision 264).** Not available on `sbx` 0.55 yet: #752
+
+  sbxm *removes* hosts from a strict profile's cloud
   sandbox: every host outside the harness's provider hosts and `[template].allow` is denied, and the list goes to the
   task's `run.log` (`strict cloud sandbox <name>: sbxm denied <hosts>`). When something fails unexpectedly in a strict
   cloud sandbox (the agent or a gate; the install steps ran before the denies), first check whether one of the hosts
@@ -496,7 +532,7 @@ A worker can fix a PR's review finding from a spec. The branch to fix must be wh
 
 To have a long command run without your terminal or a watcher in the agent's session, queue a job with `sbxm task
 queue` (issue 529): `run --issue N`, `review --pr N`, `fix --pr N [--check-run ID]`, `rm-merged`, `spec --file NAME`
-or `template <profile> [--harness h] [--warm]`. It makes the loop's checks at once (below) and refuses with the reason,
+or `template <profile> [--harness h] [--warm]` (`template`: not available on `sbx` 0.55 yet, #752). It makes the loop's checks at once (below) and refuses with the reason,
 writing nothing, as it does a job of the same kind and target already in `queue/` or `queue/running/`; else it
 writes the file as described next and prints its path. It is one command an allow rule can name. By hand, write a job
 file to `<base_dir>/.sbxm/queue/` and let `sbxm task loop` run it (decision 309): `{"kind": "review", "pr": N}`, `{"kind":
@@ -587,7 +623,8 @@ build, rewritten by whatever makes that build, and one allow rule per report com
 to let an agent session edit its own permission settings, so you add the rules yourself. Whoever can edit the
 wrapper decides what the allowed command does: keep it outside any folder an agent's sandbox mounts. Two commands
 that look like reports are left out on purpose and keep asking: `doctor`, because it writes (its writability
-check creates and removes a file in the base dir, and its kit check writes and removes kits in the temp dir), and
+check creates and removes a file in the base dir, its kit check writes and removes kits in the temp dir, and it
+creates the `sbxm` buildx builder when it's missing), and
 `task status` (decision 192 (b), taken while it appended its output to the `run.log` of each task it shows; since
 issue 576 it only reads, and `sbxm status` shows the same tasks).
 

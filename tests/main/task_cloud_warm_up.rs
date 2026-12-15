@@ -117,7 +117,8 @@ fn strict_backend(f: &Fixture, id: &str, reviews: &[&str], listed: bool) -> (Fak
                 .push((sandbox.to_owned(), what, head_of(clone)));
         },
     )
-    .with_cloud_allow(&strict_list());
+    .with_cloud_allow(&strict_list())
+    .with_deferred_features();
     (backend, seen)
 }
 
@@ -590,6 +591,7 @@ fn an_issue_restart_whose_warm_up_fails_puts_the_old_task_back() {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: None,

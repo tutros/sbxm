@@ -38,9 +38,11 @@ impl SbxBackend {
         }
     }
 
-    /// `sbx`, with `--cloud` before the subcommand in the cloud instance.
+    /// `sbx`, with `--cloud` before the subcommand in the cloud instance, building any kit with
+    /// sbxm's builder (P4: every call, though only kit builds read it).
     fn command(&self) -> Command {
         let mut command = Command::new("sbx");
+        command.env("BUILDX_BUILDER", super::BUILDER);
         if self.location == Location::Cloud {
             command.arg("--cloud");
         }
@@ -447,6 +449,24 @@ impl SandboxBackend for SbxBackend {
         self.run_sbx_unprompted(&cloud_policy_deny_args(sandbox, host))
     }
 
+    fn cloud_policy_mode(&self) -> Result<String> {
+        self.cloud_only("policy ls")?;
+        let output = self
+            .command()
+            .args(cloud_account_policy_ls_args())
+            .stdin(Stdio::null())
+            .output()
+            .context(SBX_MISSING)?;
+        if !output.status.success() {
+            bail!(
+                "`sbx --cloud policy ls --json` failed ({}): {}",
+                output.status,
+                failure_reason(&output.stdout, &output.stderr)
+            );
+        }
+        parse_cloud_policy_mode(&String::from_utf8_lossy(&output.stdout))
+    }
+
     fn custom_secrets(&self) -> Result<Vec<CustomSecret>> {
         let output = self
             .command()
@@ -617,7 +637,8 @@ fn secret_gone(stdout: &[u8], stderr: &[u8]) -> bool {
 }
 
 /// The service names of `sbx secret ls --json`'s `secrets` entries scoped to `sandbox`
-/// (`sbx-cloud-secret-ls.json`, sbx 0.46.0); the masked values are never read. The `global`
+/// (`sbx-cloud-secret-ls.json`, sbx 0.46.0, the same shape on 0.55.2); the masked values are never
+/// read. The `global`
 /// scope is every sandbox's, never one sandbox's name, so nothing is ever listed for it: the
 /// caller removes what this lists.
 fn parse_scoped_secrets(json: &str, sandbox: &str) -> Result<Vec<String>> {
@@ -762,7 +783,13 @@ fn create_failed(sandbox: &str, status: &str, stderr: &[u8]) -> String {
     } else {
         text
     };
-    format!("`sbx create` failed for sandbox {sandbox} ({status}): {reason}")
+    // The builder deleted, or `doctor` never run (milestone 6, section 4b): buildx's own words.
+    let fix = if reason.contains(&format!("no builder \"{}\" found", super::BUILDER)) {
+        "; run `sbxm doctor`, which creates sbxm's buildx builder"
+    } else {
+        ""
+    };
+    format!("`sbx create` failed for sandbox {sandbox} ({status}): {reason}{fix}")
 }
 
 /// `sbx`'s stderr, or its stdout when stderr is empty: S11 didn't check which one carries a
@@ -980,47 +1007,48 @@ fn cloud_policy_ls_args(sandbox: &str) -> [&str; 4] {
     ["policy", "ls", sandbox, "--json"]
 }
 
+fn cloud_account_policy_ls_args() -> [&'static str; 3] {
+    ["policy", "ls", "--json"]
+}
+
+/// The `mode` of `sbx --cloud policy ls --json` (`sbx-cloud-policy-ls-global.json`, 0.55.2).
+fn parse_cloud_policy_mode(json: &str) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Ls {
+        mode: String,
+    }
+    let ls: Ls = parse_json(json, "sbx --cloud policy ls --json")?;
+    Ok(ls.mode)
+}
+
 fn cloud_policy_deny_args<'a>(sandbox: &'a str, host: &'a str) -> [&'a str; 6] {
     ["policy", "deny", "network", "--sandbox", sandbox, host]
 }
 
-/// The `allowNetworks` of `sbx --cloud policy ls <sandbox> --json` (`sbx-cloud-policy-ls.json`,
-/// v0.46.0); a missing or mistyped field is an error, so the strict check fails closed.
+/// The `allow_networks` of `sbx --cloud policy ls <sandbox> --json` (`sbx-cloud-policy-ls.json`,
+/// the 0.55.2 shape; 0.46's `allowNetworks` is gone); a missing or mistyped field is an error, so
+/// the strict check fails closed.
 fn parse_cloud_policy_ls(json: &str) -> Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Ls {
-        #[serde(rename = "allowNetworks")]
         allow_networks: Vec<String>,
     }
     let ls: Ls = parse_json(json, "sbx --cloud policy ls --json")?;
     Ok(ls.allow_networks)
 }
 
+/// A bare array on 0.55.2 (S19 part 2).
 fn parse_template_ls(json: &str) -> Result<Vec<TemplateImage>> {
-    #[derive(Deserialize)]
-    struct Ls {
-        images: Vec<TemplateImage>,
-    }
-    let ls: Ls = parse_json(json, "sbx template ls --json")?;
-    Ok(ls.images)
+    parse_json(json, "sbx template ls --json")
 }
 
+/// `sbx ls --json` (local or `--cloud`) is a bare array on 0.55.2 (S19 part 2).
 fn parse_ls(json: &str) -> Result<Vec<SandboxInfo>> {
-    #[derive(Deserialize)]
-    struct Ls {
-        sandboxes: Vec<SandboxInfo>,
-    }
-    let ls: Ls = parse_json(json, "sbx ls --json")?;
-    Ok(ls.sandboxes)
+    parse_json(json, "sbx ls --json")
 }
 
 fn parse_ls_detailed(json: &str) -> Result<Vec<SandboxDetail>> {
-    #[derive(Deserialize)]
-    struct Ls {
-        sandboxes: Vec<SandboxDetail>,
-    }
-    let ls: Ls = parse_json(json, "sbx ls --json")?;
-    Ok(ls.sandboxes)
+    parse_json(json, "sbx ls --json")
 }
 
 /// A local create mounts the workspace and names the skills store; a cloud create has neither (S14
@@ -1063,12 +1091,35 @@ fn create_args(spec: &CreateSpec, location: Location) -> Result<Vec<OsString>> {
         (Location::Local, Some(_)) => bail!("a local sandbox takes no TTL"),
         (Location::Local, None) => {}
     }
+    // An unattended create must fail at once on a new `sbx` prompt, not wait on it (decision 342).
+    args.push("--no-input".into());
     if let Some(tag) = &spec.template {
         args.extend(["-t".into(), tag.into(), "--pull".into(), "never".into()]);
     }
     for kit in &spec.kits {
         args.push("--kit".into());
         args.push(kit.into());
+    }
+    if location == Location::Local && !spec.allow_network.is_empty() {
+        bail!(
+            "a local create takes no --allow-network: a local sandbox reads its allows from its kit \
+             (milestone 6, section 4)"
+        );
+    }
+    // One flag per host and port, so `example.org` and `example.org:443` are one.
+    let mut allows: Vec<String> = Vec::new();
+    for host in &spec.allow_network {
+        let host = if host.contains(':') {
+            host.clone()
+        } else {
+            format!("{host}:443")
+        };
+        if !allows.contains(&host) {
+            allows.push(host);
+        }
+    }
+    for host in allows {
+        args.extend(["--allow-network".into(), host.into()]);
     }
     for host in &spec.deny_network {
         args.extend(["--deny-network".into(), host.into()]);
@@ -1089,7 +1140,8 @@ fn copy_out_args(sandbox: &str, path: &str, host: &Path) -> [OsString; 3] {
 }
 
 /// A copy out that failed because the path isn't there (`sbx-cloud-cp-not-found.txt`) is
-/// [`CopyOut::Missing`]; any other failure, a refused symlink included, is an error.
+/// [`CopyOut::Missing`], as is a symlink, which `sbx` 0.55.2 answers the same way
+/// (`sbx-cloud-cp-symlink-refused.txt`); any other failure is an error.
 fn copy_out_result(success: bool, stdout: &[u8], stderr: &[u8]) -> Result<CopyOut> {
     if success {
         return Ok(CopyOut::Copied);
@@ -1147,6 +1199,7 @@ mod tests {
             kits: vec![PathBuf::from("/k/common")],
             template: None,
             deny_network: Vec::new(),
+            allow_network: Vec::new(),
             ttl: None,
         };
 
@@ -1162,6 +1215,7 @@ mod tests {
                 "8g",
                 "--skills",
                 "off",
+                "--no-input",
                 "--kit",
                 "/k/common",
                 "claude",
@@ -1176,7 +1230,9 @@ mod tests {
 mod ls_tests {
     use super::*;
 
-    /// First entry captured from `sbx ls --json` (v0.43.0); second added in the same shape.
+    /// `sbx ls --json` is a bare array on 0.55.2 (S19 part 2). The entry fields are from a 0.43.0
+    /// capture: a local entry can't be captured on 0.55.2 on this PC (decision 344), so the
+    /// second PC's checks confirm them (milestone 6, §6).
     const SBX_LS: &str = include_str!("fixtures/sbx-ls.json");
 
     #[test]
@@ -1222,6 +1278,33 @@ mod stop_tests {
             remove_args("sbxm-demo-claude"),
             ["rm", "-f", "sbxm-demo-claude"]
         );
+    }
+}
+
+#[cfg(test)]
+mod builder_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    fn builder(command: &Command) -> Option<&OsStr> {
+        command
+            .get_envs()
+            .find(|(name, _)| *name == "BUILDX_BUILDER")
+            .and_then(|(_, value)| value)
+    }
+
+    /// P4: every `sbx` call names sbxm's own buildx builder, which only kit builds read
+    /// (decision 355); the version call is one of them.
+    #[test]
+    fn every_sbx_call_local_and_cloud_names_sbxms_builder() {
+        for backend in [SbxBackend::LOCAL, SbxBackend::CLOUD] {
+            assert_eq!(builder(&backend.command()), Some(OsStr::new("sbxm")));
+            assert_eq!(
+                builder(&backend.version_command()),
+                Some(OsStr::new("sbxm"))
+            );
+        }
+        assert_eq!(crate::backend::BUILDER, "sbxm");
     }
 }
 
@@ -1436,11 +1519,12 @@ mod secret_tests {
     }
 
     /// Captured from `sbx version --json`, sbx v0.43.0.
+    /// Captured from `sbx version --json` (v0.55.2, 2026-12-09).
     const VERSION: &str = include_str!("fixtures/sbx-version.json");
 
     #[test]
     fn parses_the_client_version() {
-        assert_eq!(parse_version(VERSION).unwrap(), "0.43.0");
+        assert_eq!(parse_version(VERSION).unwrap(), "0.55.2");
     }
 
     #[test]
@@ -1456,9 +1540,8 @@ mod template_tests {
     use super::*;
     use crate::backend::TemplateImage;
 
-    /// The first four entries captured from `sbx template ls --json` (v0.46.0, 2026-10-16). The
-    /// fifth is a saved template in the shape spike S15 recorded (repository, tag, flavor and size
-    /// as reported; id and created_at made up).
+    /// Captured from `sbx template ls --json` (v0.55.2, 2026-12-09): a bare array; an assembled
+    /// kit image has a `flavor`, a kit source image has none (S19 part 2).
     const TEMPLATE_LS: &str = include_str!("fixtures/sbx-template-ls.json");
 
     #[test]
@@ -1473,6 +1556,7 @@ mod template_tests {
             kits: vec![PathBuf::from("/k/common")],
             template: Some("sbxm-dev-claude:2a9974ee6210-20261015t2210".into()),
             deny_network: Vec::new(),
+            allow_network: Vec::new(),
             ttl: None,
         };
 
@@ -1488,6 +1572,7 @@ mod template_tests {
                 "8g",
                 "--skills",
                 "readonly",
+                "--no-input",
                 "-t",
                 "sbxm-dev-claude:2a9974ee6210-20261015t2210",
                 "--pull",
@@ -1562,15 +1647,25 @@ mod template_tests {
 
         assert_eq!(images.len(), 5);
         assert_eq!(
-            images[4],
+            images[1],
             TemplateImage {
-                id: "3f1b2c4d5e6a".into(),
-                repository: "docker.io/library/sbxm-spike-s15".into(),
-                tag: "pi-1".into(),
-                flavor: "pi".into(),
-                created_at: "2026-10-16T21:04:12Z".into(),
-                size: 734_437_048,
+                id: "sha256:94e4281c9037b467161ffb81238fe0fb4b9b3dd1c963b128994682d0f07555f4"
+                    .into(),
+                repository: "docker.io/library/sbx-kit-src".into(),
+                tag: "kit-002c4b30b674".into(),
+                created_at: "2026-12-08T15:55:05Z".into(),
+                size: 7796,
             }
+        );
+        assert_eq!(images[0].size, 365_642_227);
+    }
+
+    #[test]
+    fn the_0_46_template_ls_wrapper_is_refused() {
+        let err = parse_template_ls(r#"{"images": []}"#).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("unexpected `sbx template ls --json` output"),
+            "{err:#}"
         );
     }
 
@@ -1587,6 +1682,24 @@ mod template_tests {
         );
         let silent = create_failed("s", "exit status: 1", b" \n");
         assert!(silent.ends_with("no output from sbx on stderr"), "{silent}");
+    }
+
+    /// `sbx --cloud create` with `BUILDX_BUILDER=sbxm` and no such builder (`sbx` 0.55.2,
+    /// milestone 6 slice 4, paths neutralized): sbxm points to `doctor`, which creates it
+    /// (milestone 6, section 4b).
+    #[test]
+    fn a_create_without_sbxms_builder_says_to_run_doctor() {
+        const NO_BUILDER: &str = include_str!("fixtures/sbx-cloud-create-no-builder.txt");
+
+        let error = create_failed("s", "exit status: 1", NO_BUILDER.as_bytes());
+
+        assert!(error.contains("no builder \"sbxm\" found"), "{error}");
+        assert!(
+            error.ends_with("; run `sbxm doctor`, which creates sbxm's buildx builder"),
+            "{error}"
+        );
+        let other = create_failed("s", "exit status: 1", b"ERROR: name too long");
+        assert!(!other.contains("sbxm doctor"), "{other}");
     }
 
     #[test]
@@ -1702,9 +1815,14 @@ mod template_tests {
     fn a_saved_template_is_named_as_it_was_saved() {
         let images = parse_template_ls(TEMPLATE_LS).unwrap();
 
-        assert_eq!(images[4].reference(), "sbxm-spike-s15:pi-1");
+        assert_eq!(images[1].reference(), "sbx-kit-src:kit-002c4b30b674");
+        let other = parse_template_ls(
+            r#"[{"id": "i", "repository": "docker.io/docker/sandbox-templates",
+                "tag": "claude-code-docker", "created_at": "c", "size": 1}]"#,
+        )
+        .unwrap();
         assert_eq!(
-            images[0].reference(),
+            other[0].reference(),
             "docker.io/docker/sandbox-templates:claude-code-docker"
         );
     }
@@ -1735,6 +1853,7 @@ mod policy_tests {
             kits: vec![PathBuf::from("/k/common")],
             template: None,
             deny_network: vec!["github.com".into(), "registry.npmjs.org".into()],
+            allow_network: Vec::new(),
             ttl: None,
         };
 
@@ -1854,6 +1973,7 @@ mod cloud_tests {
 
     const CLOUD_LS: &str = include_str!("fixtures/sbx-cloud-ls.json");
     const CLOUD_LS_EMPTY: &str = include_str!("fixtures/sbx-cloud-ls-empty.json");
+    const CLOUD_LS_STOPPED: &str = include_str!("fixtures/sbx-cloud-ls-stopped.json");
     const CP_NOT_FOUND: &str = include_str!("fixtures/sbx-cloud-cp-not-found.txt");
     const CP_SYMLINK: &str = include_str!("fixtures/sbx-cloud-cp-symlink-refused.txt");
 
@@ -1878,6 +1998,7 @@ mod cloud_tests {
             ],
             template: None,
             deny_network: Vec::new(),
+            allow_network: Vec::new(),
             // A cloud sandbox has a TTL, a local one none.
             ttl: workspace
                 .is_none()
@@ -1932,6 +2053,7 @@ mod cloud_tests {
                 "3h15m",
                 "--on-timeout",
                 "delete",
+                "--no-input",
                 "--kit",
                 "/k/common",
                 "--kit",
@@ -1940,6 +2062,89 @@ mod cloud_tests {
             ]
             .map(OsString::from)
         );
+    }
+
+    /// Under the account's deny-all a cloud sandbox reaches only what `--allow-network` names
+    /// (decision 361): each host after the kits, on port 443 unless it names its own.
+    #[test]
+    fn a_cloud_create_allows_each_host_after_the_kits_on_443_unless_it_names_a_port() {
+        let mut allowed = spec(None);
+        allowed.allow_network = vec!["api.anthropic.com".into(), "example.com:8080".into()];
+
+        let args = create_args(&allowed, Location::Cloud).unwrap();
+
+        assert_eq!(
+            args[args.len() - 7..],
+            [
+                "--kit",
+                "/k/harness-claude",
+                "--allow-network",
+                "api.anthropic.com:443",
+                "--allow-network",
+                "example.com:8080",
+                "claude"
+            ]
+            .map(OsString::from)
+        );
+    }
+
+    /// The values of `--allow-network` a cloud create of `hosts` gets.
+    fn allow_flags(hosts: &[&str]) -> Vec<String> {
+        let mut allowed = spec(None);
+        allowed.allow_network = hosts.iter().map(|h| (*h).to_owned()).collect();
+        let args = create_args(&allowed, Location::Cloud).unwrap();
+        args.windows(2)
+            .filter(|w| w[0] == "--allow-network")
+            .map(|w| w[1].to_string_lossy().into_owned())
+            .collect()
+    }
+
+    /// M6 review S-2: a flag per effective host and port, the first one's place kept.
+    #[test]
+    fn a_cloud_create_allows_each_effective_host_and_port_once() {
+        assert_eq!(
+            allow_flags(&["example.org", "example.org:443"]),
+            ["example.org:443"]
+        );
+        assert_eq!(
+            allow_flags(&["api.anthropic.com:443", "api.anthropic.com"]),
+            ["api.anthropic.com:443"]
+        );
+        assert_eq!(
+            allow_flags(&["example.org", "example.org:80"]),
+            ["example.org:443", "example.org:80"]
+        );
+        // A Claude task's profile hosts, then the provider's.
+        assert_eq!(
+            allow_flags(&[
+                "api.anthropic.com:443",
+                "example.org",
+                "example.org:443",
+                "example.org:80",
+                "api.anthropic.com",
+                "claude.ai",
+                "console.anthropic.com",
+            ]),
+            [
+                "api.anthropic.com:443",
+                "example.org:443",
+                "example.org:80",
+                "claude.ai:443",
+                "console.anthropic.com:443",
+            ]
+        );
+    }
+
+    /// A local sandbox keeps its network rules in its kit until the second PC checks the flags
+    /// there (milestone 6, section 4), so a local create with allows is refused, not dropped.
+    #[test]
+    fn a_local_create_with_network_allows_is_refused() {
+        let mut local = spec(Some("/work/x"));
+        local.allow_network = vec!["example.com".into()];
+
+        let err = create_args(&local, Location::Local).unwrap_err();
+
+        assert!(format!("{err:#}").contains("--allow-network"), "{err:#}");
     }
 
     #[test]
@@ -1988,14 +2193,21 @@ mod cloud_tests {
         );
     }
 
+    /// `sbx` 0.55.2 answers a copy out of a symlink as if the path weren't there
+    /// (`sbx-cloud-cp-symlink-refused.txt`, milestone 6 slice 4), so it is missing too: nothing is
+    /// written on the host. Any other failure is an error.
     #[test]
-    fn a_copy_out_of_a_missing_path_is_missing_and_a_refused_symlink_is_an_error() {
+    fn a_copy_out_of_a_missing_path_or_a_symlink_is_missing() {
         assert_eq!(
             copy_out_result(false, b"", CP_NOT_FOUND.as_bytes()).unwrap(),
             CopyOut::Missing
         );
-        let err = copy_out_result(false, CP_SYMLINK.as_bytes(), b"").unwrap_err();
-        assert!(format!("{err:#}").contains("symlink"), "{err:#}");
+        assert_eq!(
+            copy_out_result(false, b"", CP_SYMLINK.as_bytes()).unwrap(),
+            CopyOut::Missing
+        );
+        let err = copy_out_result(false, b"", b"error: connection reset").unwrap_err();
+        assert!(format!("{err:#}").contains("connection reset"), "{err:#}");
         assert_eq!(copy_out_result(true, b"", b"").unwrap(), CopyOut::Copied);
     }
 
@@ -2022,7 +2234,7 @@ mod cloud_tests {
         assert_eq!(
             parse_ls(CLOUD_LS).unwrap(),
             [SandboxInfo {
-                name: "sbxm-p2-capture".into(),
+                name: "sbxm-m6-capture".into(),
                 agent: "shell".into(),
                 status: "running".into(),
             }]
@@ -2037,21 +2249,39 @@ mod cloud_tests {
         assert_eq!(
             parse_ls_detailed(CLOUD_LS).unwrap(),
             [SandboxDetail {
-                name: "sbxm-p2-capture".into(),
+                name: "sbxm-m6-capture".into(),
                 status: "running".into(),
                 cpus: Some(2),
                 memory_mib: Some(4096),
-                expires_at: Some("2026-10-24T09:02:21.604457Z".into()),
-                created_at: Some("2026-10-24T08:02:25.656712Z".into()),
+                expires_at: Some("2026-12-10T01:34:12.431484Z".into()),
+                created_at: Some("2026-12-10T01:19:11.368035Z".into()),
+                ttl_paused: false,
             }]
         );
         assert_eq!(parse_ls_detailed(CLOUD_LS_EMPTY).unwrap(), []);
     }
 
+    // Milestone 6 slice 2 (P3): a stopped cloud sandbox has `ttl_paused: true` and no
+    // `expires_at` on 0.55.2; captured while it was still `stopping`.
+    #[test]
+    fn a_stopped_cloud_ls_entry_has_its_ttl_paused_and_no_expiry() {
+        assert_eq!(
+            parse_ls_detailed(CLOUD_LS_STOPPED).unwrap(),
+            [SandboxDetail {
+                name: "sbxm-m6-capture".into(),
+                status: "stopping".into(),
+                cpus: Some(2),
+                memory_mib: Some(4096),
+                expires_at: None,
+                created_at: Some("2026-12-10T01:19:11.368035Z".into()),
+                ttl_paused: true,
+            }]
+        );
+    }
+
     #[test]
     fn a_local_ls_entry_without_shape_or_expiry_parses_with_none() {
-        let json = r#"{"sandboxes": [{"name": "sbxm-a-claude", "agent": "claude",
-            "status": "running"}]}"#;
+        let json = r#"[{"name": "sbxm-a-claude", "agent": "claude", "status": "running"}]"#;
         assert_eq!(
             parse_ls_detailed(json).unwrap(),
             [SandboxDetail {
@@ -2061,7 +2291,17 @@ mod cloud_tests {
                 memory_mib: None,
                 expires_at: None,
                 created_at: None,
+                ttl_paused: false,
             }]
+        );
+    }
+
+    #[test]
+    fn the_0_46_ls_wrapper_is_refused() {
+        let err = parse_ls(r#"{"sandboxes": []}"#).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("unexpected `sbx ls --json` output"),
+            "{err:#}"
         );
     }
 
@@ -2315,9 +2555,10 @@ mod cloud_policy_tests {
     use super::*;
     use crate::backend::Location;
 
-    /// `sbx --cloud policy ls <name> --json` (v0.46.0, the P2 capture run).
+    /// `sbx --cloud policy ls <name> --json`: the 0.46 capture's host in the account capture's
+    /// 0.55.2 shape; a sandbox's own list is not captured on 0.55.2 yet (milestone 6 slice 4).
     const CLOUD_POLICY_LS: &str = include_str!("fixtures/sbx-cloud-policy-ls.json");
-    /// `sbx --cloud policy ls --json`, the account default: nothing allowed.
+    /// `sbx --cloud policy ls --json` (v0.55.2, 2026-12-09), the account default: nothing allowed.
     const CLOUD_POLICY_LS_GLOBAL: &str = include_str!("fixtures/sbx-cloud-policy-ls-global.json");
 
     #[test]
@@ -2359,9 +2600,9 @@ mod cloud_policy_tests {
     /// The claude agent's built-in hosts as S17 saw them, in the same shape.
     #[test]
     fn parses_a_list_of_the_claude_agents_built_in_hosts() {
-        let json = r#"{"allowNetworks": ["api.anthropic.com", "claude.ai", "console.anthropic.com",
-            "api.github.com", "github.com", "api.x.ai", "openrouter.ai"], "denyNetworks": [],
-            "mode": "deny-all"}"#;
+        let json = r#"{"mode": "deny-all", "allow_networks": ["api.anthropic.com", "claude.ai",
+            "console.anthropic.com", "api.github.com", "github.com", "api.x.ai", "openrouter.ai"],
+            "deny_networks": [], "http": []}"#;
 
         let hosts = parse_cloud_policy_ls(json).unwrap();
 
@@ -2375,8 +2616,10 @@ mod cloud_policy_tests {
     fn an_unparsable_or_incomplete_cloud_list_is_an_error() {
         for json in [
             "not json",
-            r#"{"denyNetworks": [], "mode": "deny-all"}"#,
-            r#"{"allowNetworks": "github.com"}"#,
+            r#"{"deny_networks": [], "mode": "deny-all"}"#,
+            r#"{"allow_networks": "github.com"}"#,
+            // The 0.46 key: a list in the old shape is not read as empty.
+            r#"{"allowNetworks": ["github.com"], "mode": "deny-all"}"#,
             "",
         ] {
             let err = parse_cloud_policy_ls(json).unwrap_err();
@@ -2390,5 +2633,26 @@ mod cloud_policy_tests {
         let local = SbxBackend::at(Location::Local);
         assert!(local.cloud_allowed_hosts("sb").is_err());
         assert!(local.cloud_deny_host("sb", "api.x.ai").is_err());
+        assert!(local.cloud_policy_mode().is_err());
+    }
+
+    /// The account's mode, for `doctor`'s deny-all check (milestone 6, P8): `policy ls` with no
+    /// sandbox. A list without a mode is an error, so the check fails closed.
+    #[test]
+    fn the_account_policy_mode_is_read_from_policy_ls_without_a_sandbox() {
+        assert_eq!(cloud_account_policy_ls_args(), ["policy", "ls", "--json"]);
+        assert_eq!(
+            parse_cloud_policy_mode(CLOUD_POLICY_LS_GLOBAL).unwrap(),
+            "deny-all"
+        );
+        // Made up: no capture has another mode.
+        assert_eq!(
+            parse_cloud_policy_mode(r#"{"mode": "allow-all", "allow_networks": []}"#).unwrap(),
+            "allow-all"
+        );
+        for json in ["not json", r#"{"allow_networks": []}"#, r#"{"mode": 3}"#] {
+            let err = parse_cloud_policy_mode(json).unwrap_err();
+            assert!(format!("{err:#}").contains("policy ls"), "{err:#}");
+        }
     }
 }

@@ -32,9 +32,10 @@ pub struct GlobalConfig {
     profiles_dir: Option<PathBuf>,
     #[serde(default = "default_profile_name")]
     pub default_profile: String,
-    /// Checked by `doctor`; the version sbxm was verified against when unset.
-    #[serde(default = "default_min_sbx_version")]
-    pub min_sbx_version: String,
+    /// Written by `config init` before decision 362 (6) and no longer read: the floor is
+    /// [`crate::backend::SBX_MIN`]. Still parsed so an old config loads; `doctor` warns about it.
+    #[serde(default)]
+    pub min_sbx_version: Option<toml::Value>,
     pub resources: Resources,
     /// `min_free_disk` as written; parsed into [`GlobalConfig::min_free_disk`] by
     /// [`GlobalConfig::load`] (decision 194).
@@ -62,6 +63,9 @@ pub struct GlobalConfig {
     /// by [`GlobalConfig::load`] rather than silently ignored.
     #[serde(default)]
     default_harness: Option<toml::Value>,
+    /// The file this was loaded from, for messages that name it.
+    #[serde(skip)]
+    path: PathBuf,
 }
 
 /// `antigravity_auth`: how `agy` authenticates in an interactive sandbox (`new`/`open`). Headless
@@ -99,17 +103,14 @@ fn default_profile_name() -> String {
     "default".into()
 }
 
-fn default_min_sbx_version() -> String {
-    "0.43.0".into()
-}
-
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Resources {
     pub cpus: u32,
     pub memory: String,
     /// How many commands that create a local sandbox may run on this machine at once (decision
-    /// 304); unset means no limit. Not per sandbox, so not part of any config hash.
+    /// 304); unset means no limit, 0 that this PC runs no local sandboxes (decision 353). Not per
+    /// sandbox, so not part of any config hash.
     #[serde(default, skip_serializing)]
     pub sandbox_slots: Option<u32>,
     /// How many commands that create a cloud sandbox may run on this machine at once (decisions
@@ -177,13 +178,6 @@ impl GlobalConfig {
                 )
             })?,
         };
-        if config.resources.sandbox_slots == Some(0) {
-            bail!(
-                "sandbox_slots = 0 in [resources] of {} leaves no command a sandbox; set 1 or \
-                 more, or delete the line for no limit",
-                path.display()
-            );
-        }
         if config.resources.cloud_slots == Some(0) {
             bail!(
                 "cloud_slots = 0 in [resources] of {} leaves no command a cloud sandbox; set 1 or \
@@ -194,6 +188,7 @@ impl GlobalConfig {
         config
             .profiles_dir
             .get_or_insert_with(|| config_dir.join("profiles"));
+        config.path = path;
         Ok(config)
     }
 
@@ -215,6 +210,22 @@ impl GlobalConfig {
             config_hash
         };
         Ok(hash(profile_name, &profile, &self.resources, harness))
+    }
+
+    /// Whether this PC runs no local sandboxes: `sandbox_slots = 0` (decision 353).
+    pub fn cloud_only(&self) -> bool {
+        self.resources.sandbox_slots == Some(0)
+    }
+
+    /// The refusal of anything that needs a local sandbox on a [`Self::cloud_only`] PC.
+    pub fn require_local(&self) -> Result<()> {
+        if self.cloud_only() {
+            bail!(
+                "this PC runs no local sandboxes: sandbox_slots = 0 in {}",
+                self.path.display()
+            );
+        }
+        Ok(())
     }
 
     pub fn profiles_dir(&self) -> &Path {
@@ -548,6 +559,30 @@ impl Profile {
                 );
             }
         }
+        for step in &self.setup.install {
+            check_no_kit_expression("setup.install command", &step.command, source, path)?;
+            for (key, value) in [
+                ("setup.install description", &step.description),
+                ("setup.install user", &step.user),
+            ] {
+                if let Some(value) = value {
+                    check_no_kit_expression(key, value, source, path)?;
+                }
+            }
+        }
+        for (key, hosts) in [
+            ("network.allow entry", &self.network.allow),
+            ("network.deny entry", &self.network.deny),
+        ] {
+            for host in hosts {
+                check_no_kit_expression(key, host, source, path)?;
+            }
+        }
+        if let Some(hosts) = self.template_table.as_ref().and_then(|t| t.allow.as_ref()) {
+            for host in hosts {
+                check_no_kit_expression("template.allow entry", host, source, path)?;
+            }
+        }
         Ok(())
     }
 }
@@ -716,9 +751,38 @@ fn read_instructions(
             file.display()
         );
     }
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("cannot read {}", path.display()))?;
-    Ok(Some(text))
+    let bytes = std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let label = format!("instructions.{key} file {} ({source})", path.display());
+    Ok(Some(kit_text(&label, bytes, "save it as UTF-8")?))
+}
+
+/// v3 expands `${{ ... }}` in every string of `kit.yaml`, with no escape
+/// (decision 365), so a profile string sbxm copies there must not hold one.
+fn check_no_kit_expression(key: &str, value: &str, source: &str, path: &Path) -> Result<()> {
+    if value.contains("${{") {
+        bail!(
+            "{key} in {source} contains '${{{{', which sbx reads as a kit expression; remove it \
+             from {}",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+/// `bytes` as the text a v3 kit carries the file as (decision 365): UTF-8,
+/// without `${{`, which `sbx` would expand as a kit expression. `label` names
+/// the file; `utf8_fix` says how to fix a file that isn't UTF-8.
+fn kit_text(label: &str, bytes: Vec<u8>, utf8_fix: &str) -> Result<String> {
+    let Ok(text) = String::from_utf8(bytes) else {
+        bail!("{label} is not UTF-8 text, which kits carry files as; {utf8_fix}");
+    };
+    if text.contains("${{") {
+        bail!(
+            "{label} contains '${{{{', which sbx reads as a kit expression; remove it from the \
+             file"
+        );
+    }
+    Ok(text)
 }
 
 /// `dir.join(relative)`, where `relative` must stay inside `dir`, so a
@@ -795,6 +859,9 @@ fn read_home_files(
     }
     let mut files = BTreeMap::new();
     collect_files(&root, "", &mut files)?;
+    for name in files.keys() {
+        check_no_kit_expression(&format!("home file name {name}"), name, source, file)?;
+    }
     Ok((root, files))
 }
 
@@ -815,7 +882,9 @@ fn collect_files(dir: &Path, prefix: &str, files: &mut BTreeMap<String, Vec<u8>>
         } else {
             let bytes =
                 std::fs::read(&path).with_context(|| format!("cannot read {}", path.display()))?;
-            files.insert(key, bytes);
+            let label = format!("home file {}", path.display());
+            let text = kit_text(&label, bytes, "save it as UTF-8 or remove it")?;
+            files.insert(key, text.into_bytes());
         }
     }
     Ok(())

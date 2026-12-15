@@ -221,28 +221,28 @@ fn only_claude_codex_and_antigravity_can_be_contestants() {
     ));
     assert!(
         gemini.contains("contestants[1]")
-            && gemini.contains("\"gemini\" is not a harness; use claude, codex or antigravity"),
+            && gemini.contains("\"gemini\" is not a harness; use claude or codex"),
         "{gemini}"
     );
     let pi = load_err(&format!(
         "{TASK}{CLAUDE}[[contestants]]\nharness = \"pi\"\nmodel = \"m\"\n"
     ));
     assert!(
-        pi.contains("contestants[1]") && pi.contains("pi") && pi.contains("deferred"),
+        pi.contains("contestants[1]") && pi.contains("pi") && pi.contains("follow-up #753"),
         "{pi}"
     );
     let unknown = load_err(&format!(
         "{TASK}{CLAUDE}[[contestants]]\nharness = \"emacs\"\nmodel = \"m\"\n"
     ));
     assert!(
-        unknown.contains("emacs") && unknown.contains("claude, codex or antigravity"),
+        unknown.contains("emacs") && unknown.contains("claude or codex"),
         "{unknown}"
     );
 }
 
 #[test]
 fn only_claude_codex_and_antigravity_can_judge() {
-    for (harness, needle) in [("gemini", "not a harness"), ("pi", "deferred")] {
+    for (harness, needle) in [("gemini", "not a harness"), ("pi", "follow-up #753")] {
         let err = load_err(&valid(&format!(
             "[[eval.rubric]]\nid = \"a\"\nkind = \"pass_fail\"\nweight = 1.0\n\n[eval.judge]\nharness = \"{harness}\"\nmodel = \"m\"\n"
         )));
@@ -414,7 +414,7 @@ fn a_missing_contestant_provider_secret_is_refused() {
 #[test]
 fn antigravity_needs_the_google_secret() {
     let env = Env::new();
-    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]).with_deferred_features();
 
     let err = preflight_of(&env, &format!("{TASK}{CLAUDE}{ANTIGRAVITY}"), &backend)
         .unwrap_err()
@@ -432,7 +432,7 @@ fn antigravity_needs_the_google_secret() {
 fn login_mode_still_needs_the_google_secret_for_a_run() {
     let env = Env::new();
     env.set_config("antigravity_auth = \"login\"");
-    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]).with_deferred_features();
 
     let err = preflight_of(&env, &format!("{TASK}{CLAUDE}{ANTIGRAVITY}"), &backend)
         .unwrap_err()
@@ -448,7 +448,7 @@ fn login_mode_still_needs_the_google_secret_for_a_run() {
 #[test]
 fn the_judges_provider_is_checked_even_if_no_contestant_uses_it() {
     let env = Env::new();
-    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]);
+    let backend = FakeBackend::with_secrets(&["anthropic", "openai"]).with_deferred_features();
     let body = format!(
         "{TASK}{CLAUDE}{CODEX}[[eval.rubric]]\nid = \"a\"\nkind = \"pass_fail\"\nweight = 1.0\n\n\
          [eval.judge]\nharness = \"antigravity\"\nmodel = \"gemini-3.8-flash-low\"\n"
@@ -684,7 +684,8 @@ fn unsupported_profile_settings_warn_for_each_contestant_and_the_judge() {
         "{}",
     )
     .unwrap();
-    let backend = FakeBackend::with_secrets(&["anthropic", "openai", "google"]);
+    let backend =
+        FakeBackend::with_secrets(&["anthropic", "openai", "google"]).with_deferred_features();
     let body = format!(
         "{TASK}{CLAUDE}{CODEX}[[eval.rubric]]\nid = \"a\"\nkind = \"pass_fail\"\nweight = 1.0\n\n\
          [eval.judge]\nharness = \"antigravity\"\nmodel = \"gemini-3.8-flash-low\"\n"

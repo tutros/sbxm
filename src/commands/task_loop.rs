@@ -904,6 +904,8 @@ struct Loop<'a> {
     /// `[resources] cloud_slots`: unset, the loop runs no issue in the cloud by its label (decision
     /// 317(3), issue 600).
     cloud_slots: Option<u32>,
+    /// `sandbox_slots = 0`: nothing runs locally (decision 353).
+    cloud_only: bool,
     /// Where each issue taken runs, from its labels when it was taken (issue 600): read by its
     /// `task run`; `None` (or absent) leaves it to `[sandbox] location`.
     locations: HashMap<u32, Option<Location>>,
@@ -1580,7 +1582,7 @@ impl Loop<'_> {
             }
             let labels = found.map_or(&[][..], |i| i.labels.as_slice());
             // Its location's labels (issue 600): a refusal is the issue's to fix, as above.
-            let location = match location::for_loop(labels, self.cloud_slots) {
+            let location = match location::for_loop(labels, self.cloud_slots, self.cloud_only) {
                 Ok(location) => location,
                 Err(reason) => {
                     tried.insert(number);
@@ -1649,8 +1651,11 @@ impl Loop<'_> {
     }
 
     /// Where `task fix --pr N` runs PR `pr`'s resolve or log-fix: as the task that opened it
-    /// recorded (issue 600), else as `[sandbox] location` says.
+    /// recorded (issue 600), else as `[sandbox] location` says; on a cloud-only PC in the cloud.
     fn fix_location(&self, pr: u32) -> Option<Location> {
+        if self.cloud_only {
+            return Some(Location::Cloud);
+        }
         location::recorded(&self.base_dir, &self.repo, pr)
     }
 
@@ -4464,10 +4469,12 @@ fn run_loop(
         bail!("--wait can't be used with --issue: a list of issues has an end");
     }
     let task_config = TaskConfig::load(&opts.repo_root)?;
-    let default_location = pipeline::choose_location(None, &task_config);
+    let global = GlobalConfig::load(config_dir)?;
+    check::needs_cloud_slots(&global)?;
+    let cloud_only = global.cloud_only();
+    let default_location = pipeline::location_here(&global, None, &task_config)?;
     let roles = task_config.clone();
     let settings = task_config.task_loop;
-    let global = GlobalConfig::load(config_dir)?;
     // Several children at once only with `cloud_slots` set (decision 321(5)); the local ones as
     // `sandbox_slots` allows, one when it is unset.
     let slots = global.resources.cloud_slots.map(|cloud| parallel::Slots {
@@ -4566,6 +4573,7 @@ fn run_loop(
         logged: false,
         notify,
         cloud_slots,
+        cloud_only,
         locations: HashMap::new(),
         slots,
         children: Vec::new(),
@@ -5452,7 +5460,9 @@ impl TaskSteps<'_> {
         if let Some(repo) = &self.repo {
             args.extend(["--repo".to_owned(), repo.clone()]);
         }
+        let cloud_only = GlobalConfig::load(self.config_dir).is_ok_and(|g| g.cloud_only());
         let slot = match TaskConfig::load(&self.repo_root) {
+            _ if cloud_only => location.unwrap_or(Location::Cloud),
             Ok(config) => pipeline::choose_location(location, &config),
             Err(_) => location.unwrap_or_default(),
         };
@@ -6087,14 +6097,12 @@ impl Steps for TaskSteps<'_> {
 
     fn room_for(&self, location: Option<Location>) -> Result<()> {
         let config = TaskConfig::load(&self.repo_root)?;
-        if pipeline::choose_location(location, &config) == Location::Cloud {
+        let global = GlobalConfig::load(self.config_dir)?;
+        // A cloud-only PC makes no local sandbox, so there is no room to wait for.
+        if global.cloud_only() || pipeline::choose_location(location, &config) == Location::Cloud {
             return Ok(());
         }
-        disk::require(
-            &GlobalConfig::load(self.config_dir)?,
-            self.config_dir,
-            &self.disk,
-        )
+        disk::require(&global, self.config_dir, &self.disk)
     }
 }
 

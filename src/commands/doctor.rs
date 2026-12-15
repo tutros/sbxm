@@ -3,11 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 
 use super::new;
-use crate::backend::{Location, SandboxBackend, TemplateImage};
+use crate::backend::{BUILDER, Location, SBX_MIN, SBX_TESTED, SandboxBackend, TemplateImage};
 use crate::config::{self, GlobalConfig, Profile};
 use crate::disk::{self, gib};
 use crate::harness::Harness;
@@ -15,8 +15,6 @@ use crate::run::results::parse_timestamp;
 use crate::status::cloud::{self, Cloud, Left};
 use crate::status::tasks::format_duration;
 use crate::task::config::{self as task_config, TaskConfig};
-use crate::task::pipeline::CLOUD_MIN_SBX_VERSION;
-use crate::task::record;
 use crate::{kit, project, state, template};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -42,6 +40,28 @@ pub struct Host {
     /// The folder `doctor` runs in, whose `sbxm-task.toml` says whether it is a cloud repo
     /// (P13 (a), decision 262); `None` when it can't be read.
     pub current_dir: Option<PathBuf>,
+    /// Runs `docker <args>`: its stdout, or on failure its error text (stderr, else why it
+    /// didn't start).
+    pub docker: fn(&[&str]) -> Result<String, String>,
+}
+
+/// `docker <args>` with stdin closed, for [`Host::docker`].
+fn run_docker(args: &[&str]) -> Result<String, String> {
+    let output = std::process::Command::new("docker")
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot run docker: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    if output.status.success() {
+        return Ok(stdout);
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    Err(if stderr.is_empty() {
+        format!("{} ({})", stdout.trim(), output.status)
+    } else {
+        stderr
+    })
 }
 
 impl Host {
@@ -67,6 +87,7 @@ impl Host {
                     .map_or(0, |d| d.as_secs())
             },
             current_dir: std::env::current_dir().ok(),
+            docker: run_docker,
         }
     }
 }
@@ -127,8 +148,9 @@ impl Report {
     }
 }
 
-/// Checks the setup without changing anything. The config comes first: the
-/// other checks depend on it, so they're skipped when it doesn't load.
+/// Checks the setup, changing only one thing: it creates sbxm's buildx builder when it is missing
+/// (decision 355). The config comes first: the other checks depend on it, so they're skipped when
+/// it doesn't load.
 pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Report {
     let mut report = Report::default();
     let config_path = config_dir.join("config.toml");
@@ -141,17 +163,23 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
     };
     report.pass(format!("config {}", config_path.display()));
 
+    if config.min_sbx_version.is_some() {
+        report.warn(format!(
+            "min_sbx_version in {} is ignored (sbxm needs sbx {SBX_MIN}); remove the line",
+            config_path.display()
+        ));
+    }
     let sbx_version = backend.version();
     match &sbx_version {
-        Ok(version) if older(version, &config.min_sbx_version) => report.fail(format!(
-            "sbx {version} is older than min_sbx_version {}; upgrade sbx or lower \
-             min_sbx_version in {}",
-            config.min_sbx_version,
-            config_path.display()
+        Ok(version) if older(version, SBX_MIN) => report.fail(format!(
+            "sbx {version} is older than {SBX_MIN}, the version sbxm needs; upgrade sbx"
+        )),
+        Ok(version) if older(SBX_TESTED, version) => report.warn(format!(
+            "sbx {version} is newer than {SBX_TESTED}, the newest version sbxm was tested with; \
+             if something breaks, install sbx {SBX_TESTED}"
         )),
         Ok(version) => report.pass(format!(
-            "sbx {version} (min_sbx_version {})",
-            config.min_sbx_version
+            "sbx {version} (sbxm needs {SBX_MIN}, tested up to {SBX_TESTED})"
         )),
         Err(err) => report.fail(format!("sbx version: {err:#}")),
     }
@@ -164,29 +192,92 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
         }
         Err(err) => report.fail(format!("sbx daemon: {err:#}")),
     }
+    check_docker(&mut report, host);
     check_cloud(&mut report, backend, host);
-    check_cloud_use(
-        &mut report,
-        &config.base_dir,
-        sbx_version.as_ref().ok().map(String::as_str),
-        host,
-    );
+    check_cloud_policy(&mut report, &config, &config_path, backend);
+    check_cloud_use(&mut report, host);
 
     check_base_dir(&mut report, &config.base_dir, &config_path, host);
     check_state_drive(&mut report, &config, &config_path, host);
     check_configs(&mut report, &config, &config_path, backend);
-    check_templates(
-        &mut report,
-        &config,
-        sbx_version.ok().as_deref(),
-        backend,
-        host,
-    );
+    check_templates(&mut report, &config, backend, host);
     report
 }
 
-/// The running cloud sandboxes named `sbxm-`, one line each (decision 259). A cloud that can't
-/// be read only warns (P17 (a)): a user who never uses the cloud must not see `doctor` fail.
+/// The only driver whose builds `sbx` can export as kits (S19).
+const BUILDER_DRIVER: &str = "docker-container";
+
+/// Docker's engine, which `sbx` builds v3 kits with even for a cloud sandbox, and sbxm's own
+/// buildx builder, created here when missing, never as Docker's default (decision 355).
+fn check_docker(report: &mut Report, host: &Host) {
+    match (host.docker)(&["version", "--format", "{{.Server.Version}}"]) {
+        Ok(version) => report.pass(format!(
+            "Docker engine {} answers (sbx builds kits with it)",
+            version.trim()
+        )),
+        Err(err) => {
+            report.fail(format!(
+                "Docker engine doesn't answer ({err}); start Docker Desktop: sbx builds kits on \
+                 this PC, even for cloud sandboxes"
+            ));
+            report.skip(format!(
+                "buildx builder {BUILDER}; start Docker Desktop and run `sbxm doctor` again"
+            ));
+            return;
+        }
+    }
+    match (host.docker)(&["buildx", "inspect", BUILDER]) {
+        Ok(text) => match builder_driver(&text) {
+            Some(BUILDER_DRIVER) => {
+                report.pass(format!("buildx builder {BUILDER} ({BUILDER_DRIVER})"))
+            }
+            Some(driver) => report.fail(format!(
+                "buildx builder {BUILDER} uses the {driver} driver, which can't build kits; \
+                 remove it with `docker buildx rm {BUILDER}` and run `sbxm doctor` again"
+            )),
+            None => report.fail(format!(
+                "buildx builder {BUILDER} can't be read (no driver in its details); check \
+                 `docker buildx inspect {BUILDER}`"
+            )),
+        },
+        Err(err) if err.contains(&format!("no builder \"{BUILDER}\" found")) => {
+            let create = [
+                "buildx",
+                "create",
+                "--name",
+                BUILDER,
+                "--driver",
+                BUILDER_DRIVER,
+            ];
+            match (host.docker)(&create) {
+                Ok(_) => report.pass(format!(
+                    "created buildx builder {BUILDER} ({BUILDER_DRIVER}); Docker's default \
+                     builder is unchanged"
+                )),
+                Err(err) => report.fail(format!(
+                    "cannot create buildx builder {BUILDER} ({err}); run `docker {}`",
+                    create.join(" ")
+                )),
+            }
+        }
+        Err(err) => report.fail(format!(
+            "buildx builder {BUILDER} can't be read ({err}); check `docker buildx inspect \
+             {BUILDER}`"
+        )),
+    }
+}
+
+/// The `Driver:` value of `docker buildx inspect`'s output.
+fn builder_driver(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Driver:"))
+        .map(str::trim)
+}
+
+/// The cloud sandboxes named `sbxm-`, one line each (decision 259). A cloud that can't be read
+/// only warns (P17 (a)): a user who never uses the cloud must not see `doctor` fail. A stopped one
+/// never expires (milestone 6, P3): a warning with the command that removes it; `doctor` removes
+/// nothing.
 fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
     match cloud::read(backend) {
         Cloud::Sandboxes(sandboxes) => {
@@ -196,13 +287,22 @@ fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
                     Left::Secs(secs) => format!("{} left", format_duration(secs)),
                     Left::Expiring => "expiring".to_owned(),
                     Left::Unknown => "expiry unknown".to_owned(),
+                    Left::Never => cloud::NEVER.to_owned(),
                 };
-                report.pass(format!(
+                let line = format!(
                     "cloud sandbox {}: {}, {}, {left}",
                     sandbox.name,
                     sandbox.status,
                     cloud::shape(sandbox)
-                ));
+                );
+                if sandbox.ttl_paused {
+                    report.warn(format!(
+                        "{line}; remove it once its work is saved with `sbx --cloud rm {}`",
+                        sandbox.name
+                    ));
+                } else {
+                    report.pass(line);
+                }
             }
         }
         Cloud::Unreadable(error) => report.warn(format!(
@@ -212,41 +312,49 @@ fn check_cloud(report: &mut Report, backend: &dyn SandboxBackend, host: &Host) {
     }
 }
 
-/// When the cloud is in use, the `sbx` version it needs (P12), and a cloud repo's sandbox gates
-/// that name `/tmp` (P13 (a) with (i), decision 262). The cloud is in use when the current
-/// directory's `sbxm-task.toml` says `location = "cloud"` or a task record runs in the cloud. The
-/// file is read only for this: one that doesn't load is left to the `task` commands to report,
-/// and so is a task record that doesn't load.
-fn check_cloud_use(report: &mut Report, base_dir: &Path, sbx_version: Option<&str>, host: &Host) {
+/// The cloud account's network mode must be deny-all (milestone 6, P8): sbxm's per-sandbox
+/// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC whose loop
+/// runs no cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
+fn check_cloud_policy(
+    report: &mut Report,
+    config: &GlobalConfig,
+    config_path: &Path,
+    backend: &dyn SandboxBackend,
+) {
+    const WHAT: &str = "cloud account network policy";
+    if config.resources.cloud_slots.is_none() {
+        report.skip(format!(
+            "{WHAT}: cloud_slots isn't set in [resources] of {}, so the loop runs no cloud tasks; \
+             set it to check that the account is deny-all, or check by hand with \
+             `sbx --cloud policy ls --json`",
+            config_path.display()
+        ));
+        return;
+    }
+    match backend.located(Location::Cloud).cloud_policy_mode() {
+        Ok(mode) if mode == "deny-all" => report.pass(format!("{WHAT} is deny-all")),
+        Ok(mode) => report.fail(format!(
+            "{WHAT} is {mode}, not deny-all, so cloud sandboxes reach hosts sbxm never allowed; \
+             set it with `sbx --cloud policy init deny-all` (it applies to every cloud sandbox \
+             of the account)"
+        )),
+        Err(err) => report.fail(format!(
+            "{WHAT} can't be read ({err:#}); check `sbx --cloud policy ls --json`, or log in \
+             with `sbx login`"
+        )),
+    }
+}
+
+/// A cloud repo's sandbox gates that name `/tmp` (P13 (a) with (i), decision 262): the current
+/// directory's `sbxm-task.toml` says `location = "cloud"`. The file is read only for this: one
+/// that doesn't load is left to the `task` commands to report. The cloud's own `sbx` floor went
+/// into the single one (decision 362 (6)).
+fn check_cloud_use(report: &mut Report, host: &Host) {
     let cloud_repo = host.current_dir.as_deref().and_then(|dir| {
         let path = dir.join(task_config::FILE_NAME);
         let config = TaskConfig::load(dir).ok()?;
         (config.sandbox.location == Location::Cloud).then_some((path, config))
     });
-    let reason = match &cloud_repo {
-        Some((path, _)) => Some(format!("{} has location = \"cloud\"", path.display())),
-        // Each record is read on its own, so one that doesn't load hides no other.
-        None => {
-            let mut tasks: Vec<_> = record::task_folders(base_dir)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|dir| record::read(&dir.join("task.json")).ok())
-                .collect();
-            record::sort(&mut tasks);
-            tasks
-                .into_iter()
-                .find(|task| task.location == Location::Cloud)
-                .map(|task| format!("task {} runs in the cloud", task.id))
-        }
-    };
-    if let (Some(version), Some(reason)) = (sbx_version, reason)
-        && older(version, CLOUD_MIN_SBX_VERSION)
-    {
-        report.warn(format!(
-            "sbx {version} is older than {CLOUD_MIN_SBX_VERSION}, the version a cloud task \
-             needs (the cloud is in use: {reason}); upgrade sbx"
-        ));
-    }
     let Some((path, config)) = cloud_repo else {
         return;
     };
@@ -273,44 +381,14 @@ fn names_tmp(command: &str) -> bool {
 
 /// A template is listed with its size and age (decision 205(c)) and warned about when its image
 /// is gone, its profile's build part changed or it is over [`MAX_TEMPLATE_DAYS`] old (decision
-/// 203); only an `sbx` below the template minimum fails, and only when a profile has
-/// `[template]` (decision 213).
+/// 203). Templates' own `sbx` floor went into the single one (decision 362 (6)).
 fn check_templates(
     report: &mut Report,
     config: &GlobalConfig,
-    sbx_version: Option<&str>,
     backend: &dyn SandboxBackend,
     host: &Host,
 ) {
     let profiles_dir = config.profiles_dir();
-    let with_template: Vec<String> = profile_names(profiles_dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|name| Profile::load(profiles_dir, name).is_ok_and(|p| p.template.is_some()))
-        .collect();
-    if let (Some(version), false) = (sbx_version, with_template.is_empty()) {
-        if older(version, template::MIN_SBX_VERSION) {
-            let quoted: Vec<String> = with_template.iter().map(|n| format!("'{n}'")).collect();
-            let (who, them) = match quoted.len() {
-                1 => (format!("profile {} has", quoted[0]), "the profile"),
-                _ => (
-                    format!("profiles {} have", quoted.join(", ")),
-                    "those profiles",
-                ),
-            };
-            report.fail(format!(
-                "sbx {version} is older than {}, the version templates need ({who} \
-                 [template]); upgrade sbx, or remove [template] from {them}",
-                template::MIN_SBX_VERSION
-            ));
-        } else {
-            report.pass(format!(
-                "sbx {version} (templates need {})",
-                template::MIN_SBX_VERSION
-            ));
-        }
-    }
-
     let records = match template::records(&config.base_dir) {
         Ok(records) if records.is_empty() => return,
         Ok(records) => records,
@@ -319,6 +397,13 @@ fn check_templates(
             return;
         }
     };
+    let deferred = !backend.runs_deferred_features();
+    if deferred {
+        report.warn(format!(
+            "templates are not on sbx 0.55 yet; follow-up #{}",
+            template::FOLLOW_UP,
+        ));
+    }
     let images = match backend.template_ls() {
         Ok(images) => Some(images),
         Err(err) => {
@@ -339,47 +424,88 @@ fn check_templates(
             gib(record.size_bytes),
             age.map_or("?".to_owned(), format_duration)
         ));
-        let flag = match harness {
-            Harness::Claude => String::new(),
-            other => format!(" --harness {}", other.as_str()),
-        };
-        let warm = if record.warm { " --warm <repo>" } else { "" };
-        let rebuild = format!("rebuild it with `sbxm template build {profile_name}{flag}{warm}`");
         if images
             .as_ref()
             .is_some_and(|images| !images.iter().any(|t| t.reference() == *tag))
         {
-            report.warn(format!(
-                "template {tag}: image missing; rebuild it with `sbxm template build \
-                 {profile_name}{flag}{warm}` or remove the record with `sbxm template rm \
-                 {profile_name}{flag}`"
-            ));
+            if deferred {
+                report.warn(format!("template {tag}: image missing"));
+            } else {
+                let flag = match harness {
+                    Harness::Claude => String::new(),
+                    other => format!(" --harness {}", other.as_str()),
+                };
+                let warm = if record.warm { " --warm <repo>" } else { "" };
+                report.warn(format!(
+                    "template {tag}: image missing; rebuild it with `sbxm template build \
+                     {profile_name}{flag}{warm}` or remove the record with `sbxm template rm \
+                     {profile_name}{flag}`"
+                ));
+            }
         }
         match Profile::load(profiles_dir, profile_name) {
             Err(err) => report.warn(format!(
                 "template {tag}: profile '{profile_name}' doesn't load, so sbxm can't tell \
                  whether the template is stale ({err:#})"
             )),
-            Ok(profile) if profile.template.is_none() => report.warn(format!(
-                "template {tag}: profile '{profile_name}' no longer has [template]; remove the \
-                 template with `sbxm template rm {profile_name}{flag}`"
-            )),
+            Ok(profile) if profile.template.is_none() => {
+                if deferred {
+                    report.warn(format!(
+                        "template {tag}: profile '{profile_name}' no longer has [template]"
+                    ));
+                } else {
+                    let flag = match harness {
+                        Harness::Claude => String::new(),
+                        other => format!(" --harness {}", other.as_str()),
+                    };
+                    report.warn(format!(
+                        "template {tag}: profile '{profile_name}' no longer has [template]; \
+                         remove the template with `sbxm template rm {profile_name}{flag}`"
+                    ));
+                }
+            }
             Ok(profile)
                 if kit::template_hash(&profile, *harness, record.warm) != record.template_hash =>
             {
-                report.warn(format!(
-                    "template {tag} is stale: profile '{profile_name}' changed its install steps, \
-                     build allow list or harness kit since it was built; {rebuild}"
-                ))
+                if deferred {
+                    report.warn(format!(
+                        "template {tag} is stale: profile '{profile_name}' changed its install \
+                         steps, build allow list or harness kit since it was built"
+                    ));
+                } else {
+                    let flag = match harness {
+                        Harness::Claude => String::new(),
+                        other => format!(" --harness {}", other.as_str()),
+                    };
+                    let warm = if record.warm { " --warm <repo>" } else { "" };
+                    report.warn(format!(
+                        "template {tag} is stale: profile '{profile_name}' changed its install \
+                         steps, build allow list or harness kit since it was built; rebuild it \
+                         with `sbxm template build {profile_name}{flag}{warm}`"
+                    ));
+                }
             }
             Ok(_) => {}
         }
         if let Some(age) = age.filter(|age| *age > MAX_TEMPLATE_DAYS * DAY) {
-            report.warn(format!(
-                "template {tag} is {} old, and its agent is frozen at the version it was saved \
-                 with; {rebuild}",
-                format_duration(age)
-            ));
+            if deferred {
+                report.warn(format!(
+                    "template {tag} is {} old, and its agent is frozen at the version it was \
+                     saved with",
+                    format_duration(age)
+                ));
+            } else {
+                let flag = match harness {
+                    Harness::Claude => String::new(),
+                    other => format!(" --harness {}", other.as_str()),
+                };
+                let warm = if record.warm { " --warm <repo>" } else { "" };
+                report.warn(format!(
+                    "template {tag} is {} old, and its agent is frozen at the version it was \
+                     saved with; rebuild it with `sbxm template build {profile_name}{flag}{warm}`",
+                    format_duration(age)
+                ));
+            }
         }
     }
     let templates = format!(
@@ -399,7 +525,8 @@ fn check_templates(
         None => {
             let total = records.iter().map(|(_, _, r)| r.size_bytes).sum();
             report.pass(format!(
-                "{templates}, {} in total (previous images not counted: sbx template ls failed)",
+                "{templates}, {} in total (previous images not counted: sbx template ls \
+                 failed)",
                 gib(total)
             ));
         }
@@ -457,6 +584,7 @@ fn check_configs(
     let mut stored = None;
     for name in names {
         let result = Profile::load(profiles_dir, &name).and_then(|profile| {
+            template::check_strict(&name, &profile, backend)?;
             // Until a profile names its harnesses, Claude stands in (decision 71).
             check_sandbox(
                 &name,
@@ -466,10 +594,19 @@ fn check_configs(
                 None,
                 backend,
                 &mut stored,
-            )
+            )?;
+            Ok(profile.reference_instructions.is_some())
         });
         match result {
-            Ok(()) => report.pass(format!("profile '{name}'")),
+            Ok(reference) => {
+                report.pass(format!("profile '{name}'"));
+                if reference {
+                    report.warn(format!(
+                        "profile '{name}': {} (issue #748); remove it to silence this",
+                        crate::harness::REFERENCE_UNDELIVERED
+                    ));
+                }
+            }
             Err(err) => report.fail(format!("profile '{name}': {err:#}")),
         }
     }
@@ -501,6 +638,7 @@ fn check_configs(
             let result = Profile::load(profiles_dir, &profile_name)
                 .and_then(|p| p.with_project(&metadata_dir))
                 .and_then(|p| {
+                    template::check_strict(&profile_name, &p, backend)?;
                     check_sandbox(
                         &profile_name,
                         &p,
@@ -509,10 +647,19 @@ fn check_configs(
                         Some(&metadata_dir),
                         backend,
                         &mut stored,
-                    )
+                    )?;
+                    Ok(p.reference_instructions.is_some())
                 });
             match result {
-                Ok(()) => report.pass(label),
+                Ok(reference) => {
+                    report.pass(label.clone());
+                    if reference {
+                        report.warn(format!(
+                            "{label}: {} (issue #748); remove it to silence this",
+                            crate::harness::REFERENCE_UNDELIVERED
+                        ));
+                    }
+                }
                 Err(err) => report.fail(format!("{label}: {err:#}")),
             }
         }
@@ -532,10 +679,34 @@ fn check_sandbox(
 ) -> Result<()> {
     let services = &profile.secrets.services;
     if !services.is_empty() {
+        // A cloud-only PC's sandboxes get the cloud's secrets, not this machine's (issue 751).
+        let cloud = config.cloud_only();
         if stored.is_none() {
-            *stored = Some(backend.secret_services()?);
+            *stored = Some(if cloud {
+                backend
+                    .located(Location::Cloud)
+                    .secret_services()
+                    .context("cannot list the cloud's secrets; check `sbx --cloud secret ls`")?
+            } else {
+                backend.secret_services()?
+            });
         }
-        new::require_secrets(services, stored.as_deref().unwrap_or_default())?;
+        let stored = stored.as_deref().unwrap_or_default();
+        if !cloud {
+            new::require_secrets(services, stored)?;
+        } else if let Some(missing) = services.iter().find(|s| !stored.contains(s)) {
+            if crate::task::pipeline::CLOUD_OAUTH_PROVIDERS.contains(&missing.as_str()) {
+                bail!(
+                    "the cloud has no global '{missing}' secret (secrets.services); store it \
+                     with `sbx secret set {missing} --oauth --cloud`"
+                );
+            } else {
+                bail!(
+                    "the cloud has no global '{missing}' secret (secrets.services), and only \
+                     the anthropic and openai OAuth logins can be stored there (decision 262(f))"
+                );
+            }
+        }
     }
     static RUN: AtomicUsize = AtomicUsize::new(0);
     let root = std::env::temp_dir().join(format!(

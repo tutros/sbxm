@@ -1,44 +1,43 @@
-{
-  "images": [
-    {
-      "id": "549730947ed8",
-      "repository": "docker.io/docker/sandbox-templates",
-      "tag": "claude-code-docker",
-      "flavor": "claude-code-docker",
-      "created_at": "2026-09-23T17:59:07Z",
-      "size": 936766510
-    },
-    {
-      "id": "8b4cd0a46c8b",
-      "repository": "docker.io/docker/sandbox-templates",
-      "tag": "codex-docker",
-      "flavor": "codex-docker",
-      "created_at": "2026-08-26T12:58:18Z",
-      "size": 1346987464
-    },
-    {
-      "id": "0c5e071e46f0",
-      "repository": "docker.io/sbx/antigravity-image",
-      "tag": "latest",
-      "flavor": "antigravity",
-      "created_at": "2026-10-08T14:31:45Z",
-      "size": 662096934
-    },
-    {
-      "id": "a55863051b7c",
-      "repository": "docker.io/sbx/pi-image",
-      "tag": "latest",
-      "flavor": "pi",
-      "created_at": "2026-10-16T05:10:10Z",
-      "size": 656036557
-    },
-    {
-      "id": "3f1b2c4d5e6a",
-      "repository": "docker.io/library/sbxm-spike-s15",
-      "tag": "pi-1",
-      "flavor": "pi",
-      "created_at": "2026-10-16T21:04:12Z",
-      "size": 734437048
-    }
-  ]
-}
+[
+  {
+    "id": "sha256:69224bbdd264f9394c8dc52c2cbe70dbb789bed52599953dabaed0e29fa38c0e",
+    "repository": "docker.io/library/sandbox-kit-assembled",
+    "tag": "1a66d013ada5cb61",
+    "digest": "sha256:69224bbdd264f9394c8dc52c2cbe70dbb789bed52599953dabaed0e29fa38c0e",
+    "flavor": "claude",
+    "created_at": "2026-12-09T11:08:23Z",
+    "size": 365642227
+  },
+  {
+    "id": "sha256:94e4281c9037b467161ffb81238fe0fb4b9b3dd1c963b128994682d0f07555f4",
+    "repository": "docker.io/library/sbx-kit-src",
+    "tag": "kit-002c4b30b674",
+    "digest": "sha256:94e4281c9037b467161ffb81238fe0fb4b9b3dd1c963b128994682d0f07555f4",
+    "created_at": "2026-12-08T15:55:05Z",
+    "size": 7796
+  },
+  {
+    "id": "sha256:e7b2d8a40134ac70baf3f6ae2c9441caef98c6aa1c8277ec68486e2dd1f0195a",
+    "repository": "docker.io/library/sbx-kit-src",
+    "tag": "kit-260a6e7053ec",
+    "digest": "sha256:e7b2d8a40134ac70baf3f6ae2c9441caef98c6aa1c8277ec68486e2dd1f0195a",
+    "created_at": "2026-12-08T16:07:17Z",
+    "size": 3068
+  },
+  {
+    "id": "sha256:40d2ddb293f6f555d34b8cf6c90bf389e18c23e1471ae0e5a9e2b21a539acb8f",
+    "repository": "docker.io/library/sbx-kit-src",
+    "tag": "kit-5194b8b63e65",
+    "digest": "sha256:40d2ddb293f6f555d34b8cf6c90bf389e18c23e1471ae0e5a9e2b21a539acb8f",
+    "created_at": "2026-11-24T04:35:48Z",
+    "size": 3320
+  },
+  {
+    "id": "sha256:c362c70183cf83f71cff0dba8d238efcc74ebc448089941e4e5d49b4d78c63d2",
+    "repository": "docker.io/library/sbx-kit-src",
+    "tag": "kit-e6024c60e353",
+    "digest": "sha256:c362c70183cf83f71cff0dba8d238efcc74ebc448089941e4e5d49b4d78c63d2",
+    "created_at": "2026-12-08T15:55:22Z",
+    "size": 6895
+  }
+]

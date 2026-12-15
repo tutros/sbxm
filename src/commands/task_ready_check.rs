@@ -111,6 +111,8 @@ pub fn run_judged(
     if opts.json {
         bail!("--judge doesn't go with --json");
     }
+    // The judge runs in a local sandbox (decision 353).
+    crate::config::GlobalConfig::load(&judge.config_dir)?.require_local()?;
     let (repo, issue) = read_issue(opts, github)?;
     let ready = print_rules(opts, &repo, &issue, github, out)?;
     let inputs = ready_judge::gather(&repo, github, &issue)?;

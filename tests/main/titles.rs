@@ -545,6 +545,7 @@ fn a_tasks_sandbox_names_its_owner_with_the_title() {
         memory_mib: None,
         expires_at: None,
         created_at: None,
+        ttl_paused: false,
     };
     let local = Local::Sandboxes(vec![
         sandbox("sbxm-task-issue-41-claude"),

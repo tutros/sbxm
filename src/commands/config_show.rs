@@ -71,9 +71,6 @@ pub fn render(config_dir: &Path, project: Option<&str>, options: &Options) -> Re
         for (name, spec) in kits {
             out += &format!("\n# kit: {name}\n");
             out += &spec.yaml()?;
-            for path in spec.home_paths() {
-                out += &format!("# files/home/{path}\n");
-            }
         }
     }
     Ok(out)

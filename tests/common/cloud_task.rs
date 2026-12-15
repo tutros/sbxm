@@ -16,8 +16,8 @@ pub const CLEAN: &str = "Must-fix findings: 0\n\nRisk: low\n\nNothing found.\n";
 pub const ONE: &str = "Must-fix findings: 1\n\nRisk: low\n\n## Must fix\n\n### M-1 - a.txt:1 does the \
                    wrong thing.\n";
 
-/// The cloud minimum (P12).
-pub const CLOUD_MIN: &str = "0.46.0";
+/// The cloud minimum (P12), now the one floor (decision 362 (6)).
+pub const CLOUD_MIN: &str = sbxm::backend::SBX_MIN;
 
 pub fn identity() -> sbxm::task::repo::Identity {
     sbxm::task::repo::Identity {

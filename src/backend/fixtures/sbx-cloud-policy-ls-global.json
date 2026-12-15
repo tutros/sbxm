@@ -1,5 +1,6 @@
 {
-  "allowNetworks": [],
-  "denyNetworks": [],
-  "mode": "deny-all"
+  "mode": "deny-all",
+  "allow_networks": [],
+  "deny_networks": [],
+  "http": []
 }

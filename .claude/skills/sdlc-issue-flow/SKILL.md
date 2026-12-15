@@ -41,8 +41,8 @@ build sbxm tasks run with (a machine's own wrapper; never a fresh `cargo run`).
 - Decision 331: **overlap is handled after the work, by the loop.** A task whose changed files overlap an open loop
   PR, a running resolve or fix, or another task already in review waits after its gates and before its review, then
   merges the base and runs its gates again before its one review. Decision 296's manual check stays for issues run by
-  hand. A `**Files:**` line in the body is advice only. Once `sbxm task ready-check` exists, run it on each issue
-  before labelling.
+  hand. A `**Files:**` line in the body is advice only. Run `<sbxm> task ready-check` on each issue before
+  labelling.
 - Decision 295: **re-check a `ready-for-worker` issue right before its task starts** (and before an unattended
   list): read the body back whole; check every file, function, flag and behavior it names against today's `main`;
   list the PRs merged since it was labeled that touch its area (`gh pr list --state merged --search
@@ -66,7 +66,8 @@ build sbxm tasks run with (a machine's own wrapper; never a fresh `cargo run`).
   `min_free_disk` (about 19 GiB per worker in milestone 4, 2026-10-30 retro; issue 343's worker took about 15 GB on
   2026-10-31 and its sandbox went read-only). Free it by removing finished workers' sandboxes (stage 4), never by
   moving `sbx` state.
-- Local templates (G1): a strict template is stale when the profile changed since it was built; rebuild it:
+- Local templates (G1), while profiles have a `[template]` section (decision 369 took it out of `sbxm-dev` for `sbx`
+  0.55): a strict template is stale when the profile changed since it was built; rebuild it:
   `<sbxm> template build <profile> --harness <h> --warm <a clean checkout of main>`, one harness at a time (after a
   profile change, `just deploy-profiles` first). When only `main`'s lock files changed, the first task rebuilds it
   from `main` by itself (decision 290, about 4.5 min per harness). A task whose own branch changes `Cargo.lock`
@@ -88,8 +89,9 @@ build sbxm tasks run with (a machine's own wrapper; never a fresh `cargo run`).
 
 ## 5. Review loop
 
-- Stop at the first round with 0 must-fix (decision 274). After 2 rounds that still have must-fix, stop and ask
-  the user. A fix round hands back what it can't verify or settle (decision 272): that is the user's question.
+- Stop at the first round with 0 must-fix (decision 274). After 3 rounds in a row that still have must-fix,
+  stop and ask the user whether the scope or the design needs rethinking (decision 370). A fix round hands back what
+  it can't verify or settle (decision 272): that is the user's question.
 - Fix rounds run in the sandbox (`<sbxm> task resume --issue N --rounds N`), not by hand. A hand fix ticks the
   boxes it meets in the PR's review comment, names the commit, and gets a narrow re-review (decision 251).
 

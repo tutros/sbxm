@@ -211,15 +211,22 @@ fn stopped_ready(f: &Fixture, spec: &Path, id: &str) {
 
 /// Asserts `message` is the refusal of the ambiguous create of `name` (decision 268): it names
 /// the sandbox, says sbxm can't tell whether it made it, gives the manual `sbx --cloud` commands
-/// and the TTL, and how to tell sbxm it's handled (`then`).
+/// and how to tell sbxm it's handled (`then`). The TTL deletes only a running sandbox: a stopped
+/// one never expires (decision 362, P3), and `sbxm doctor` lists those.
 fn assert_ambiguous(message: &str, name: &str, then: &str) {
+    assert!(
+        !message.contains("TTL deletes the sandbox eventually"),
+        "unconditional expiry advice in: {message}"
+    );
     for part in [
         format!("cloud sandbox {name}"),
         "can't tell whether it made".to_owned(),
         "`sbx --cloud ls`".to_owned(),
         format!("`sbx --cloud rm {name} -f`"),
         format!("`sbx --cloud secret rm <service> --sandbox {name} -f`"),
-        "TTL".to_owned(),
+        "TTL deletes it only while it runs".to_owned(),
+        "a stopped one never expires".to_owned(),
+        "`sbxm doctor`".to_owned(),
         then.to_owned(),
     ] {
         assert!(message.contains(&part), "{part:?} missing from: {message}");
@@ -707,6 +714,7 @@ fn start_with_secrets(
             worker_harness: None,
             worker_model: None,
             time_limit: None,
+            reviewer_harness: None,
             reviewer_time_limit: None,
             profile: None,
             base: options.base,

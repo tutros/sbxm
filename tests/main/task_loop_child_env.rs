@@ -22,8 +22,8 @@ fn fake_sbx(dir: &Path) -> std::path::PathBuf {
          \"{sbxm}\" config profiles-dir > \"{captured}\" 2>/dev/null\n\
          printf '%s' \"${LOG_ENV}\" > \"{seen}\"\n\
          case \"$*\" in\n\
-         *version*) echo '{{\"client\":{{\"version\":\"v0.46.0\"}}}}';;\n\
-         *) echo '{{\"sandboxes\":[]}}';;\n\
+         *version*) echo '{{\"client\":{{\"version\":\"v0.55.2\"}}}}';;\n\
+         *) echo '[]';;\n\
          esac\n",
         sbxm = env!("CARGO_BIN_EXE_sbxm"),
         captured = dir.join("captured").display(),
@@ -32,6 +32,7 @@ fn fake_sbx(dir: &Path) -> std::path::PathBuf {
     let sbx = bin.join("sbx");
     std::fs::write(&sbx, script).unwrap();
     std::fs::set_permissions(&sbx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::fake_docker_down(&bin);
     bin
 }
 

@@ -6,7 +6,7 @@ Pi or Antigravity) gets its own sandbox for it, built with your network allowlis
 and setup steps.
 
 sbxm enforces nothing itself: `sbx` does the isolation, the deny-by-default egress proxy and secret injection. sbxm
-turns your config into `sbx` kits, passes them to `sbx create`, and remembers what each sandbox was built from, so it
+turns your config into v3 `sbx` kits, passes them to `sbx create`, and remembers what each sandbox was built from, so it
 can tell you when the config has changed since.
 
 For how the commands fit together (sandboxes, comparisons, working on GitHub issues), with use cases, see
@@ -14,10 +14,10 @@ For how the commands fit together (sandboxes, comparisons, working on GitHub iss
 
 ## Requirements
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) with `sbx` **0.43.0 or newer**, logged in
-  (`sbx login`). Prebuilt templates (see *Templates*) need `sbx` **0.46.0 or newer**; that minimum only applies to
-  a profile with `[template]`. `sbxm task` sandboxes in Docker Cloud Sandboxes also need `sbx` **0.46.0 or newer**,
-  logged in to the cloud; that minimum only applies to a cloud task (see *Running tasks in Docker Cloud Sandboxes*).
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/), running, with `sbx` **0.55.2 or newer**, logged in
+  (`sbx login`). 0.55.2 is the one minimum, for every command, and also the newest version sbxm was tested with:
+  `sbxm doctor` fails an older `sbx` and warns about a newer one. `sbx` builds sbxm's kits on your machine, even for a
+  cloud sandbox (see *Kits and the cloud*).
 - The secrets your agents need, stored in `sbx` (sbxm only names them): for example `sbx secret set anthropic`.
 - [Rust](https://rustup.rs/) to build sbxm. [`just`](https://github.com/casey/just) is optional, for the recipes in
   the `justfile`.
@@ -71,7 +71,7 @@ What a command prints is best-effort (issue 667): if its screen goes away (a clo
 | `sbxm rm <project> --harness h` | Removes the sandbox and sbxm's record of it. The workspace is kept. |
 | `sbxm rm <project> --purge [--yes]` | Removes **every** sandbox of the project, then deletes the workspace and its metadata, after you confirm the exact paths. Without a terminal it needs `--yes`. Can't be combined with `--harness`. |
 | `sbxm run init [path]` | Writes a starter run-config for a comparison (default `./run.toml`): two contestants (Claude and Codex) live, an Antigravity one commented out, and commented examples for checks, a rubric and a judge. The file is valid as written. Refuses to overwrite. |
-| `sbxm run <config> [--no-wait]` | Runs a comparison: checks the run-config and that every needed secret is stored in `sbx` (each contestant's provider, the judge's, and the profiles' `secrets.services`), builds and validates the kits, then gives each (contestant, repeat) pair its own throwaway sandbox. A contestant can set its own `profile`; otherwise `[run].profile` (or your `default_profile`) applies, and the judge uses the run's. Contestants of a repeat run in parallel; repeats run one after another. Each sandbox is removed afterwards, even after an error; the workspaces stay under `<base_dir>/runs/<run-id>/<contestant>/<repeat>/`. Prints the run ID and one line per pair, naming the contestant as `<harness> (<model>)` (completed, timed out or failed). Everything still prints and saves the same way whether or not a pair errored; only at the very end, if any pair's line says `error` (sbxm couldn't run the contestant at all: seeding, sandbox creation or the exec itself, as opposed to one that ran and timed out or whose harness failed), the run fails: `Error: <n> of <m> contestant runs ended in error` on stderr and exit code 1, like any failing command (decision 181). With `task.seed`, each contestant gets its own copy of the seed as a fresh git repo with one baseline commit (the seed's history and remotes are dropped); without it, an empty plain folder. Each pair's diff (everything the contestant changed or added, even if it committed) is captured before its sandbox is removed. Each pair's results are saved the moment it finishes under `<base_dir>\.sbxm\runs\<run-id>\<contestant>\<repeat>\` (`answer.md`, `diff.patch`, `transcript.jsonl`, `result.json`), next to `run.json` (the run's identity: config hashes, profile, `sbx` version, times, and for each (profile, harness) pair the exact template tag its sandboxes were created from, or `null` when they were built with the install steps) and a copy of the run-config; `run.json` gets `completed_at` only once everything is saved. `run.log` in the same folder is a copy of what the run printed, screen output and warnings alike (decision 170): the lines printed before the folder existed, then every later one, and a failed run's final error worded as on screen, each stamped with the time and the part of the run it came from (`preflight`, `pairs`, `judge`, `cosine`, `jev` or `results`), under the same header line as a task's `run.log` (the command line, the `sbxm` executable and its SHA-256, the commit if the build knows it, the process id); values that look like API keys or tokens are masked, and it does not hold the `sbx` child process's own output. If it can't be written, the run goes on and prints one `warning: cannot write <path>: <cause>`; if a later write succeeds, the log still starts with its header and the lines printed before the folder existed (lines printed while it could not be written are not kept). Any `[[eval.checks]]` run inside each contestant's sandbox after its agent finishes (and after its diff is taken), as `sh -c <command>` with a time limit enforced inside the sandbox; exit code 0 passes. The verdicts are saved in `evals.json` next to the pair's other files and summarised on the pair's line (`; checks 2/3 passed`). With `[eval.judge]` and a rubric, an LLM judge then scores the contestants: after all pairs are done, once per repeat, in its own throwaway sandbox, it sees each contestant's answer and diff under an anonymous label (A, B, ...) and scores every rubric criterion (`pass_fail` or a `scale` of levels). A judge from the same provider as a contestant is allowed, with a warning. Verdicts are saved in each pair's `evals.json` and per repeat in `judge/<repeat>/judge.json` (the label mapping); a judge that fails is warned about and doesn't fail the run. The contestants are then ranked: each criterion is 0 to 1, a contestant's score is the weighted mean over the criteria the judge scored (criteria it skipped are listed, never counted as 0), repeats are averaged, equal scores share a rank, and executable checks are shown alongside without changing the score. The ranking is printed before the last line, `Results: <folder>`. With `[eval.cosine]`, once every pair of a repeat is done, each contestant's non-empty text answer is compared with every other's using a local sentence-embedding model (`fastembed`, `all-MiniLM-L6-v2`), one repeat at a time, never mixing repeats. The model's five files (`model.onnx`, about 90 MB, plus `tokenizer.json`, `config.json`, `special_tokens_map.json`, `tokenizer_config.json`) must already sit in `model_dir` (default `<config dir>/models/all-minilm-l6-v2`): fetch them by hand from `https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/main/`, since `fastembed`'s own downloader uses bundled roots and fails behind a TLS-intercepting proxy. A missing file is refused before anything is written, naming the file, the folder and that URL. The similarity (-1 to 1, 1 meaning near-identical wording) is saved per pair in `evals.json` and printed, two decimals, as one line per repeat after the ranking, with a `no comparable answers` line instead for a repeat whose saved cosine data has no numeric pair to show (every participant errored, was skipped, or only one answered); it's a measure of agreement between contestants, not of quality, so it's shown alongside the ranking and never changes it. A missing or empty answer is skipped, not an error; a model that fails to load, or that loads but fails while embedding, is one warning for the whole run and an `error` entry per pair instead of failing the run. With `[eval.jev]`, Jev (TypeSafe's System One model) also scores every contestant on the same rubric, after the judge and cosine, one candidate per request (see *The Jev evaluator* under *Configuration*); its results go to each pair's `evals.json` under `jev`, `run.json` records the models that answered as `jev_models`, and its ranking is printed after the judge's, never blended with it; the answers to any `[[eval.jev.questions]]` follow it, one line per contestant, and never change a ranking. Takes the machine's sandbox slot first when `sandbox_slots` is set, one for all its contestants, judge and Jev sandboxes, waiting for a free one; `--no-wait` refuses instead, naming its holder (see *The sandbox slots*). |
+| `sbxm run <config> [--no-wait]` | Runs a comparison: checks the run-config and that every needed secret is stored in `sbx` (each contestant's provider, the judge's, and the profiles' `secrets.services`), builds and validates the kits, then gives each (contestant, repeat) pair its own throwaway sandbox. A contestant can set its own `profile`; otherwise `[run].profile` (or your `default_profile`) applies, and the judge uses the run's. Contestants of a repeat run in parallel; repeats run one after another. Each sandbox is removed afterwards, even after an error; the workspaces stay under `<base_dir>/runs/<run-id>/<contestant>/<repeat>/`. Prints the run ID and one line per pair, naming the contestant as `<harness> (<model>)` (completed, timed out or failed). Everything still prints and saves the same way whether or not a pair errored; only at the very end, if any pair's line says `error` (sbxm couldn't run the contestant at all: seeding, sandbox creation or the exec itself, as opposed to one that ran and timed out or whose harness failed), the run fails: `Error: <n> of <m> contestant runs ended in error` on stderr and exit code 1, like any failing command (decision 181). With `task.seed`, each contestant gets its own copy of the seed as a fresh git repo with one baseline commit (the seed's history and remotes are dropped); without it, an empty plain folder. Each pair's diff (everything the contestant changed or added, even if it committed) is captured before its sandbox is removed. Each pair's results are saved the moment it finishes under `<base_dir>\.sbxm\runs\<run-id>\<contestant>\<repeat>\` (`answer.md`, `diff.patch`, `transcript.jsonl`, `result.json`), next to `run.json` (the run's identity: config hashes, profile, `sbx` version, times, and for each (profile, harness) pair the exact template tag its sandboxes were created from, or `null` when they were built with the install steps) and a copy of the run-config; `run.json` gets `completed_at` only once everything is saved. `run.log` in the same folder is a copy of what the run printed, screen output and warnings alike (decision 170): the lines printed before the folder existed, then every later one, and a failed run's final error worded as on screen, each stamped with the time and the part of the run it came from (`preflight`, `pairs`, `judge`, `cosine`, `jev` or `results`), under the same header line as a task's `run.log` (the command line, the `sbxm` executable and its SHA-256, the commit if the build knows it, the process id); values that look like API keys or tokens are masked, and it does not hold the `sbx` child process's own output. If it can't be written, the run goes on and prints one `warning: cannot write <path>: <cause>`; if a later write succeeds, the log still starts with its header and the lines printed before the folder existed (lines printed while it could not be written are not kept). Any `[[eval.checks]]` run inside each contestant's sandbox after its agent finishes (and after its diff is taken), as `sh -c <command>` with a time limit enforced inside the sandbox; exit code 0 passes. The verdicts are saved in `evals.json` next to the pair's other files and summarised on the pair's line (`; checks 2/3 passed`). With `[eval.judge]` and a rubric, an LLM judge then scores the contestants: after all pairs are done, once per repeat, in its own throwaway sandbox, it sees each contestant's answer and diff under an anonymous label (A, B, ...) and scores every rubric criterion (`pass_fail` or a `scale` of levels). A judge from the same provider as a contestant is allowed, with a warning. Verdicts are saved in each pair's `evals.json` and per repeat in `judge/<repeat>/judge.json` (the label mapping); a judge that fails is warned about and doesn't fail the run. The contestants are then ranked: each criterion is 0 to 1, a contestant's score is the weighted mean over the criteria the judge scored (criteria it skipped are listed, never counted as 0), repeats are averaged, equal scores share a rank, and executable checks are shown alongside without changing the score. The ranking is printed before the last line, `Results: <folder>`. With `[eval.cosine]`, once every pair of a repeat is done, each contestant's non-empty text answer is compared with every other's using a local sentence-embedding model (`fastembed`, `all-MiniLM-L6-v2`), one repeat at a time, never across repeats. The model's five files (`model.onnx`, about 90 MB, plus `tokenizer.json`, `config.json`, `special_tokens_map.json`, `tokenizer_config.json`) must already sit in `model_dir` (default `<config dir>/models/all-minilm-l6-v2`): fetch them by hand from `https://huggingface.co/Qdrant/all-MiniLM-L6-v2-onnx/resolve/main/`, since `fastembed`'s own downloader uses bundled roots and fails behind a TLS-intercepting proxy. A missing file is refused before anything is written, naming the file, the folder and that URL. The similarity (-1 to 1, 1 meaning near-identical wording) is saved per pair in `evals.json` and printed, two decimals, as one line per repeat after the ranking, with a `no comparable answers` line instead for a repeat whose saved cosine data has no numeric pair to show (every participant errored, was skipped, or only one answered); it's a measure of agreement between contestants, not of quality, so it's shown alongside the ranking and never changes it. A missing or empty answer is skipped, not an error; a model that fails to load, or that loads but fails while embedding, is one warning for the whole run and an `error` entry per pair instead of failing the run. With `[eval.jev]`, Jev (TypeSafe's System One model) also scores every contestant on the same rubric, after the judge and cosine, one candidate per request (see *The Jev evaluator* under *Configuration*); its results go to each pair's `evals.json` under `jev`, `run.json` records the models that answered as `jev_models`, and its ranking is printed after the judge's, never blended with it; the answers to any `[[eval.jev.questions]]` follow it, one line per contestant, and never change a ranking. Takes the machine's sandbox slot first when `sandbox_slots` is set, one for all its contestants, judge and Jev sandboxes, waiting for a free one; `--no-wait` refuses instead, naming its holder (see *The sandbox slots*). |
 | `sbxm run show <run-id> [--diff]` | Prints a saved run from its files: when it started and completed, the profile and `sbx` version, and for each contestant and repeat the status, the answer, a summary of the diff (files changed, lines added and removed) each executable check's verdict and the judge's scores, with the anonymous label each contestant was judged under. `--diff` also prints every full patch. With a judge it also prints the ranking, recomputed from the saved files (edit `run-config.toml` in the run folder to try other weights); with `[eval.cosine]` it also prints the same similarity lines `sbxm run` printed, read straight from the saved `evals.json` files without loading the model. With `[eval.jev]` it also prints Jev's ranking after the judge's (or alone, without a judge), headed with the model(s) that answered, then the same raw-question lines `sbxm run` printed, and each pair's Jev scores with their confidence, or why Jev couldn't score it. A run that is still going or was interrupted shows what has been saved so far. Only reads files; the id must look like `2026-09-30-a1b2c3`. |
 | `sbxm run review <run-id> [--submit \| --restart]` | Scores a saved, completed run yourself, on its rubric (CLI only; one reviewer). The plain command writes `review/` in the run's folder (`<base>/.sbxm/runs/<run-id>/review/`) and prints it: `task.md`, and per repeat a `repeat-<n>/` with each contestant's `answer.md` and `diff.patch` (or `no-output.md` when it left neither) under blind labels A, B, ... shuffled with their own seed, never the judge's, and a `scores.toml` listing every criterion per label with an empty value and its allowed values in comments. Nothing in the folder names a contestant, harness or model. Fill in `true`/`false` or a level; a value left `""` is unscored, never 0. `--submit` checks every `scores.toml` first (a scale value outside its levels, a pass_fail that isn't `true`/`false`, an unknown label or criterion, or a file with nothing scored is an error naming the file and line, and nothing is saved), then saves each pair's scores in its `evals.json` under `human`, lists the blank criteria, reveals the labels and prints the human ranking with the real names. A second `--submit` replaces the saved scores and says so. A run with no rubric, or not completed, is refused. A second plain `run review` refuses while the folder exists; `--restart` deletes it (asking first, showing its path; it needs a terminal) and lays the run out again. `sbxm run` and `run show` print the human ranking after the judge's and Jev's once scores are saved. |
 | `sbxm task init [path]` | Writes a starter `sbxm-task.toml` (the worker, reviewer, sandbox profile and gates for `sbxm task`) in the repo's root. Valid as written for a Rust repo. Refuses to overwrite. |
@@ -95,10 +95,10 @@ What a command prints is best-effort (issue 667): if its screen goes away (a clo
 | `sbxm task real-check --pr N (--pass \| --fail) "<note>"` | Records the result of an issue's real check (issue 547, decision 273) on its PR: posts the commit status `sbxm/real-check`, `success` for `--pass` or `failure` for `--fail`, on the PR's current head commit, the note as its description. Refuses an empty note, a note over GitHub's 140 characters, and a closed or merged PR, before posting anything. `task loop` arms a PR whose issue has a `**Real check:**` line only while its head's latest `sbxm/real-check` is `success`, so a later push (a fix round, a resolve) needs the check run and posted again. It isn't a required check of the repository: you can still merge by hand. |
 | `sbxm config show [project] [--profile p] [--harness h] [--kits]` | Prints the merged config exactly as it's hashed, the hash, and with `--kits` the generated kits. For a project whose sandbox came from a template, the template variant (its `[template].allow`, no install steps); with `--profile`, the install variant. Creates nothing. |
 | `sbxm config profiles-dir` | Prints the folder profiles are read from (`profiles_dir`, else `<config dir>/profiles`), for scripts such as `just deploy-profiles`. Loads only `config.toml`, so it fails like any command on an invalid or missing one. |
-| `sbxm template build <profile> [--harness h] [--warm <repo>] [--ignore-disk] [--no-wait]` | Builds the profile's template for one harness (`claude` by default; `codex` and `pi` too, others are refused): creates a build sandbox `sbxm-template-<profile>-<harness>` with the profile's install steps and its `[network]` allow list, runs the warm-up when `--warm` is given, stops it, saves it with `sbx template save` under a fresh tag (`sbxm-<profile>-<harness>:<hash12>-<UTC time>`), and removes the build sandbox and its workspace, also after a failure. Prints the tag and writes the record `<base_dir>\.sbxm\templates\<profile>-<harness>.json`. The previous template of the same profile and harness is then removed, unless a sandbox or task still records it (the build says so and it stays until a later build). Refused before anything is written for a profile without `[template]`, an `sbx` older than 0.46.0, a drive under `min_free_disk`, or a second build of the same profile and harness while the first is still running; leftovers of an interrupted build are removed first. `--warm <repo>` copies the repo in like a seed and runs its `[warm] commands` from its `sbxm-task.toml` (with its `lock_files`), or for a repo with a `Cargo.toml` and no `[warm]`, `cargo fetch`, `cargo clippy --all-targets` and `cargo test --no-run` (all `--locked`, built into `$HOME/target`) with `Cargo.lock` as the lock file. Each warm-up step is printed on stderr before it runs; a step's own output is shown only when it fails. A failing step saves nothing. Only caches outside the repo (`~`, `/tmp`) end up in the template. Takes the machine's sandbox slot first when `sandbox_slots` is set, waiting for a free one; `--no-wait` refuses instead, naming its holder (see *The sandbox slots*). |
-| `sbxm template ls` | One line per template record: profile, harness, tag, cold or warm, size, age, and how many sandboxes and tasks use it; flags a record whose image is gone from `sbx`. |
-| `sbxm template rm <profile> [--harness h]` | Removes the template's images (its tag and any earlier tags kept for a user) and its record. Refused while any sandbox (`state.json`) or task (`task.json`) records one of them, naming each; remove those first. Refused while a build of the same profile and harness is running. |
-| `sbxm doctor` | Checks `sbx` (on `PATH`, new enough, daemon answering, signed in: a `FAIL` naming `sbx login` when not, issue 445), the config, every profile, every project with each of its sandboxes (secrets stored, kits valid), the base dir (exists, writable, not a temp folder, at least 10 GiB free), the free space of the drive `sbx` keeps its sandboxes on (see *The sandbox drive*), and the templates: one line each with size and age, the total (the count and summed `sbx` sizes of every recorded image `sbx` still lists, previous ones a rebuild kept because they are in use included; only the recorded sizes of the current images when `sbx template ls` fails), and a `warn` line for an image gone from `sbx`, a stale template (the profile's install steps or build allow list changed), a profile that no longer has `[template]`, or a template over 14 days old (its agent is frozen at the version it was saved with). An `sbx` older than 0.46.0 fails only when a profile has `[template]`. Each line starts with `ok`, `skip` (a check that couldn't run, with how to make it run), `warn` (a problem that doesn't fail `doctor`) or `FAIL`. Exits non-zero if anything fails. |
+| `sbxm template build <profile> [--harness h] [--warm <repo>] [--ignore-disk] [--no-wait]` | Not available on `sbx` 0.55 yet: #752. Builds the profile's template for one harness (`claude` by default; `codex` and `pi` too, others are refused): creates a build sandbox `sbxm-template-<profile>-<harness>` with the profile's install steps and its `[network]` allow list, runs the warm-up when `--warm` is given, stops it, saves it with `sbx template save` under a fresh tag (`sbxm-<profile>-<harness>:<hash12>-<UTC time>`), and removes the build sandbox and its workspace, also after a failure. Prints the tag and writes the record `<base_dir>\.sbxm\templates\<profile>-<harness>.json`. The previous template of the same profile and harness is then removed, unless a sandbox or task still records it (the build says so and it stays until a later build). Refused before anything is written for a profile without `[template]`, an `sbx` older than 0.55.2, a drive under `min_free_disk`, or a second build of the same profile and harness while the first is still running; leftovers of an interrupted build are removed first. `--warm <repo>` copies the repo in like a seed and runs its `[warm] commands` from its `sbxm-task.toml` (with its `lock_files`), or for a repo with a `Cargo.toml` and no `[warm]`, `cargo fetch`, `cargo clippy --all-targets` and `cargo test --no-run` (all `--locked`, built into `$HOME/target`) with `Cargo.lock` as the lock file. Each warm-up step is printed on stderr before it runs; a step's own output is shown only when it fails. A failing step saves nothing. Only caches outside the repo (`~`, `/tmp`) end up in the template. Takes the machine's sandbox slot first when `sandbox_slots` is set, waiting for a free one; `--no-wait` refuses instead, naming its holder (see *The sandbox slots*). |
+| `sbxm template ls` | Not available on `sbx` 0.55 yet: #752. One line per template record: profile, harness, tag, cold or warm, size, age, and how many sandboxes and tasks use it; flags a record whose image is gone from `sbx`. |
+| `sbxm template rm <profile> [--harness h]` | Not available on `sbx` 0.55 yet: #752. Removes the template's images (its tag and any earlier tags kept for a user) and its record. Refused while any sandbox (`state.json`) or task (`task.json`) records one of them, naming each; remove those first. Refused while a build of the same profile and harness is running. |
+| `sbxm doctor` | Checks `sbx` (on `PATH`, at least 0.55.2 with a `warn` for a newer one than sbxm was tested with, daemon answering, signed in: a `FAIL` naming `sbx login` when not, issue 445), Docker's engine and the `sbxm` buildx builder (created when missing, the one thing `doctor` changes; see *Kits and the cloud*), the running cloud sandboxes (a stopped one never expires: a `warn` naming the `sbx --cloud rm` command), the cloud account's network policy (deny-all, only when `cloud_slots` is set), the config, every profile, every project with each of its sandboxes (secrets stored, kits valid), the base dir (exists, writable, not a temp folder, at least 10 GiB free), the free space of the drive `sbx` keeps its sandboxes on (see *The sandbox drive*), and the templates: one line each with size and age, the total (the count and summed `sbx` sizes of every recorded image `sbx` still lists, previous ones a rebuild kept because they are in use included; only the recorded sizes of the current images when `sbx template ls` fails), and a `warn` line for an image gone from `sbx`, a stale template (the profile's install steps or build allow list changed), a profile that no longer has `[template]`, or a template over 14 days old (its agent is frozen at the version it was saved with). Each line starts with `ok`, `skip` (a check that couldn't run, with how to make it run), `warn` (a problem that doesn't fail `doctor`) or `FAIL`. Exits non-zero if anything fails. |
 | `sbxm status [--watch] [--interval secs]` | The Tasks dashboard (decision 171): one row per task — id, title (issue 246: on a terminal it takes the space left after the other columns and is cut with `…`, and with fewer than 10 columns left it is dropped; never cut off a terminal; no column when no task has a title), stage, status (`interrupted` when its `sbxm` process is gone, decided the same way `task status` decides it; `parked`, issue 671, for a task the loop took to `ready` and claimed for `task finish` (`hooks.task_loop`) that has no PR and whose lock no live command holds, such as one the workflow-file guard refused: a line after the table says `<id> is parked; next: <command>` with the command `task run` would name for it (for a task whose commits change CI files, which `task finish` refuses to push, first `read <files> in <repo.git>; if the change is meant, push the branch yourself (git -C <repo.git> push origin <branch>), then` the finish, which adopts the branch at its reviewed tip), `(in <checkout>)` when the record names its checkout, and the block that says where to run the frame's commands names that checkout and `SBXM_CONFIG_DIR`), time (`45s`, `12m`, `1h05m`, `3d02h`; issue 484): for a task still going, the time in its current stage (since the last stage stamp in `task.json`), growing; for a task that has ended (`finished`, or stopped at `ready` with must-fix findings left or a repeat finding), its total run time, from its first `prepared` stamp to the stamp of the stage it ended in, the same at every redraw (`-` when an older `task.json` lacks either stamp); for a `failed` task, from its first `prepared` stamp to the `ended_at` its failure recorded in `task.json` (issue 492; `-` for an older failed task without one, never a growing number; a task left `running` by a process that is gone, shown `interrupted`, records no end and keeps its time in stage), commits ahead of base, must-fix findings left (from the last review `task.json` recorded), the PR link in full, where the task runs (WHERE, issue 671: `local`, or `cloud` with its cloud sandbox in brackets while it has one, `cloud (<sandbox>)`; `-` for an older `task.json` without a location), and the last `run.log` line that isn't a header, without its timestamp. A missing value shows `-`. A task held before its review (issue 727) gets a line after the table naming what it waits on: `issue-9 held: waits on #12 (PR, awaits your merge)` or `waits on issue-8 (in review)`. On a terminal the last column (the log line) is cut to the terminal's width, counted in display columns (a wide character such as `界` or `😀` takes two), with `…`; on a terminal too narrow for the other columns their spacing shrinks first (to one space, then none), and a nonempty log line always keeps at least its `…`. A pipe or a file never cuts it. `--watch` redraws every `--interval` seconds (whole seconds, minimum 1; an error without `--watch`; default 2) until Ctrl+C, measured from the start of a draw (issue 577: the local and cloud `sbx` listings run in parallel, and each section is written as its read returns, the Tasks table first); the first draw clears the screen and later ones overwrite it in place (cursor home, each line ended by erase-to-end-of-line, erase-to-end-of-screen after the last), so there is no flicker; on a pipe or a file it always prints once and exits, `--watch` or not. The Tasks section reads only `task.json`, each task's `repo.git` (for the commits ahead) and `run.log`, and never calls `sbx` (a missing sandbox shows in the Sandboxes section); `status` as a whole changes nothing but lists the sandboxes through `sbx` (local and cloud) on every draw. Rows are in the same order `sbxm task status` lists them. Then a Loop section (decision 294, issue 376): `Loop: not running` with no lock (`<base_dir>\.sbxm\task-loop.lock`), or naming the stale lock when its process is gone (the pid and start-time check of `run.log`), with `last seen <time>`, the latest write of the lock or of that loop's log in `<base_dir>\.sbxm\loop-logs\` (issue 671), and a `left:` line for each task it left: a child of it still running (`still running (process <pid>)`) and a task at `ready` whose `outcome.json` says its last command didn't end well (`its last command failed (<first line>)`), each with its stage and where it runs; a task is the dead loop's as `task loop` decides it when it takes the lock over (the loop its child recorded, else its process, or a child it had adopted); for a running loop waiting on an empty queue (`--wait`), when it next looks for work, `idle: next check for work in 4m (at <time>)`, or `idle: next check for work now` at or past that time (issue 671: the loop writes into its lock when it began each 5-minute wait and clears it when it wakes, so a loop at work shows no such line); for a running loop whose last retro check found a retro due, `retro due: N PRs since <end>` (issue 714, from the line the loop writes into its lock; see `task loop`'s retro alert); for a running loop, the task it is on and its stage (the issue task still running whose recorded process is the loop's, so work and review show; the marker `hooks.task_loop` only means the loop finished a task, decision 294), the tasks it finished since it started (records marked in `hooks.task_loop`, including those its merged-task cleanup has already moved to `<base_dir>\.sbxm\task-archive\`; a link there is never followed), the PRs awaiting you out of the 5 that pause it (the same rule as the loop), then `open task PRs: N` with every open PR a task record names, whoever finished it (issue 671), one per line with its title, the highest risk of its review history, as the loop ranks it (decision 298(3): the tasks that opened it, the issue or spec tasks that continued it and finished, and its finished fixes; `unknown risk` without any review), `draft` for a draft, and `auto-merge armed` or `not armed: awaits your merge`, so a medium or high risk PR waiting for your merge shows (the line is left out when there is none, and is `open task PRs: unreadable (<first line of the error>)` when GitHub can't say), and the queue of labeled issues in the order the loop takes them (`queue: empty`, or the first 10 on a terminal and `… N more`; a pipe shows them all), leaving out, and out of its count, an issue that has a task record in this base dir at any stage, which the task table shows already (issue 688). An issue the loop would pass over ends its line with `— blocked: <reason>`, the reason `sbxm task loop --check` gives after `skip: ` (issue 536: not labeled, no size, open points, the Depends line, what `task run` would refuse before any write, a branch `issue-N` on origin; several joined with `; also: `), or `blocked: unknown (<first line of the error>)` when that check fails; the count line adds `(N blocked)` when any is, counting the ones past the first 10 too. A loop started with `--issue` writes its list in order, and its `--cap`, into its lock (issue 477), and after each issue what became of it (done, parked, skipped, or held and to be tried again) and the tasks counted toward `--cap` (issue 493; the lock is replaced whole each time, so it is never read half-written). For it the section shows that list instead of the labeled queue: the task line ends `, task N of M` (N counts the tasks counted toward `--cap` so far, the running one included; M is the tasks it runs from the list: those counted, the running one, the held ones and the pending ones, so skipped and not-run issues aren't counted), reads `task: #n, task N of M` while the issue the loop is on has no task record yet, or `task: none running, K of M run`; then `parked:` (a listed issue the loop parked, with or without a task record) and `skipped:` (refused, waiting on a dependency or taken by hand), each only when there is one; `held:` for an issue whose task's lock a command run by hand held, tried again after the running task; `pending:` with the issues still to run in order, each with its title and, as in the queue, `(N blocked)` and `— blocked: <reason>` from `--check`'s verdict, or `pending: none`; and `not run (--cap N):` for the ones past the cap, a held one included. A lock with the list but no outcomes (one the binary of issue 477 wrote) is read from the task records instead: parked is a listed task the loop's process left short of finished, and skipped is a listed issue before the furthest one reached with no such task. A lock without the list (a loop over the labeled queue, or one an older binary wrote) shows as before. Nothing is written and `sbx` is not called; the queue, its issues' checks and the PR count are one GitHub read, at most once a minute (kept between `--watch` redraws), read from this checkout's origin whether or not a loop runs (the running task and the tasks done need a live lock); if it fails the section says `queue: unreadable (<first line of the error>)` and the rest still shows. A pause on a red `main` (decision 299) shows as a `paused:` line naming the commit, the run, who merged it and since when, whether or not a loop runs. The loop's job queue (issue 528) shows whether or not a loop runs, read from its files alone: a `job:` line for a job in `<base_dir>\.sbxm\queue\running\`, its kind and target and since when (the file's modified time), or `(interrupted: the next loop reports it)` with no loop running; then `jobs:` with the queued jobs in the order the loop takes them (`run #524`, `review #465`, `fix #465`, `fix #465 (check run 42452742075)`, `rm-merged`, `spec <file>` such as `spec retro-2026-11-08.md`, `template <profile>` with ` --harness codex` or ` --harness pi` and ` --warm` when set, such as `template sbxm-dev --harness codex --warm`; a `*.json` file that isn't a job shows as `<file name> (not a job: will be refused)`), the first 10 on a terminal and `… N more`, all on a pipe, or `jobs: none`, or `jobs: unreadable (<first line of the error>)` when the queue folder can't be read (then no `job:` line shows). Results in `queue\done\` aren't shown, and jobs don't count in `task N of M`. When `sandbox_slots` is set, one line before the disk footer names who holds the sandbox slots: `sandbox slots: <held> of <N> held by <command> (task <id>, process <pid>, since <time>)`, and how many commands wait. When `cloud_slots` is set, a second line names the cloud slots' holders the same way: `cloud slots: <held> of <N> held ...`. |
 
 `--harness` defaults to `claude` for `new` and `config show`; `open`, `stop` and `rm` (without `--purge`) require it, so they never act on the wrong sandbox by default (issue #33). `sbxm <command> --help` shows every option.
@@ -151,7 +151,7 @@ run in the cloud skips this check, since they don't use that drive (`--ignore-di
 | `just loop-register` | Registers the scheduled task `sbxm task loop`, which runs the loop at logon (`scripts/loop-trigger.ps1 -Register`). |
 | `just loop-start` | Starts the registered loop now, outside any terminal. |
 | `just loop-stop` | Stops the loop (`sbxm task loop --stop`): after its current task, or within 5 minutes while it waits. |
-| `just templates [profile]` | Rebuilds both warm templates of a profile (default `sbxm-dev`) from this checkout, claude then codex, one at a time. |
+| `just templates [profile]` | Not available on `sbx` 0.55 yet: #752. Rebuilds both warm templates of a profile (default `sbxm-dev`) from this checkout, claude then codex, one at a time. |
 
 **Developing sbxm**
 
@@ -174,7 +174,26 @@ run in the cloud skips this check, since they don't use that drive (`--ignore-di
   profile and config hash), the generated kits, and your optional `sandbox.toml`. This folder is never mounted, so an
   agent can't read or change its own config.
 
+### Kits and the cloud
+
+- **Kits are v3** (`schemaVersion "3"`): one common kit from the profile and one per harness, pinned to that agent.
+- **Kit images build on your machine**, for cloud sandboxes too, so Docker Desktop must be running. Docker's default
+  `docker` driver can't export them, so sbxm has its own `sbxm` buildx builder (`docker-container` driver) and names
+  it to every `sbx` call with `BUILDX_BUILDER`; Docker's default builder stays as it is. `sbxm doctor` creates the
+  builder when it's missing.
+- **The cloud account must be deny-all.** A cloud create passes the profile's whole `network.allow` list, plus the
+  harness's provider hosts, to `sbx` as `--allow-network` (port 443 unless a host names one). Under deny-all the kit's
+  own allow list isn't applied, so this is how the hosts get there; its deny list still applies. Set the account with `sbx --cloud policy init
+  deny-all` (it applies to every cloud sandbox of the account). `sbxm doctor` fails on any other mode; it checks only
+  when `cloud_slots` is set, and otherwise prints a `skip` line.
+- **A cloud sandbox's TTL is at most 24 hours**, the longest `sbx` takes (see *Running tasks in Docker Cloud
+  Sandboxes*).
+- **Reference instructions** (`instructions.reference`) aren't delivered to the agent by `sbx` 0.55; sbxm warns.
+  Mandatory instructions are.
+
 ## Harnesses
+
+Not available on `sbx` 0.55 yet (Pi and Antigravity): #753
 
 | `--harness` | Agent | Mandatory instructions file | Notes |
 |---|---|---|---|
@@ -191,6 +210,8 @@ sandbox here, so sbxm no longer offers it (decision 275); use `antigravity` for 
 refused as an invalid value. A `gemini` sandbox left from an older sbxm still shows in `sbxm list` (config
 `unknown`); remove it with `sbxm rm <project> --purge`, or `sbx rm sbxm-<project>-gemini` for just that sandbox.
 
+Not available on `sbx` 0.55 yet: #753
+
 **Antigravity, interactive:** with `antigravity_auth = "login"` in `config.toml`, `sbxm new`/`open --harness
 antigravity` (and `open --rebuild`) create the sandbox without the `google` secret, and you sign in inside it once
 (decision 281, issue 384): `sbxm open <project> --harness antigravity` attaches, and `agy` asks for its Google sign-in;
@@ -204,10 +225,14 @@ as its API key. Headless Antigravity (`sbxm run` contestants and judges, `sbxm t
 needs the `google` secret, in both modes: nobody can sign in to a throwaway sandbox. `sbx`'s `mcp-gateway` entry is
 removed only before a headless run (issue 287), not before an interactive attach.
 
+Not available on `sbx` 0.55 yet: #753
+
 **Pi, first time:** the Pi kit asks `sbx` for your `anthropic` credential, and `sbx` wants your approval once. Run
 your first `sbxm new … --harness pi` in a terminal and approve when asked (`This kit wants to use these credentials:
 … [A]pprove all · [R]eview each · [N]o`). `sbx` saves the approval (on Windows in `%APPDATA%\sbx\credentials.yaml`).
 Without it, the sandbox starts but every model call fails with `401`.
+
+Not available on `sbx` 0.55 yet: #753
 
 **Pi and reference instructions:** Pi reads instruction files from every parent folder, so `instructions.reference`
 is always in Pi's context instead of on demand; sbxm warns about it.
@@ -223,7 +248,6 @@ Three layers, merged in order: the global `config.toml`, a named **profile**, an
 base_dir = 'E:\sbxm-projects'                          # where projects live
 profiles_dir = 'C:\Users\you\.config\sbxm\profiles'    # default: <config dir>/profiles; keep it in git
 default_profile = "default"                            # used when --profile isn't given
-min_sbx_version = "0.43.0"                             # checked by `sbxm doctor`
 min_free_disk = "10g"                                  # default; "0" switches the sandbox-drive check off
 # sandbox_state_dir = 'C:\Users\you\AppData\Local\DockerSandboxes'  # where sbx keeps its sandboxes
 # specs_dir = 'H:\sbxm-e2e\specs'                     # the spec files a queued spec job names (see *Queue a job*)
@@ -242,6 +266,9 @@ memory = "8g"
 
 There's no `default_harness` setting: use `--harness`.
 
+`min_sbx_version`, which an older `sbxm config init` wrote, is ignored: `sbxm doctor` warns about it, and `config
+init` no longer writes it. Remove the line.
+
 `antigravity_auth` is account-level, so it isn't part of the config hash: switching it never makes an existing
 sandbox count as changed. See *Antigravity, interactive* above.
 
@@ -256,7 +283,7 @@ that create a sandbox refuse when it is low:
   10 GiB when unset. `"0"` switches the check off, in `doctor` and in every command. `--ignore-disk` skips it for one
   command.
 - **Which folder:** `sandbox_state_dir` if set, on any platform. Otherwise, on Windows, `%LOCALAPPDATA%\DockerSandboxes`
-  (the only location verified; `sbx` 0.46.0 can't move it and doesn't report it). On macOS and Linux sbxm doesn't
+  (the only location verified; tried 2026-10-03 on `sbx` 0.46.0, it couldn't be moved and wasn't reported). On macOS and Linux sbxm doesn't
   guess: without the key the check is skipped, and `doctor` says so in a `skip` line naming the key.
 - **When it can't be checked:** if the folder doesn't exist or its free space can't be read, `doctor` warns and the
   other commands go ahead.
@@ -269,8 +296,24 @@ that create a sandbox refuse when it is low:
 #### The sandbox slots
 
 `[resources] sandbox_slots = N` (N of 1 or more) lets at most N sbxm commands that create a local sandbox run on this
-machine at once (decision 304); unset, there is no limit and nothing is written, and `sandbox_slots = 0` is a config
-error. It isn't part of any config hash.
+machine at once (decision 304); unset, there is no limit and nothing is written. It isn't part of any config hash.
+
+`sandbox_slots = 0` means this PC runs no local sandboxes (decision 353):
+
+- New tasks (`task start`, `task run`, `task fix --pr N`, and `task review --pr N` of a PR with no task yet) run in
+  the cloud, whatever `[sandbox] location` says, and `--local` is refused. An implicit cloud run needs no
+  `cloud_slots`.
+- An existing task keeps the location its record says. A cloud one goes on as before. A local one stays local, so
+  `task gates`, `task review` (`--pr` too) and `task resume` of it are refused, with two exceptions: `task gates
+  --dry-run` still prints the commands, and `task resume --pr N` of a ready fix that only needs its push still pushes.
+- `new`, `open`, `run` (comparisons) and `task ready-check --judge` are refused. `list`, `stop`, `rm` and `task rm`
+  keep working, to find and remove old local sandboxes.
+- `template build`, `template ls` and `template rm` are refused whatever the slot count, with another message:
+  templates are not on `sbx` 0.55 yet (#752).
+- `task loop` needs `cloud_slots` and refuses to start without it (decision 354). It skips `run-local` issues, and
+  `sbxm status` says why.
+- A cloud task's host-tier gates run without a slot.
+- `doctor` checks each profile's `secrets.services` against the cloud's global secrets instead of the local ones.
 
 - **What holds a slot:** the whole command, from right after its free-space check until it ends, however it ends:
   `task run` (its worker and its review, every target of a list), `task start` (all its workers), `task review`
@@ -326,7 +369,7 @@ services = ["anthropic", "github"]
 
 [instructions]                          # paths relative to this profile's folder
 mandatory = "instructions/mandatory.md" # always loaded, in each harness's own file (table above)
-reference = "instructions/reference.md" # background material the agent can look up
+reference = "instructions/reference.md" # background material; sbx 0.55 doesn't deliver it (#748)
 
 [[setup.install]]                       # run once when the sandbox is created
 command = "apt-get install -y ripgrep"
@@ -349,6 +392,11 @@ Rules sbxm checks when a profile loads (before anything is created):
   junction may sit on the way to it, whether the file itself or a folder above it: `instructions.mandatory`,
   `instructions.reference`, `home_files` and `managed_settings` are all checked, and the same applies when these
   keys are set in a project's `sandbox.toml`.
+- `instructions.mandatory`, `instructions.reference` and every file under `home_files` must be UTF-8 text and
+  can't contain `${{`: kits carry them as text, and `sbx` reads `${{ ... }}` as a kit expression, with no escape
+  (decision 365). A home file's name can't contain it either.
+- `instructions.reference` doesn't reach the agent on `sbx` 0.55 (#748): sbxm warns when it is set. Put what the
+  agent must know in `instructions.mandatory`.
 - `skills.store = "readwrite"` is refused: an agent could plant skills that every other sandbox then loads.
 - `home_files` must name a subfolder of the profile's (or project's) folder; it can't resolve to that folder
   itself (e.g. `"."` or `""`).
@@ -372,6 +420,8 @@ A project can add to what its profile allows, never remove from it.
 
 ### Templates: `[template]` in a profile
 
+Not available on `sbx` 0.55 yet: #752
+
 A profile can opt in to prebuilt templates: its sandboxes then start from a saved image that already holds what the
 install steps would install, in seconds, instead of running them on every create.
 
@@ -389,7 +439,7 @@ allow = []         # required: the hosts a sandbox created from the template may
 - **Every command that creates a sandbox uses it:** `new`, `open` (when it creates or rebuilds), each `sbxm task`
   sandbox (worker, reviewer, fix rounds, a resumed worker) and `sbxm run`'s contestants and judge. `state.json` and
   `task.json` record the tag a sandbox was created from.
-- **When the template can't be used** (none built, its image gone, `sbx` older than 0.46.0, or stale: the profile's
+- **When the template can't be used** (none built, its image gone, `sbx` older than 0.55.2, or stale: the profile's
   install steps, build allow list or harness kit changed since the build, or, for a warm template, the workspace's
   lock files differ from the ones it was warmed with), a **strict** profile refuses to create the sandbox, naming the
   `sbxm template build` command that fixes it; a non-strict one prints one warning and creates the sandbox with the
@@ -442,6 +492,8 @@ allow = []         # required: the hosts a sandbox created from the template may
 
 ### The Jev evaluator: `[eval.jev]` in a run-config
 
+Not available on `sbx` 0.55 yet: #754
+
 Jev, TypeSafe's System One model, is a second evaluator next to the LLM judge. It answers the same rubric with
 probabilities instead of a verdict, one contestant at a time (decision 241).
 
@@ -468,7 +520,7 @@ options = { refactor = "Restructured the existing code", rewrite = "Replaced it"
   its proxy puts the token into the `Authorization` header to `api.typesafe.ai` only. The helper must sit outside every
   workspace and the temp dir (`sbx` checks it). Store the token behind `--command` or `--ref`, **never with
   `--value`**: `sbx secret ls` shows 12 characters of a `--value` secret.
-- **Before anything is written,** `sbxm run` refuses an `sbx` older than 0.46.0 (custom secrets are experimental in
+- **Before anything is written,** `sbxm run` refuses an `sbx` older than 0.55.2 (custom secrets are experimental in
   `sbx`), a `token_command` that doesn't exist, and a global custom secret for `JEV_API_KEY` on `api.typesafe.ai`
   (it would make the evaluator's sandbox fail to start; the message names the `sbx secret rm` command). It needs a
   rubric.
@@ -519,7 +571,7 @@ settings, the *contents* of referenced files, resources and sbxm's version. A se
 ## Security model
 
 - Egress is deny-by-default and enforced by `sbx`'s proxy; only `network.allow` hosts (plus what the agent's kit
-  needs) are reachable. `sbx policy log <sandbox>` shows what was allowed and blocked. Claude's claude.ai account
+  needs) are reachable (in the cloud, under an account-wide deny-all; see *Kits and the cloud*). `sbx policy log <sandbox>` shows what was allowed and blocked. Claude's claude.ai account
   connectors, which would get past it through Anthropic's MCP proxy, are off in every Claude sandbox (see *Harnesses*).
 - Config only *names* secrets. Values stay in `sbx`, which injects them at the proxy.
 - sbxm's metadata sits outside the mounted workspace, so an agent can't widen its own next sandbox.
@@ -628,7 +680,7 @@ for a task. Check `sbx ls` for stopped leftovers.
 ## Development
 
 `just check` runs formatting, lints, the Rust tests and the script (Pester) tests, with no Docker needed;
-`just real-test` runs the tests against the real `sbx`. See [The `justfile`](#the-justfile) for every recipe. Design decisions are numbered, one file each, in `sdlc/decisions/`, the milestone plan is `sdlc/milestone-1.md`, and
+`just real-test` runs the tests against the real `sbx`. See [The `justfile`](#the-justfile) for every recipe. Design decisions are numbered, one file each, in `sdlc/decisions/`, the current milestone plan is named in `docs/project.md`, and
 `AGENTS.md` describes the code layout and workflow for coding agents.
 
 ### Working on issues with `sbxm task`
@@ -695,9 +747,9 @@ One-time setup:
   installs Rust and a C toolchain with `pkg-config` and the OpenSSL headers (`openssl-sys` needs them), allows
   crates.io and `cdn.pyke.io` (the ONNX Runtime download of the `fastembed` build), and needs the `anthropic` secret;
   a Codex reviewer also needs `openai` (`sbx secret ls`). It also installs PowerShell, Pester and `just`, pinned to the
-  host's versions (decision 302): the install runs once, when the template is built, so every sandbox made from the
-  template can run `just script-test`. This repo's `sbxm-task.toml` has a gate that runs it on every task, whatever
-  the change touches, about 10-13 s in the template (issue 455). A worker should not install software itself: what a build needs belongs in the
+  host's versions (decision 302), so a sandbox can run `just script-test`. On `sbx` 0.55 there are no templates, so
+  every sandbox runs these install steps when it is created, which takes several minutes (decision 369). This repo's
+  `sbxm-task.toml` has a gate that runs the script tests on every task, whatever the change touches (issue 455). A worker should not install software itself: what a build needs belongs in the
   profile's `setup.install`, or a clean sandbox (such as a PR review's) fails where the worker's passed.
 - `sbxm task init` writes `sbxm-task.toml` in the repo's root: the worker, reviewer, profile, gates and time limits.
 - `[risk]` in `sbxm-task.toml` adds to the risk assessment's built-in path-rule floor (decision 176(d)): `medium =
@@ -792,16 +844,20 @@ gates`, `task finish`, `task rm`, `task status`) uses the recorded location, wha
 never falls back to a local sandbox by itself.
 
 What changes in the cloud:
-- **No mount.** Each sandbox is created by `sbx --cloud create` with the profile's two kits, a `--ttl` and
-  `--on-timeout delete`. The task branch goes in as a `git bundle` made from the task's `repo.git`, copied in with
+- **No mount.** Each sandbox is created by `sbx --cloud create` with the profile's two kits, the allow list as
+  `--allow-network` (see *Kits and the cloud*), a `--ttl` of at most 24 hours and `--on-timeout delete`. The task branch goes in as a `git bundle` made from the task's `repo.git`, copied in with
   `sbx --cloud cp` and cloned under `$HOME/work/<id>` (the path is recorded in `task.json`); the prompt files go in
   the same way. `result.md`, `review.md` and the bundle of the agent's commits come out by `cp` into a fresh host
   staging folder, each checked to be one regular file under its size cap before it is read, and the bundle is
   verified before it is fetched, as locally. Host-tier gates are unchanged. Build under `$HOME` in your gates, never
   `/tmp` (see [`docs/workflow.md`](docs/workflow.md)).
-- **No templates.** A profile with `[template]` is built from its kits in the cloud, with one line saying cloud
+- **No templates.** Not available on `sbx` 0.55 yet: #752
+
+  A profile with `[template]` is built from its kits in the cloud, with one line saying cloud
   templates aren't used.
-- **A strict profile** (`strict = true`) is created with its build allow list so its install steps run; then, before
+- **A strict profile.** Not available on `sbx` 0.55 yet: #752
+
+  A strict profile (`strict = true`) is created with its build allow list so its install steps run; then, before
   any agent runs, sbxm denies in that one sandbox (`sbx --cloud policy deny network --sandbox <name> <host>`) every
   allowed host outside the runtime list: the harness's provider hosts (for `claude` `api.anthropic.com`,
   `claude.ai` and `console.anthropic.com`; for `codex` its OpenAI hosts) plus `[template].allow`. The denied hosts go
@@ -809,7 +865,9 @@ What changes in the cloud:
   again: a host still allowed outside the runtime list, or a list it can't read, removes the sandbox (then its scoped
   secrets) and refuses, naming the host. This holds for worker, reviewer and fix-round sandboxes alike. A strict
   profile with a harness other than `claude` or `codex` is refused before anything is created.
-- **A strict sandbox is warmed up before the deny (issue 560).** A cloud sandbox has no warm template, so its
+- **A strict sandbox is warmed up before the deny (issue 560).** Not available on `sbx` 0.55 yet: #752
+
+  A cloud sandbox has no warm template, so its
   caches are empty. Before denying, while the build hosts are still allowed, sbxm checks the clone out at the task's
   base commit, detached, and runs the same warm-up as `sbxm template build --warm`: the repo's `[warm]` commands, else,
   for a base with a `Cargo.toml`, `cargo fetch --locked`, `cargo clippy --all-targets --locked` and `cargo test
@@ -844,7 +902,7 @@ create in this order, and refuses at the first failure, naming the fix and endin
 
 | Refused when | The message names |
 |---|---|
-| `sbx` is older than 0.46.0, the cloud minimum | the version found and 0.46.0: upgrade `sbx` |
+| `sbx` is older than 0.55.2 | the version found and 0.55.2: upgrade `sbx` |
 | the cloud doesn't answer `sbx --cloud ls --json` (not logged in, for example) | `sbx login` |
 | the harness's provider login can't be stored in the cloud (only `anthropic` and `openai` can, so a `pi` or `antigravity` harness is refused) | a `claude` or `codex` harness |
 | a profile secret with no cloud value source: any `secrets.services` entry other than `anthropic` or `openai` | the secret and the profile: take it out of the profile |
@@ -857,14 +915,16 @@ what making the worker sandbox again would need (its recorded profile, a committ
 stream error without `timeout -v`'s lines) stops the task the way `sbx` not answering does locally, and `task resume`
 continues it in the cloud. A stream error after `timeout -v`'s lines is a timeout, as locally.
 
-**Lifetimes.** Every cloud sandbox has a TTL, rounded up to whole minutes:
+**Lifetimes.** Every cloud sandbox has a TTL, rounded up to whole minutes and capped at 24 hours, the longest `sbx`
+takes (the create line then says so; the task's own time limits still apply):
 - the worker sandbox: `[worker] time_limit` + every `[gates] sandbox` command's timeout + `fix_rounds` x
   (`[reviewer] time_limit` + `[worker] time_limit` + every sandbox gate's timeout) + 30 minutes (14h45m with the
   defaults and three gates), where `fix_rounds` is the task's own budget: the config's at its start, or after a
   `task resume --rounds N` the rounds already used plus N (a `--rounds` whose TTL doesn't add up is refused before anything changes), never what
   `sbxm-task.toml` says later. It lives through the task's automatic run (worker, sandbox gates, review rounds, fix
   rounds) and is removed when the task stops, `ready` or stopped for any reason, so nothing is billed while the task
-  waits for you;
+  waits for you. The one exception is a task the loop holds before its review: its worker sandbox is only stopped,
+  and kept until the task is released;
 - a reviewer sandbox: `[reviewer] time_limit` + 30 minutes (1h15m by default), one per review round, removed after it.
 
 A removal that `sbx` answers with "temporarily unavailable" is retried after 5, 10 and 20 seconds; a sandbox already
@@ -891,7 +951,8 @@ task (`task finish` publishes and warns), naming the sandbox and the commands: l
 removed or archived, then removes the rest; if that removal stops part way, a plain `task rm` finishes it. `task resume ... --forget-ambiguous` drops it and resumes (a sandbox of that name still there is then refused like
 any other name the task didn't find free). `task gates`, `task review` and a fix round refuse before using its sandbox
 too, with no cloud call. A PR task can't be resumed: run `task rm --pr N --forget-ambiguous`, then `task review --pr
-N`. Its TTL deletes an ambiguous sandbox eventually anyway. A create that
+N`. The TTL deletes an ambiguous sandbox only while it runs: a
+stopped one never expires and stays until you remove it (see **Cost** below for finding it). A create that
 returned an error takes back the secrets it set and stops the task, so nothing of that name is removed later. Add up
 the entries for a task's sandbox hours: `task rm --merged` archives them with `task.json` and `run.log`, a plain
 `task rm` deletes them with the folder.
@@ -912,13 +973,16 @@ The other commands of a cloud task:
 - `task status` shows each task's `location:` (`local` for a record without one); `sbxm status` adds a table of
   the running cloud sandboxes named `sbxm-` (`CLOUD SANDBOX`, `STATUS`, `SHAPE`, `LEFT`); `sbxm doctor` lists each
   one with its time left. When the cloud can't be read, `status` prints one line instead and still exits 0, and
-  `doctor` warns instead of failing. `doctor` also warns when `sbx` is older than 0.46.0 while the cloud is in use
-  (the current repo's `sbxm-task.toml` says `location = "cloud"`, or a task record says `cloud`), and when the
-  current repo is a cloud repo whose `[gates] sandbox` commands name `/tmp`.
+  `doctor` warns instead of failing. `doctor` also warns when the
+  current repo is a cloud repo (its `sbxm-task.toml` says `location = "cloud"`) whose `[gates] sandbox` commands name
+  `/tmp`.
 
 **Cost.** Cloud sandboxes are billed by Docker. Every one has a TTL with `--on-timeout delete` and is removed when
 the task stops, but a removal can fail and a TTL can be long, so check `sbxm status` or `sbxm doctor` for running
-ones (or `sbx --cloud ls`), and read your bill. There is no budget limit in sbxm.
+ones (or `sbx --cloud ls`), and read your bill. There is no budget limit in sbxm. The TTL deletes a running
+sandbox; a stopped one (as a held task's) never expires and stays until the task is released or removed. `sbxm
+doctor` lists the stopped `sbxm-` cloud sandboxes with the `sbx --cloud rm <name>` command that removes each. Before
+removing an ambiguous one by hand, check that it is this task's (decision 268, above).
 
 [`docs/workflow.md`](docs/workflow.md) shows how the commands fit together, with the use cases and these practical
 notes in one place.
@@ -936,6 +1000,8 @@ sbxm task queue rm-merged
 sbxm task queue spec --file retro-2026-11-08.md
 sbxm task queue template sbxm-dev [--harness claude|codex|pi] [--warm]
 ```
+
+The `template` job: not available on `sbx` 0.55 yet: #752.
 
 It makes the checks the loop makes when it takes the job (below) and refuses at once with the reason, writing
 nothing; it also refuses a job of the same kind and target already waiting in `queue\` or running in

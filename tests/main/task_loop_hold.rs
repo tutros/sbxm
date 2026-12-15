@@ -1416,6 +1416,7 @@ mod cloud {
                 worker_harness: None,
                 worker_model: None,
                 time_limit: None,
+                reviewer_harness: None,
                 reviewer_time_limit: None,
                 profile: None,
                 base: Some("main".into()),
@@ -1460,6 +1461,16 @@ mod cloud {
         let held = task_record(&f, &id);
         assert_eq!(held.stage, Stage::Held);
         assert!(held.has_open_sandbox(&worker), "{:?}", held.sandboxes);
+        // Milestone 6 slice 2 (P3): a stopped cloud sandbox never expires on `sbx` 0.55.2, and the
+        // task's log says so, with what removes it.
+        let said = prepared.events.join("\n");
+        assert!(
+            said.contains(&format!(
+                "{id}: its cloud sandbox {worker} is stopped and kept while it is held; a stopped \
+                 cloud sandbox never expires: its release or `sbxm task rm` removes it"
+            )),
+            "{said}"
+        );
         (f, spec, id)
     }
 
@@ -1520,10 +1531,10 @@ mod cloud {
         let before = fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap();
         // Gone, and the cloud preflight of its rebuild now fails (`sbx` under the cloud minimum).
         let gone = cloud_backend_listing(&f.env.tmp.path().join("cloud-fs"), &id, &[CLEAN], false)
-            .with_version("0.45.0");
+            .with_version("0.55.1");
         let (result, _) = release(&f, spec, &gone);
         let err = format!("{:#}", result.unwrap_err());
-        assert!(err.contains("0.46.0"), "{err}");
+        assert!(err.contains("older than 0.55.2"), "{err}");
         assert!(gone.creates().is_empty());
         assert_eq!(
             fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap(),

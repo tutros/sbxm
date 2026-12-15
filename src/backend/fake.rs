@@ -91,7 +91,11 @@ impl std::fmt::Debug for ListingHook {
 /// Records calls instead of running `sbx`. Used by tests.
 #[derive(Debug, Default)]
 pub struct FakeBackend {
+    /// What `located(Cloud)` answers with, once [`FakeBackend::with_cloud_logins`] sets it apart
+    /// from this backend.
+    cloud_view: Option<Box<FakeBackend>>,
     creates: Mutex<Vec<CreateSpec>>,
+    deferred_features: bool,
     stops: Mutex<Vec<String>>,
     removes: Mutex<Vec<String>>,
     /// The lines each `create` and `remove` prints, `{name}` standing for the sandbox's name
@@ -114,7 +118,7 @@ pub struct FakeBackend {
     fail_template_ls: bool,
     sandboxes: Vec<SandboxInfo>,
     secrets: Mutex<Vec<String>>,
-    /// `0.43.0` when `None`.
+    /// [`super::SBX_MIN`] when `None`.
     version: Option<String>,
     no_sbx: bool,
     fail_list: bool,
@@ -171,6 +175,8 @@ pub struct FakeBackend {
     /// `cloud_allowed_hosts` fails from this call on, counting from 0.
     fail_cloud_policy_ls_from: Option<usize>,
     cloud_policy_ls_calls: Mutex<usize>,
+    /// What `cloud_policy_mode` returns: `Ok("deny-all")` when unset, the account sbxm expects.
+    cloud_mode: Option<Result<String, String>>,
     /// What `custom_secrets` returns; `set_custom_secret` adds to it, `remove_custom_secret`
     /// takes away.
     custom_secrets: Mutex<Vec<CustomSecret>>,
@@ -271,6 +277,13 @@ impl std::fmt::Debug for ExecResponder {
 }
 
 impl FakeBackend {
+    /// Runs what the real `sbx` 0.55 refuses
+    /// ([`SandboxBackend::runs_deferred_features`]).
+    pub fn with_deferred_features(mut self) -> Self {
+        self.deferred_features = true;
+        self
+    }
+
     /// A backend whose `create` records the call and then fails.
     pub fn failing_create() -> Self {
         Self {
@@ -670,6 +683,14 @@ impl FakeBackend {
         }
     }
 
+    /// Makes `cloud_policy_mode` return `mode`, or fail with the error text.
+    pub fn with_cloud_mode(self, mode: Result<&str, &str>) -> Self {
+        Self {
+            cloud_mode: Some(mode.map(str::to_owned).map_err(str::to_owned)),
+            ..self
+        }
+    }
+
     /// Makes each `create` print `lines`, `{name}` standing for the sandbox's name, as `sbx`'s
     /// pull and install lines (issue 114).
     pub fn with_create_output(self, lines: &[&str]) -> Self {
@@ -720,6 +741,14 @@ impl FakeBackend {
     pub fn failing_set_custom_secret(self) -> Self {
         Self {
             fail_set_custom_secret: true,
+            ..self
+        }
+    }
+
+    /// A backend whose cloud instance has these global secrets, apart from its local ones.
+    pub fn with_cloud_logins(self, names: &[&str]) -> Self {
+        Self {
+            cloud_view: Some(Box::new(Self::with_secrets(names))),
             ..self
         }
     }
@@ -897,9 +926,16 @@ fn copy_as_is(from: &Path, to: &Path) -> Result<()> {
 }
 
 impl SandboxBackend for FakeBackend {
+    fn runs_deferred_features(&self) -> bool {
+        self.deferred_features
+    }
+
     fn located(&self, location: Location) -> &dyn SandboxBackend {
         self.locations.lock().unwrap().push(location);
-        self
+        match (&self.cloud_view, location) {
+            (Some(cloud), Location::Cloud) => cloud.as_ref(),
+            _ => self,
+        }
     }
 
     fn copy_in(&self, sandbox: &str, host: &Path, path: &str) -> Result<()> {
@@ -1008,6 +1044,7 @@ impl SandboxBackend for FakeBackend {
                     cpus: None,
                     memory_mib: None,
                     expires_at: None,
+                    ttl_paused: false,
                     created_at: None,
                 });
             }
@@ -1030,6 +1067,7 @@ impl SandboxBackend for FakeBackend {
                 cpus: None,
                 memory_mib: None,
                 expires_at: None,
+                ttl_paused: false,
             })
             .collect())
     }
@@ -1038,7 +1076,10 @@ impl SandboxBackend for FakeBackend {
         if self.no_sbx {
             bail!("fake: sbx not found");
         }
-        Ok(self.version.clone().unwrap_or_else(|| "0.43.0".into()))
+        Ok(self
+            .version
+            .clone()
+            .unwrap_or_else(|| super::SBX_MIN.into()))
     }
 
     fn stop(&self, name: &str) -> Result<()> {
@@ -1167,7 +1208,6 @@ impl SandboxBackend for FakeBackend {
             id: "fake".into(),
             repository: format!("docker.io/library/{name}"),
             tag: version.into(),
-            flavor: "fake".into(),
             created_at: "2026-10-16T00:00:00Z".into(),
             size: 1_234_567,
         });
@@ -1223,6 +1263,14 @@ impl SandboxBackend for FakeBackend {
                 .retain(|h| h != host);
         }
         Ok(())
+    }
+
+    fn cloud_policy_mode(&self) -> Result<String> {
+        match &self.cloud_mode {
+            None => Ok("deny-all".to_owned()),
+            Some(Ok(mode)) => Ok(mode.clone()),
+            Some(Err(err)) => bail!("{err}"),
+        }
     }
 
     fn custom_secrets(&self) -> Result<Vec<CustomSecret>> {

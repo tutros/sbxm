@@ -52,17 +52,22 @@ pub const AGENT_DIR: &str = ".sbxm-task";
 /// A should-fix round's input in the task's folder (issue 510), for a retry of the round.
 const SHOULD_FIX_COPY: &str = "should-fix.md";
 
-/// The `sbx` version the cloud was spiked with (S14, S17, P2); older is refused for a cloud task
-/// (P12, decision 262). The counterpart of `template::MIN_SBX_VERSION`; the global
-/// `min_sbx_version` stays for everything else.
-pub const CLOUD_MIN_SBX_VERSION: &str = "0.46.0";
+/// The `sbx` floor a cloud task checks (P12, decision 262): the one floor since decision 362 (6).
+pub const CLOUD_MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 
-/// What every refusal of [`cloud_preflight`] ends with (decision 261).
-const LOCAL_INSTEAD: &str = "or run it here with `--local`";
+/// Every refusal of [`cloud_preflight`] ends with the alternative (decision 261), unless the PC
+/// is cloud-only (decision 353) where `--local` is itself refused.
+fn local_hint(cloud_only: bool) -> &'static str {
+    if cloud_only {
+        ""
+    } else {
+        ", or run it here with `--local`"
+    }
+}
 
 /// The provider OAuth logins the cloud stores (`sbx secret set <provider> --oauth --cloud`), the
 /// only secrets with a value source in the cloud (P8 (a), decision 262(f)); `google` isn't one.
-const CLOUD_OAUTH_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
+pub(crate) const CLOUD_OAUTH_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
 
 /// The cloud preflight (milestone 4 slice 2, decision 261): everything a cloud task needs from
 /// `sbx` and the cloud, checked in this order before any write, delete or changing backend call,
@@ -75,15 +80,17 @@ fn cloud_preflight(
     who: &str,
     profile_name: &str,
     profile: &Profile,
+    cloud_only: bool,
 ) -> Result<()> {
+    let hint = local_hint(cloud_only);
     // 1. The `sbx` version (P12): the client's, which the cloud instance reads without `--cloud`.
     let version = backend
         .version()
-        .map_err(|e| SbxUnavailable(format!("{e:#}; {LOCAL_INSTEAD}")))?;
+        .map_err(|e| SbxUnavailable(format!("{e:#}{hint}")))?;
     if crate::commands::doctor::older(&version, CLOUD_MIN_SBX_VERSION) {
         bail!(
             "sbx {version} is older than {CLOUD_MIN_SBX_VERSION}, the version a cloud task needs; \
-             upgrade sbx, {LOCAL_INSTEAD}"
+             upgrade sbx{hint}"
         );
     }
     // 2. The cloud answers (decision 267): `sbx --cloud ls --json`, failing for any reason. No
@@ -91,7 +98,7 @@ fn cloud_preflight(
     backend.list().map_err(|e| {
         SbxUnavailable(format!(
             "the cloud didn't answer `sbx --cloud ls --json`: {e:#}; if you're not logged in, \
-             run `sbx login`, {LOCAL_INSTEAD}"
+             run `sbx login`{hint}"
         ))
     })?;
     // 3. A secret with no cloud value source (P8 (a)): the harness's own provider login, then
@@ -100,8 +107,7 @@ fn cloud_preflight(
     if !CLOUD_OAUTH_PROVIDERS.contains(&own) {
         bail!(
             "{who}'s harness {}'s provider login '{own}' can't be stored in the cloud (only \
-             the anthropic and openai OAuth logins can); use a claude or codex harness, \
-             {LOCAL_INSTEAD}",
+             the anthropic and openai OAuth logins can); use a claude or codex harness{hint}",
             harness.as_str()
         );
     }
@@ -114,7 +120,7 @@ fn cloud_preflight(
         bail!(
             "secret '{secret}' (in secrets.services of profile '{profile_name}') has no value \
              source in the cloud yet; only the anthropic and openai OAuth logins do (decision \
-             262(f)), so take it out of the profile, {LOCAL_INSTEAD}"
+             262(f)), so take it out of the profile{hint}"
         );
     }
     // 4. Every provider login the task needs is stored in the cloud at global scope (P8 (d),
@@ -122,7 +128,7 @@ fn cloud_preflight(
     // the cloud instance lists `sbx --cloud secret ls --json`'s global service entries only.
     let stored = backend
         .secret_services()
-        .map_err(|e| SbxUnavailable(format!("{e:#}; {LOCAL_INSTEAD}")))?;
+        .map_err(|e| SbxUnavailable(format!("{e:#}{hint}")))?;
     let mut needed = vec![(own, format!("{who}, {}", harness.as_str()))];
     needed.extend(profile.secrets.services.iter().map(|s| {
         (
@@ -133,7 +139,7 @@ fn cloud_preflight(
     if let Some((missing, reason)) = needed.iter().find(|(s, _)| !stored.iter().any(|t| t == s)) {
         return Err(MissingSecret(format!(
             "the cloud has no global '{missing}' login (needed by {reason}); store it with \
-             `sbx secret set {missing} --oauth --cloud`, {LOCAL_INSTEAD}"
+             `sbx secret set {missing} --oauth --cloud`{hint}"
         ))
         .into());
     }
@@ -144,6 +150,22 @@ fn cloud_preflight(
 /// decision 262(k)). The only place the two are weighed; once the task exists, its record decides.
 pub fn choose_location(flag: Option<Location>, config: &TaskConfig) -> Location {
     flag.unwrap_or(config.sandbox.location)
+}
+
+/// [`choose_location`] on this PC: a cloud-only one (`sandbox_slots = 0`, decision 353) refuses
+/// `--local` and runs everything else in the cloud, whatever `[sandbox] location` says.
+pub fn location_here(
+    global: &GlobalConfig,
+    flag: Option<Location>,
+    config: &TaskConfig,
+) -> Result<Location> {
+    if !global.cloud_only() {
+        return Ok(choose_location(flag, config));
+    }
+    if flag == Some(Location::Local) {
+        global.require_local()?;
+    }
+    Ok(Location::Cloud)
 }
 
 /// What every phase of a task needs; the command layer builds it from flags and the environment.
@@ -189,6 +211,9 @@ pub struct Prepared {
     /// What the preparation did that the screen and `run.log` show (decision 265): a cloud
     /// sandbox's create. One line each, to print before the run.
     pub events: Vec<String>,
+    /// Whether this command already said what the worker's profile can't do in its sandbox
+    /// (decision 11): the preparation's preflight does, and so does the first rebuild.
+    pub worker_warned: bool,
     /// The task's mutation lock (issue 58), held while this command changes the task: taken by
     /// the start that made the folder and by [`Prepared::open_locked`]; `None` from
     /// [`Prepared::open`], which only reads.
@@ -234,6 +259,7 @@ impl Prepared {
             kits: None,
             warnings: Vec::new(),
             events: Vec::new(),
+            worker_warned: false,
             lock: None,
             collected: None,
         })
@@ -574,6 +600,7 @@ pub fn prepare_pr_at(ctx: &Ctx, pr: &PrInfo, location: Location) -> Result<Prepa
             kits: None,
             warnings,
             events: Vec::new(),
+            worker_warned: false,
             lock: Some(lock),
             collected: None,
         }),
@@ -909,10 +936,13 @@ impl std::error::Error for NotSignedIn {}
 
 /// Whether a failing `sbx` call's words say it isn't signed in to Docker (issue 445, answer 1):
 /// `sbx ls --json` run with stdin closed says `Not authenticated to Docker`, and every call once
-/// signed out answers `401 Unauthorized: user is not authenticated to Docker`.
+/// signed out answers `401 Unauthorized: user is not authenticated to Docker`. `sbx` 0.55.2 says
+/// `not signed in to Docker` instead (`sbx-cloud-not-logged-in.txt`, milestone 6 slice 4).
 pub fn says_not_signed_in(text: &str) -> bool {
     let text = text.to_lowercase();
-    text.contains("not authenticated") || text.contains("401 unauthorized")
+    text.contains("not authenticated")
+        || text.contains("not signed in to docker")
+        || text.contains("401 unauthorized")
 }
 
 /// Issue 445: `sbx ls --json` answers, signed in. Signed out is [`NotSignedIn`]; any other
@@ -1459,6 +1489,7 @@ fn prepare_source_with(
     let workspace = global.base_dir.join("tasks").join(id);
 
     // Check before acting: nothing is written until every one of these passes.
+    check_on_sbx(ctx.config_dir, ctx.config, ctx.backend)?;
     let continues = match &source {
         Source::Issue(issue) => issue_startable(&global.base_dir, ctx.repo, ctx.github, issue)?,
         Source::Spec { path, .. } => {
@@ -1491,8 +1522,14 @@ fn prepare_source_with(
                 "the worker",
                 &ctx.config.sandbox.profile,
                 &profile,
+                global.cloud_only(),
             )?;
-            template::check_strict_cloud(&ctx.config.sandbox.profile, &profile, worker.harness)?;
+            template::check_strict_cloud(
+                &ctx.config.sandbox.profile,
+                &profile,
+                worker.harness,
+                ctx.backend,
+            )?;
             Some(lifetime::worker_ttl_or(
                 ctx.config,
                 ctx.config.fix_rounds,
@@ -1753,6 +1790,7 @@ fn prepare_source_with(
             kits: Some(kits),
             warnings,
             events,
+            worker_warned: true,
             lock: Some(lock),
             collected: None,
         }),
@@ -2540,6 +2578,10 @@ fn adopt_rebuild(prepared: &mut Prepared, rebuild: Rebuild, plan: &SandboxPlan) 
 /// the same way `prepare` checks the worker up front. Shares `check_secrets` with `prepare` so the
 /// two can't drift.
 pub fn check_worker(env: &TaskEnv, prepared: &Prepared) -> Result<()> {
+    env.config
+        .worker
+        .harness
+        .check_on_sbx("worker: ", env.backend)?;
     let worker = prepared
         .record
         .worker
@@ -2548,6 +2590,7 @@ pub fn check_worker(env: &TaskEnv, prepared: &Prepared) -> Result<()> {
     let profile_name = worker_profile(&prepared.record, worker)?;
     let global = GlobalConfig::load(env.config_dir)?;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
+    template::check_strict(profile_name, &profile, env.backend)?;
     check_secrets(
         env.backend,
         env.config.worker.harness,
@@ -2583,6 +2626,7 @@ pub(super) fn plan_sandbox(
     locks: Locks,
     (warnings, events): (&mut Vec<String>, &mut Vec<String>),
 ) -> Result<SandboxPlan> {
+    harness.check_on_sbx("", refresh.backend)?;
     let (config_dir, backend) = (refresh.config_dir, refresh.backend);
     let global = GlobalConfig::load(config_dir)?;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
@@ -2663,6 +2707,7 @@ impl SandboxPlan {
                     kits: self.kits.dirs.clone(),
                     template: self.template.clone(),
                     deny_network: self.deny_network.clone().unwrap_or_default(),
+                    allow_network: Vec::new(),
                     ttl: None,
                 },
                 Some(log),
@@ -2694,9 +2739,10 @@ fn plan_cloud_sandbox(
     kits_root: &Path,
     warnings: &mut Vec<String>,
 ) -> Result<SandboxPlan> {
+    harness.check_on_sbx("", backend)?;
     let global = GlobalConfig::load(config_dir)?;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
-    template::check_strict_cloud(profile_name, &profile, harness)?;
+    template::check_strict_cloud(profile_name, &profile, harness, backend)?;
     if profile.template.is_some() {
         warnings.push(format!(
             "cloud templates aren't used (decision 254); {sandbox} is built from \
@@ -2726,6 +2772,19 @@ fn plan_cloud_sandbox(
     })
 }
 
+/// What a cloud create allows (decision 361, P1 of milestone 6): the profile's whole allow list,
+/// which its kit's install steps need too, then `harness`'s provider hosts, each host once.
+fn cloud_allows(profile: &Profile, harness: Harness) -> Vec<String> {
+    let mut allows: Vec<String> = Vec::new();
+    let provider = harness.provider_hosts().iter().map(|h| (*h).to_owned());
+    for host in profile.network.allow.iter().cloned().chain(provider) {
+        if !allows.contains(&host) {
+            allows.push(host);
+        }
+    }
+    allows
+}
+
 impl SandboxPlan {
     /// Creates the cloud sandbox `sandbox`: no workspace, the profile's two kits in order
     /// (decision 254), deleted by the cloud after `ttl` (decision 259).
@@ -2749,6 +2808,7 @@ impl SandboxPlan {
                     kits: self.kits.dirs.clone(),
                     template: None,
                     deny_network: Vec::new(),
+                    allow_network: cloud_allows(&self.profile, harness),
                     ttl: Some(ttl),
                 },
                 Some(log),
@@ -3043,6 +3103,16 @@ pub fn copy_out_staged(
     Ok(staged)
 }
 
+/// Says, for a worker sandbox made again, what `profile` can't do there, unless this command
+/// already did.
+fn warn_unsupported_once(prepared: &mut Prepared, harness: Harness, profile: &Profile) {
+    if !std::mem::replace(&mut prepared.worker_warned, true) {
+        prepared
+            .warnings
+            .extend(harness.unsupported(profile, "the worker's sandbox"));
+    }
+}
+
 /// Makes the worker's sandbox again from the profile and resources its record saved when it is
 /// gone (`task resume`, issue 118; a sandbox can vanish between stages, workflow note G17), over
 /// the same clone: the kits are built again under the task's `kits/`. With `replace`, a sandbox
@@ -3105,6 +3175,7 @@ pub(super) fn ensure_worker_sandbox(
         },
         (&mut prepared.warnings, &mut prepared.events),
     )?;
+    warn_unsupported_once(prepared, harness, &plan.profile);
     let meta = prepared.meta.clone();
     let log = |line: &str| runlog::task_line(&meta, line);
     if replace {
@@ -3299,6 +3370,7 @@ fn ensure_cloud_worker_as(
         &prepared.meta.join("kits"),
         &mut prepared.warnings,
     )?;
+    warn_unsupported_once(prepared, env.config.worker.harness, &plan.profile);
     let repo_git = prepared.meta.join("repo.git");
     let hold = Hold::of(
         &plan,
@@ -3452,15 +3524,26 @@ pub fn gate_on_demand_taking(
     gated
 }
 
+/// Whether a review can go on without running the gates again.
+fn gates_are_current(config: &TaskConfig, prepared: &Prepared) -> bool {
+    match (prepared.record.stage, prepared.record.status) {
+        // Passed gates count only if they covered every configured tier on the branch as it is now.
+        (Stage::Gating, Status::Passed) => gates_cover_everything(config, prepared),
+        // A review that failed already had its gates pass; they ran for the same commits.
+        (Stage::Reviewing, Status::Failed) => true,
+        _ => false,
+    }
+}
+
 /// Whether the last passed gate run covered the sandbox tier and, when one is configured, the host
 /// tier, on the task branch's current commit.
-fn gates_cover_everything(env: &TaskEnv, prepared: &Prepared) -> bool {
+fn gates_cover_everything(config: &TaskConfig, prepared: &Prepared) -> bool {
     let tip = repo::branch_tip(&prepared.meta.join("repo.git"), &prepared.record.branch).ok();
     prepared.record.gate_run.as_ref().is_some_and(|run| {
         tip.is_some()
             && run.commit == tip
             && run.sandbox
-            && (run.host || env.config.gates.host.is_empty())
+            && (run.host || config.gates.host.is_empty())
     })
 }
 
@@ -4052,14 +4135,7 @@ fn review_checked(
     prepared: &mut Prepared,
     mut report: ReviewReport,
 ) -> Result<ReviewReport> {
-    let gates_current = match (prepared.record.stage, prepared.record.status) {
-        // Passed gates count only if they covered every configured tier on the branch as it is now.
-        (Stage::Gating, Status::Passed) => gates_cover_everything(env, prepared),
-        // A review that failed already had its gates pass; they ran for the same commits.
-        (Stage::Reviewing, Status::Failed) => true,
-        _ => false,
-    };
-    if !gates_current {
+    if !gates_are_current(env.config, prepared) {
         // Decision 291, before the worker's sandbox is made again for the gates.
         check_branch_locks(env, prepared)?;
         // The gates run in the worker's sandbox, which a local task removed when its last phase
@@ -4186,6 +4262,12 @@ fn budget_left(record: &record::Record) -> bool {
     record.round < record.fix_rounds
 }
 
+/// Whether a review with must-fix findings stops the task with `repeat-finding`, even with fix
+/// rounds left: it repeats one, and the task's one tolerated repeat is used up (decision 325).
+fn stops_on_repeat(record: &record::Record, repeat: bool) -> bool {
+    repeat && record.repeat_tolerated
+}
+
 /// Refuses a recorded review result that [`review_rounds`] would follow with another review
 /// round (a clean narrow review, or findings with fix-round budget left and no repeat or the
 /// task's first, issue 647) when no review round number is left after it, so `task resume`
@@ -4194,7 +4276,7 @@ pub(super) fn check_replay(prepared: &Prepared, result: &record::ReviewResult) -
     let another_review = if result.must_fix == 0 {
         !result.full
     } else {
-        !(result.repeat && prepared.record.repeat_tolerated) && budget_left(&prepared.record)
+        !stops_on_repeat(&prepared.record, result.repeat) && budget_left(&prepared.record)
     };
     if another_review {
         // `result.round` came from the record, not freshly read from `review-<n>.md` files.
@@ -4253,7 +4335,7 @@ pub(super) fn review_rounds(
         // with rounds left in the budget, before the rounds-exhausted check below. The task's
         // first one is tolerated once (issue 647): it gets one more fix round if the budget
         // has one, and stops as rounds-exhausted if not.
-        if repeat && prepared.record.repeat_tolerated {
+        if stops_on_repeat(&prepared.record, repeat) {
             prepared.record.stopped = Some(record::Stopped::RepeatFinding);
             break;
         }
@@ -5334,6 +5416,10 @@ pub(super) fn check_cloud_rebuild(
     record: &Record,
     rounds: Option<u32>,
 ) -> Result<()> {
+    env.config
+        .worker
+        .harness
+        .check_on_sbx("worker: ", env.backend)?;
     let worker = record.worker.as_ref().context("the task has no worker")?;
     let profile_name = worker_profile(record, worker)?;
     check_config_drift(
@@ -5350,8 +5436,14 @@ pub(super) fn check_cloud_rebuild(
         "the worker",
         profile_name,
         &profile,
+        global.cloud_only(),
     )?;
-    template::check_strict_cloud(profile_name, &profile, env.config.worker.harness)?;
+    template::check_strict_cloud(
+        profile_name,
+        &profile,
+        env.config.worker.harness,
+        env.backend,
+    )?;
     check_rebuild_ttl(env.config, record, rounds)?;
     if env.identity.is_none() {
         bail!(
@@ -5436,6 +5528,123 @@ fn keep_listed(task: &mut Prepared, listed: Listed) {
     }
 }
 
+/// A sandbox of a task a command could make: where its harness was chosen (`"worker: "` or
+/// `"reviewer: "`), the harness, and the name of its profile when known.
+pub type Planned<'a> = (&'a str, Harness, Option<&'a str>);
+
+/// Refuses what `sbx` can't run yet (decisions 357, 358, 362 (7)) among the sandboxes a command
+/// could make: every harness first, then every profile. Every command that could make one calls
+/// this before it takes a slot, creates a sandbox or discards anything of a task.
+pub fn check_planned(
+    config_dir: &Path,
+    planned: &[Planned],
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    if backend.runs_deferred_features() {
+        return Ok(());
+    }
+    for &(at, harness, _) in planned {
+        template::check_creatable(at, harness, None, backend)?;
+    }
+    let global = GlobalConfig::load(config_dir)?;
+    for &(at, harness, profile_name) in planned {
+        if let Some(name) = profile_name {
+            let profile = Profile::load(global.profiles_dir(), name)?;
+            template::check_creatable(at, harness, Some((name, &profile)), backend)?;
+        }
+    }
+    Ok(())
+}
+
+/// The config's worker, for [`check_planned`].
+pub fn planned_worker(config: &TaskConfig) -> Planned<'_> {
+    let profile = config.sandbox.profile.as_str();
+    ("worker: ", config.worker.harness, Some(profile))
+}
+
+/// The config's reviewer, for [`check_planned`].
+pub fn planned_reviewer(config: &TaskConfig) -> Planned<'_> {
+    let profile = config.sandbox.profile.as_str();
+    ("reviewer: ", config.reviewer.harness, Some(profile))
+}
+
+/// The worker `task` recorded, for [`check_planned`], with the profile its sandbox was built
+/// from. `config` has the recorded harness. `None` for a task without a worker.
+pub fn recorded_planned_worker<'a>(config: &TaskConfig, task: &'a Record) -> Option<Planned<'a>> {
+    let worker = task.worker.as_ref()?;
+    Some(("worker: ", config.worker.harness, worker.profile.as_deref()))
+}
+
+/// [`check_planned`] for both roles of a task that is about to be made from `config`.
+pub fn check_on_sbx(
+    config_dir: &Path,
+    config: &TaskConfig,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    check_planned(
+        config_dir,
+        &[planned_worker(config), planned_reviewer(config)],
+        backend,
+    )
+}
+
+/// Whether `sbx` doesn't list `task`'s worker sandbox, so that a step needing it makes it.
+pub(super) fn worker_unlisted(backend: &dyn SandboxBackend, task: &Record) -> Result<bool> {
+    let Some(worker) = &task.worker else {
+        return Ok(false);
+    };
+    Ok(!backend.list()?.iter().any(|s| s.name == worker.sandbox))
+}
+
+/// Whether running a local task's gates makes its worker sandbox ([`ensure_local_worker`]): the
+/// task holds no open entry for it, and `sbx` doesn't list one to reuse.
+pub fn gates_make_worker(backend: &dyn SandboxBackend, task: &Record) -> Result<bool> {
+    let Some(worker) = &task.worker else {
+        return Ok(false);
+    };
+    Ok(task.location == Location::Local
+        && !task.has_open_sandbox(&worker.sandbox)
+        && worker_unlisted(backend, task)?)
+}
+
+/// Whether a review of `task` may have to make its worker sandbox: for a fix round while the
+/// budget has one, or to run its gates again.
+pub fn review_may_make_worker(
+    config: &TaskConfig,
+    task: &Prepared,
+    backend: &dyn SandboxBackend,
+) -> Result<bool> {
+    Ok(may_fix(&task.record)
+        || (!gates_are_current(config, task) && gates_make_worker(backend, &task.record)?))
+}
+
+/// Whether [`review_rounds`], replaying `result`, can still come to a fix round: not after a
+/// clean full review, nor after a second repeat, nor with no round left.
+pub(super) fn replay_may_fix(task: &Record, result: &record::ReviewResult) -> bool {
+    let ends = if result.must_fix == 0 {
+        result.full
+    } else {
+        stops_on_repeat(task, result.repeat)
+    };
+    !ends && may_fix(task)
+}
+
+/// [`check_planned`] for a review of `task`: its reviewer, and its recorded worker when the
+/// review may have to make that one's sandbox.
+pub fn check_review_on_sbx(
+    config_dir: &Path,
+    config: &TaskConfig,
+    task: &Prepared,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    let mut planned = Vec::new();
+    if review_may_make_worker(config, task, backend)? {
+        planned.extend(recorded_planned_worker(config, &task.record));
+    }
+    planned.push(planned_reviewer(config));
+    check_planned(config_dir, &planned, backend)
+}
+
 /// The checks of [`check_reviewer`] without a task, so `task run` can make them before its worker
 /// has created anything.
 ///
@@ -5448,10 +5657,15 @@ pub fn check_reviewer_inputs(
     config: &TaskConfig,
     location: Location,
 ) -> Result<Vec<String>> {
+    config
+        .reviewer
+        .harness
+        .check_on_sbx("reviewer: ", backend)?;
     let global = GlobalConfig::load(config_dir)?;
     let reviewer = &config.reviewer;
     let profile_name = &config.sandbox.profile;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
+    template::check_strict(profile_name, &profile, backend)?;
     match location {
         Location::Local => {
             check_secrets(
@@ -5469,8 +5683,9 @@ pub fn check_reviewer_inputs(
                 "the reviewer",
                 profile_name,
                 &profile,
+                global.cloud_only(),
             )?;
-            template::check_strict_cloud(profile_name, &profile, reviewer.harness)?;
+            template::check_strict_cloud(profile_name, &profile, reviewer.harness, backend)?;
             lifetime::reviewer_ttl(config)?;
             shape::overrides(&config.sandbox, &global.resources, location)?;
         }
@@ -5496,10 +5711,12 @@ pub fn check_worker_inputs(
     config: &TaskConfig,
     location: Location,
 ) -> Result<Vec<String>> {
+    config.worker.harness.check_on_sbx("worker: ", backend)?;
     let global = GlobalConfig::load(config_dir)?;
     let worker = &config.worker;
     let profile_name = &config.sandbox.profile;
     let profile = Profile::load(global.profiles_dir(), profile_name)?;
+    template::check_strict(profile_name, &profile, backend)?;
     match location {
         Location::Local => {
             check_secrets(
@@ -5517,8 +5734,9 @@ pub fn check_worker_inputs(
                 "the worker",
                 profile_name,
                 &profile,
+                global.cloud_only(),
             )?;
-            template::check_strict_cloud(profile_name, &profile, worker.harness)?;
+            template::check_strict_cloud(profile_name, &profile, worker.harness, backend)?;
             lifetime::worker_ttl_or(config, config.fix_rounds, lifetime::new_task_fix)?;
             shape::overrides(&config.sandbox, &global.resources, location)?;
         }
@@ -6106,8 +6324,9 @@ fn release_cloud_sandbox(env: &TaskEnv, prepared: &mut Prepared, sandbox: &str) 
 /// The task stops (ready, or for any reason): its cloud worker sandbox goes now (P5 (d),
 /// decision 263), then its scoped secrets; nothing for a local task.
 /// [`stop_cloud_worker`], except for a task held before its review (issue 727): its cloud worker
-/// sandbox is only stopped, and kept for its release within its lifetime; one gone by then is
-/// made again from the saved branch, as `task resume` makes it.
+/// sandbox is only stopped, and kept for its release; one gone by then is made again from the
+/// saved branch, as `task resume` makes it. On `sbx` 0.55.2 a stopped cloud sandbox's TTL is
+/// paused, so it never expires, and the task's log says so (milestone 6, P3).
 pub(super) fn stop_or_keep_cloud_worker(env: &TaskEnv, prepared: &mut Prepared) {
     if super::hold::waiting(&prepared.record).is_none() {
         return stop_cloud_worker(env, prepared);
@@ -6120,7 +6339,8 @@ pub(super) fn stop_or_keep_cloud_worker(env: &TaskEnv, prepared: &mut Prepared) 
     }
     match env.backend.stop(&sandbox) {
         Ok(()) => prepared.events.push(format!(
-            "{}: its cloud sandbox {sandbox} is stopped and kept while it is held",
+            "{}: its cloud sandbox {sandbox} is stopped and kept while it is held; a stopped \
+             cloud sandbox never expires: its release or `sbxm task rm` removes it",
             prepared.record.id
         )),
         Err(e) => prepared.warnings.push(format!(

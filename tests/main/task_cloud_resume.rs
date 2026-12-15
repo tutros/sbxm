@@ -42,15 +42,21 @@ fn failed() -> ExecOutput {
 /// removed at that stop. The config says `local`.
 fn failed_cloud_task() -> (Fixture, PathBuf, String) {
     let f = fixture_with(LOCAL_TOML);
-    let (spec, id) = spec(&f);
+    let (spec, id) = fail_a_cloud_task(&f);
+    (f, spec, id)
+}
+
+/// [`failed_cloud_task`] in a fixture the caller has set up.
+fn fail_a_cloud_task(f: &Fixture) -> (PathBuf, String) {
+    let (spec, id) = spec(f);
     let root = f.env.tmp.path().join("cloud-fs");
     let backend = cloud_backend_worker(&root, &[&id], &[CLEAN], true, failed());
-    let ran = task_run(&f, spec.clone(), Some(Location::Cloud), &backend);
+    let ran = task_run(f, spec.clone(), Some(Location::Cloud), &backend);
     assert!(ran.result.is_err(), "{}", ran.out);
-    let task = task_record(&f, &id);
+    let task = task_record(f, &id);
     assert_eq!((task.stage, task.status), (Stage::Working, Status::Failed));
     assert!(task.sandboxes.iter().all(|e| e.removed_at.is_some()));
-    (f, spec, id)
+    (spec, id)
 }
 
 struct Ran {
@@ -91,6 +97,23 @@ fn resume_rounds(f: &Fixture, spec: PathBuf, rounds: Option<u32>, backend: &Fake
             String::from_utf8(warn).unwrap()
         ),
     }
+}
+
+/// M6 review M-2, decision 367: the cloud rebuild path says it too, once.
+#[test]
+fn resume_that_makes_the_cloud_workers_sandbox_again_warns_about_reference_instructions_once() {
+    let f = fixture_with(LOCAL_TOML);
+    f.env
+        .write_profile("default", "[instructions]\nreference = \"ref.md\"\n");
+    std::fs::write(f.env.profiles_dir().join("default/ref.md"), "background\n").unwrap();
+    let (spec, id) = fail_a_cloud_task(&f);
+    let gone = cloud_backend_listing(&f.env.tmp.path().join("cloud-fs"), &id, &[CLEAN], false);
+
+    let ran = resume(&f, spec, &gone);
+
+    ran.result.expect(&ran.out);
+    let warning = "it doesn't reach the worker's sandbox (issue #748)";
+    assert_eq!(ran.out.matches(warning).count(), 1, "{}", ran.out);
 }
 
 /// A gone cloud worker sandbox is made again in the cloud (a new `worker` entry, the recorded
@@ -156,12 +179,12 @@ fn resume_of_a_cloud_task_whose_preflight_now_fails_changes_nothing() {
     let (f, spec, id) = failed_cloud_task();
     let before = std::fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap();
     let gone = cloud_backend_listing(&f.env.tmp.path().join("cloud-fs"), &id, &[CLEAN], false)
-        .with_version("0.45.0");
+        .with_version("0.55.1");
 
     let ran = resume(&f, spec, &gone);
 
     let err = format!("{:#}", ran.result.unwrap_err());
-    assert!(err.contains("0.46.0"), "{err}");
+    assert!(err.contains("older than 0.55.2"), "{err}");
     assert!(gone.log().is_empty(), "{:?}", gone.log());
     assert_eq!(
         std::fs::read(record::task_dir(&f.env.base_dir(), &id).join("task.json")).unwrap(),

@@ -6,23 +6,24 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
-/// A temporary `sbx` that prints valid JSON and then `trailer`, on every call, and a config dir
-/// whose `min_sbx_version` makes `doctor` fail on its own.
+/// A temporary `sbx` that prints valid JSON and then `trailer`, on every call, and whose version,
+/// 0.46.0, is under sbxm's floor, so `doctor` fails on its own.
 fn setup(dir: &Path, trailer: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let bin = dir.join("bin");
     let config = dir.join("config");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(&config).unwrap();
     let script = format!(
-        "#!/bin/sh\ncase \"$*\" in\n*version*) echo '{{\"client\":{{\"version\":\"v0.46.0\"}}}}';;\n*) echo '{{\"sandboxes\":[]}}';;\nesac\nprintf '%s\\n' '{trailer}'\n"
+        "#!/bin/sh\ncase \"$*\" in\n*version*) echo '{{\"client\":{{\"version\":\"v0.46.0\"}}}}';;\n*) echo '[]';;\nesac\nprintf '%s\\n' '{trailer}'\n"
     );
     let sbx = bin.join("sbx");
     std::fs::write(&sbx, script).unwrap();
     std::fs::set_permissions(&sbx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    crate::common::fake_docker_down(&bin);
     std::fs::write(
         config.join("config.toml"),
         format!(
-            "base_dir = \"{}\"\nprofiles_dir = \"{}\"\ndefault_profile = \"default\"\nmin_sbx_version = \"99.0.0\"\n\n[resources]\ncpus = 4\nmemory = \"8g\"\n",
+            "base_dir = \"{}\"\nprofiles_dir = \"{}\"\ndefault_profile = \"default\"\n\n[resources]\ncpus = 4\nmemory = \"8g\"\n",
             dir.join("base").display(),
             dir.join("profiles").display()
         ),
@@ -90,18 +91,25 @@ fn status_watch_warns_while_it_is_still_running() {
         dir.path().join("config"),
     );
     // `script` gives the command a terminal; `timeout -s INT` stands for Ctrl-C.
+    // Skip when `script` (util-linux) isn't installed (cloud sandboxes may lack it).
     let line = format!(
         "timeout -s INT 3 {} status --watch --interval 1 2>{}",
         env!("CARGO_BIN_EXE_sbxm"),
         dir.path().join("stderr").display()
     );
-    let status = Command::new("script")
+    let status = match Command::new("script")
         .args(["-qec", &line, "/dev/null"])
         .env("PATH", bin)
         .env("SBXM_CONFIG_DIR", config)
         .stdout(std::process::Stdio::null())
         .status()
-        .unwrap();
+    {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            eprintln!("skipping: `script` (util-linux) not found");
+            return;
+        }
+        other => other.unwrap(),
+    };
     let _ = status;
     let stderr = std::fs::read_to_string(dir.path().join("stderr")).unwrap();
     assert!(stderr.contains("sbx: review427 watch"), "{stderr}");

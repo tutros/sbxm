@@ -71,11 +71,16 @@ pub enum Left {
     Expiring,
     /// No `expires_at`, or one that can't be read.
     Unknown,
+    /// Stopped, its TTL paused (`ttl_paused`, `sbx` 0.55.2): it never expires (milestone 6, P3).
+    Never,
 }
 
 /// The time until `expires_at` at `now`. The cloud writes fractional seconds
 /// (`...21.604457Z`), which are dropped.
 pub fn time_left(sandbox: &SandboxDetail, now: u64) -> Left {
+    if sandbox.ttl_paused {
+        return Left::Never;
+    }
     match sandbox.expires_at.as_deref().and_then(instant) {
         None => Left::Unknown,
         Some(at) if at <= now => Left::Expiring,
@@ -89,8 +94,12 @@ fn left_cell(left: Left) -> String {
         Left::Secs(secs) => format_duration(secs),
         Left::Expiring => "expiring".to_owned(),
         Left::Unknown => DASH.to_owned(),
+        Left::Never => NEVER.to_owned(),
     }
 }
+
+/// What a stopped cloud sandbox has left (P3).
+pub const NEVER: &str = "never expires";
 
 /// An `sbx` timestamp in Unix seconds, with or without fractional seconds (dropped).
 pub(crate) fn instant(text: &str) -> Option<u64> {

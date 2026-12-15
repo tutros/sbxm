@@ -36,7 +36,8 @@ fn writes_starter_global_config_and_default_profile() {
     assert_eq!(config["default_profile"].as_str(), Some("default"));
     // Decision 76: sbxm has no default_harness setting.
     assert!(config.get("default_harness").is_none());
-    assert_eq!(config["min_sbx_version"].as_str(), Some("0.43.0"));
+    // Decision 362 (6): the floor is sbxm's own, not a setting.
+    assert!(config.get("min_sbx_version").is_none());
     assert!(config["resources"]["cpus"].as_integer().unwrap() > 0);
     assert!(config["resources"]["memory"].as_str().is_some());
 

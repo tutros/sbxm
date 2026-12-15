@@ -39,6 +39,8 @@ pub fn check(
     // What the loop itself would refuse on before its first issue.
     TaskConfig::load(&opts.repo_root)?;
     let global = GlobalConfig::load(config_dir)?;
+    needs_cloud_slots(&global)?;
+    let cloud_only = global.cloud_only();
     let (base_dir, cloud_slots) = (global.base_dir, global.resources.cloud_slots);
     let repo = resolve_repo(opts.repo.as_deref(), &opts.repo_root)?;
     let tasks = record::tasks_root(&base_dir);
@@ -77,7 +79,16 @@ pub fn check(
             || format!("#{number}"),
             |i| format!("#{number} {}", i.title),
         );
-        match skip_reason(&base_dir, cloud_slots, &repo, github, &open, number)? {
+        let skip = skip_reason(
+            &base_dir,
+            cloud_slots,
+            cloud_only,
+            &repo,
+            github,
+            &open,
+            number,
+        )?;
+        match skip {
             None => {
                 writeln!(out, "{named}: take")?;
                 taken.push(number);
@@ -104,12 +115,24 @@ pub fn check(
     Ok(taken.len() == issues.len())
 }
 
+/// The loop's refusal to start on a cloud-only PC with `cloud_slots` unset (decision 354): the
+/// cap on paid cloud time is written down, never a default.
+pub(super) fn needs_cloud_slots(global: &GlobalConfig) -> Result<()> {
+    if global.resources.cloud_slots.is_none()
+        && let Err(why) = global.require_local()
+    {
+        bail!("{why}, so the loop needs cloud_slots; set [resources] cloud_slots there");
+    }
+    Ok(())
+}
+
 /// Why the loop would pass issue `number` over, every reason joined as `--check` prints it after
 /// `skip: `, or `None` when it would take it; `open` is the open issues and `cloud_slots` is
 /// `[resources] cloud_slots`. Also what `sbxm status` shows on a queued issue's line (issue 536).
 pub(crate) fn skip_reason(
     base_dir: &Path,
     cloud_slots: Option<u32>,
+    cloud_only: bool,
     repo: &str,
     github: &dyn GitHubBackend,
     open: &[Issue],
@@ -118,7 +141,7 @@ pub(crate) fn skip_reason(
     let Some(issue) = open.iter().find(|i| i.number == number) else {
         return Ok(Some("isn't an open issue".to_owned()));
     };
-    let reasons = reasons_in(base_dir, cloud_slots, repo, github, open, issue)?;
+    let reasons = reasons_in(base_dir, cloud_slots, cloud_only, repo, github, open, issue)?;
     Ok((!reasons.is_empty()).then(|| reasons.join("; also: ")))
 }
 
@@ -134,6 +157,7 @@ pub(crate) fn reasons(
     reasons_in(
         &global.base_dir,
         global.resources.cloud_slots,
+        global.cloud_only(),
         repo,
         github,
         open,
@@ -149,6 +173,7 @@ pub(crate) fn reasons(
 fn reasons_in(
     base_dir: &Path,
     cloud_slots: Option<u32>,
+    cloud_only: bool,
     repo: &str,
     github: &dyn GitHubBackend,
     open: &[Issue],
@@ -162,7 +187,7 @@ fn reasons_in(
     // The readiness rules (issue 725): one size, `**Depends on:**`, `**Real check:**`, open
     // points and acceptance criteria, each failure a reason of its own.
     reasons.extend(ready::failures(issue));
-    if let Err(reason) = location::for_loop(&issue.labels, cloud_slots) {
+    if let Err(reason) = location::for_loop(&issue.labels, cloud_slots, cloud_only) {
         reasons.push(reason);
     }
     let unmerged = unmerged_dependencies(github, repo, open, &issue.body);

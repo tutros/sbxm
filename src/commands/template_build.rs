@@ -116,8 +116,10 @@ fn build(
     out: &mut dyn Write,
     warn: &mut dyn Write,
 ) -> Result<Refreshed> {
+    template::check_available("`sbxm template build`", backend)?;
     template::check_supported(options.harness)?;
     let config = GlobalConfig::load(config_dir)?;
+    config.require_local()?;
     let profile = Profile::load(config.profiles_dir(), &options.profile)?;
     if profile.template.is_none() {
         bail!(
@@ -666,6 +668,7 @@ impl Build {
                 kits: kits.into_iter().map(|(dir, _)| dir).collect(),
                 template: None,
                 deny_network: Vec::new(),
+                allow_network: Vec::new(),
                 ttl: None,
             },
             None,

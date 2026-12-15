@@ -78,6 +78,44 @@ fn the_reviewer_ttl_is_its_time_limit_and_half_an_hour() {
     assert_eq!(ttl_arg(reviewer_ttl(&c).unwrap()), "1h15m");
 }
 
+/// `sbx` 0.55 refuses a TTL over 24 hours (S19 part 2), so a longer one is capped there; the
+/// task's own time limits still apply (P2 of milestone 6). With no gates and no fix rounds the
+/// worker TTL is its time limit plus 30 minutes.
+#[test]
+fn a_worker_ttl_over_24_hours_is_capped_at_24_hours() {
+    let ttl = |limit: &str| {
+        let c = config(&format!(
+            "[worker]\ntime_limit = \"{limit}\"\nfix_rounds = 0\n[gates]\nsandbox = []\n"
+        ));
+        ttl_arg(worker_ttl(&c, c.fix_rounds).unwrap())
+    };
+    assert_eq!(ttl("1409m"), "23h59m");
+    assert_eq!(ttl("1410m"), "24h");
+    assert_eq!(ttl("1411m"), "24h");
+    assert_eq!(ttl("100h"), "24h");
+}
+
+#[test]
+fn a_reviewer_ttl_over_24_hours_is_capped_at_24_hours() {
+    let c = config("[reviewer]\ntime_limit = \"30h\"\n[gates]\nsandbox = []\n");
+    assert_eq!(ttl_arg(reviewer_ttl(&c).unwrap()), "24h");
+}
+
+/// The create line of a sandbox at the cap says so, once, in the task log (P2).
+#[test]
+fn the_create_line_of_a_24_hour_ttl_says_it_is_sbxs_limit() {
+    use sbxm::task::lifetime::created_line;
+    use sbxm::task::record::SandboxRole;
+
+    let at = created_line("s", SandboxRole::Worker, Duration::from_secs(24 * 60 * MIN));
+    assert_eq!(
+        at,
+        "cloud sandbox s created (worker, TTL 24h, sbx's limit; the task's time limits still apply)"
+    );
+    let under = created_line("s", SandboxRole::Worker, Duration::from_secs(23 * 60 * MIN));
+    assert_eq!(under, "cloud sandbox s created (worker, TTL 23h)");
+}
+
 /// Time limits that aren't whole minutes give a TTL rounded up to the next minute.
 #[test]
 fn a_ttl_that_is_not_whole_minutes_is_rounded_up() {

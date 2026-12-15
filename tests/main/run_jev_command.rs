@@ -110,7 +110,8 @@ impl FakeJev {
         let base = env.base_dir();
         let jev = self.clone();
         FakeBackend::with_secrets(&["anthropic", "openai"])
-            .with_version("0.46.0")
+            .with_deferred_features()
+            .with_version(sbxm::backend::SBX_MIN)
             .with_default_exec_output(out(contestant_output, "", 0))
             .with_exec_responder(move |sandbox, spec| {
                 if !is_jev(spec) {
@@ -279,7 +280,7 @@ fn the_secret_comes_before_the_sandbox_and_goes_after_it_one_call_per_pair_per_r
         .unwrap();
     assert_eq!(create.agent, "shell");
     assert_eq!(create.kits.len(), 1);
-    let spec = std::fs::read_to_string(create.kits[0].join("spec.yaml")).unwrap();
+    let spec = std::fs::read_to_string(create.kits[0].join("kit.yaml")).unwrap();
     assert!(spec.contains("api.typesafe.ai"), "{spec}");
     assert!(
         ran.out
@@ -367,8 +368,9 @@ fn evals_json_gets_a_jev_key_next_to_checks_and_judge_and_run_json_the_models() 
 #[test]
 fn a_run_without_jev_has_no_jev_models() {
     let env = Env::new();
-    let backend =
-        FakeBackend::with_secrets(&["anthropic"]).with_default_exec_output(out(CLAUDE_PONG, "", 0));
+    let backend = FakeBackend::with_secrets(&["anthropic"])
+        .with_deferred_features()
+        .with_default_exec_output(out(CLAUDE_PONG, "", 0));
     let ran = go(
         &env,
         &format!("[task]\nprompt = \"p\"\n\n{CONTESTANTS}"),
@@ -469,7 +471,8 @@ fn a_timeout_is_the_pairs_error_and_the_secret_is_still_removed() {
     let env = Env::new();
     // No fake Jev: the in-sandbox `timeout` killed the call.
     let backend = FakeBackend::with_secrets(&["anthropic"])
-        .with_version("0.46.0")
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN)
         .with_default_exec_output(out(CLAUDE_PONG, "", 0))
         .with_exec_output_matching(
             "api.typesafe.ai",
@@ -654,7 +657,8 @@ fn jev_ending(
 ) -> FakeBackend {
     let base = env.base_dir();
     FakeBackend::with_secrets(&["anthropic", "openai"])
-        .with_version("0.46.0")
+        .with_deferred_features()
+        .with_version(sbxm::backend::SBX_MIN)
         .with_default_exec_output(out(CLAUDE_PONG, "", 0))
         .with_exec_responder(move |sandbox, spec| {
             if !is_jev(spec) {

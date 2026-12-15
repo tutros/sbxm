@@ -372,6 +372,7 @@ fn cloud_issue_gated(f: &Fixture) -> FakeBackend {
         worker_harness: None,
         worker_model: None,
         time_limit: None,
+        reviewer_harness: None,
         reviewer_time_limit: None,
         profile: None,
         base: None,

@@ -62,7 +62,7 @@ fn build(s: &Setup, backend: &FakeBackend) -> anyhow::Result<RunKits> {
 }
 
 fn common_spec(kits: &RunKits, profile: &str, harness: Harness) -> String {
-    std::fs::read_to_string(kits.get_for(profile, harness).unwrap().dirs[0].join("spec.yaml"))
+    std::fs::read_to_string(kits.get_for(profile, harness).unwrap().dirs[0].join("kit.yaml"))
         .unwrap()
 }
 
@@ -93,8 +93,8 @@ fn contestants_with_different_profiles_get_their_own_kits_and_hashes() {
     assert_ne!(default.config_hash, strict.config_hash);
     assert_ne!(default.dirs, strict.dirs);
     // Each carries its own profile's settings.
-    assert!(common_spec(&kits, "default", Harness::Claude).contains("WHO: default"));
-    assert!(common_spec(&kits, "strict", Harness::Claude).contains("WHO: strict"));
+    assert!(common_spec(&kits, "default", Harness::Claude).contains("WHO:\n    default: default"));
+    assert!(common_spec(&kits, "strict", Harness::Claude).contains("WHO:\n    default: strict"));
     assert_eq!(default.skills_store, SkillsStore::ReadOnly);
     assert_eq!(strict.skills_store, SkillsStore::Off);
 }

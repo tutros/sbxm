@@ -11,7 +11,9 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use crate::backend::{CreateSpec, CustomSecretSpec, SandboxBackend, SecretSource, SkillsStore};
+use crate::backend::{
+    CreateSpec, CustomSecretSpec, SandboxBackend, SecretSource, SkillsStore, not_on_sbx_yet,
+};
 use crate::commands::doctor;
 use crate::config::{Profile, Resources, sha256_hex};
 use crate::headless::hit_timeout;
@@ -26,14 +28,22 @@ use crate::shared::files::{AgentFile, read_file_in};
 pub const HOST: &str = "api.typesafe.ai";
 /// The env var holding the placeholder inside the evaluator sandbox.
 pub const ENV: &str = "JEV_API_KEY";
-/// The `sbx` that spike S12 verified `secret set-custom` on (it is experimental).
-pub const MIN_SBX_VERSION: &str = "0.46.0";
+/// The `sbx` floor Jev checks (its custom secrets are experimental, spike S12): the one floor since
+/// decision 362 (6).
+pub const MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
+
+/// The follow-up issue that brings Jev to `sbx` 0.55.
+pub const FOLLOW_UP: u32 = 754;
 
 /// What `sbxm run` checks for `[eval.jev]` before anything is written or created: the `sbx`
 /// version, the helper's existence (not run: `sbx` verifies it at `set-custom`), and that no
 /// global custom secret for the same env and host exists, which would make `sbx create` fail
 /// with `400 invalid custom secrets` (S9). Read-only.
 pub fn preflight(jev: &Jev, backend: &dyn SandboxBackend) -> Result<()> {
+    // Its `shell` evaluator isn't ported to 0.55 yet (decision 358).
+    if !backend.runs_deferred_features() {
+        bail!("{}", not_on_sbx_yet("eval.jev", FOLLOW_UP));
+    }
     let version = backend.version()?;
     if doctor::older(&version, MIN_SBX_VERSION) {
         bail!(
@@ -996,6 +1006,7 @@ pub fn evaluate_repeat(
                     kits: kit.dirs.clone(),
                     template: None,
                     deny_network: Vec::new(),
+                    allow_network: Vec::new(),
                     ttl: None,
                 },
                 None,

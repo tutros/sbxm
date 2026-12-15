@@ -156,6 +156,10 @@ fn run_unrecorded(
             .or_else(|| record::spec_id(path).ok().map(|(id, _)| id)),
     };
     let mut config = config::load_for_task(&opts.repo_root, config_dir, named.as_deref())?;
+    // Refused before anything else on a cloud-only PC, whatever is under review.
+    if opts.location == Some(Location::Local) {
+        GlobalConfig::load(config_dir)?.require_local()?;
+    }
     if opts.location.is_some() && !matches!(opts.target, Target::Pr(_)) {
         bail!(
             "--cloud and --local go with --pr only; a task under review runs where its task.json \
@@ -163,8 +167,8 @@ fn run_unrecorded(
         );
     }
     if let Some(harness) = opts.reviewer_harness {
-        let harness = headless_harness("--reviewer-harness", harness.as_str(), "tasks")
-            .map_err(|e| anyhow!(e))?;
+        let harness =
+            headless_harness("--reviewer-harness", harness.as_str()).map_err(|e| anyhow!(e))?;
         config.set_reviewer_harness(harness);
     }
     if let Some(model) = &opts.reviewer_model {
@@ -221,6 +225,7 @@ fn check_disk(
 ) -> Result<slot::Slot> {
     if location == Location::Local {
         let global = GlobalConfig::load(config_dir)?;
+        global.require_local()?;
         disk::require(&global, config_dir, &opts.disk)?;
         return slot::take(&global, &opts.disk.slot, Some(id), warn);
     }
@@ -270,9 +275,6 @@ fn run_issue(
     let mut prepared = Prepared::open_locked(&base_dir, &id, probe)?;
     // The task's sandboxes run where it was started (decision 253).
     let location = prepared.record.location;
-    let _slot = check_disk(config_dir, opts, location, &id, warn)?;
-    let identity = cloud_identity(opts, &prepared.record)?;
-    let backend = backend.located(location);
     // The worker is whoever the task recorded: a flag of `task start`/`run` may have chosen it, and
     // the file read now can say something else. The fix round runs that harness in that sandbox,
     // and the default reviewer must differ from it (decision 148).
@@ -284,6 +286,16 @@ fn run_issue(
         config.worker.model.clone_from(&worker.model);
     }
     let config = &config;
+    // Before the slot (decision 304(2)): waiting cannot make a deferred feature usable.
+    pipeline::check_can_review(&prepared.record, probe)?;
+    // Before `sbx` is asked which sandboxes exist: a cloud-only PC reviews no local task.
+    if location == Location::Local {
+        GlobalConfig::load(config_dir)?.require_local()?;
+    }
+    pipeline::check_review_on_sbx(config_dir, config, &prepared, backend)?;
+    let _slot = check_disk(config_dir, opts, location, &id, warn)?;
+    let identity = cloud_identity(opts, &prepared.record)?;
+    let backend = backend.located(location);
     // A loop's task is held before its review while its changed files overlap other open work
     // (issue 727); a review run by hand never is.
     let repo = prepared.record.repo.clone();
@@ -497,9 +509,6 @@ fn run_spec(
     let mut prepared = Prepared::open_locked(&base_dir, &id, probe)?;
     // As `run_issue`: where the task was started, and the worker it recorded.
     let location = prepared.record.location;
-    let _slot = check_disk(config_dir, opts, location, &id, warn)?;
-    let identity = cloud_identity(opts, &prepared.record)?;
-    let backend = backend.located(location);
     let mut config = config.clone();
     if let Some(worker) = &prepared.record.worker {
         if let Ok(harness) = <Harness as clap::ValueEnum>::from_str(&worker.harness, true) {
@@ -508,6 +517,15 @@ fn run_spec(
         config.worker.model.clone_from(&worker.model);
     }
     let config = &config;
+    pipeline::check_can_review(&prepared.record, probe)?;
+    // Before `sbx` is asked which sandboxes exist: a cloud-only PC reviews no local task.
+    if location == Location::Local {
+        GlobalConfig::load(config_dir)?.require_local()?;
+    }
+    pipeline::check_review_on_sbx(config_dir, config, &prepared, backend)?;
+    let _slot = check_disk(config_dir, opts, location, &id, warn)?;
+    let identity = cloud_identity(opts, &prepared.record)?;
+    let backend = backend.located(location);
     // A queued spec job's task, run by the loop, is held before its review as an issue task is
     // (issue 727); one run by hand never is.
     let repo = prepared.record.repo.clone();
@@ -598,7 +616,7 @@ fn run_pr(
     // where its record says (decision 253), and a flag that says otherwise is refused rather
     // than quietly ignored.
     let location = match finish::exists(&base_dir, &id) {
-        false => pipeline::choose_location(opts.location, config),
+        false => pipeline::location_here(&GlobalConfig::load(config_dir)?, opts.location, config)?,
         true => {
             let recorded = Prepared::open(&base_dir, &id)?.record.location;
             if let Some(flag) = opts.location.filter(|l| *l != recorded) {
@@ -613,6 +631,8 @@ fn run_pr(
             recorded
         }
     };
+    // A PR's review makes only a reviewer sandbox; checked before the slot.
+    pipeline::check_planned(config_dir, &[pipeline::planned_reviewer(config)], backend)?;
     let _slot = check_disk(config_dir, opts, location, &id, warn)?;
     let backend = backend.located(location);
     let repo_name = resolve_repo(opts.repo.as_deref(), &opts.repo_root)?;

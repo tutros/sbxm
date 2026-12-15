@@ -41,7 +41,9 @@ pub fn run(
     warn: &mut dyn Write,
 ) -> Result<()> {
     project::validate_name(name)?;
+    options.harness.check_on_sbx("", backend)?;
     let config = GlobalConfig::load(config_dir)?;
+    config.require_local()?;
     let profile_name = options
         .profile
         .as_deref()
@@ -169,6 +171,7 @@ pub fn run(
             kits: kits.into_iter().map(|(dir, _)| dir).collect(),
             template: template.clone(),
             deny_network: deny_network.clone().unwrap_or_default(),
+            allow_network: Vec::new(),
             ttl: None,
         },
         None,

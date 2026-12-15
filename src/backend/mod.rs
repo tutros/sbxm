@@ -12,12 +12,36 @@ pub use fake::{ExecGate, FakeBackend, FakeCopy};
 
 pub use sbx::{SbxBackend, set_trailer_sink};
 
+/// The oldest `sbx` sbxm works with, and the only version floor (decisions 343, 360, 362 (6)).
+pub const SBX_MIN: &str = "0.55.2";
+/// The newest `sbx` sbxm was tested with; `doctor` warns, without failing, about a newer one
+/// (decision 343). Raised after S19's checklist passes on a new version.
+pub const SBX_TESTED: &str = "0.55.2";
+
+/// sbxm's own buildx builder (`docker-container` driver), named on every `sbx` call with
+/// `BUILDX_BUILDER`: `sbx` builds v3 kits on the host, and Docker Desktop's default `docker`
+/// driver can't export them (decision 355, P4). `doctor` creates it; Docker's global default
+/// builder stays untouched.
+pub const BUILDER: &str = "sbxm";
+
 /// Where the output lines of an `sbx create` or `sbx rm` go besides the screen (issue 114): the
 /// calling task's own `run.log`, one line at a time, or nowhere (`None`, for a command with no
 /// task log). Each call names its own, so tasks running at once never mix their lines.
 pub type SbxLog<'a> = Option<&'a dyn Fn(&str)>;
 
+/// The refusal of something sbxm can't do on `sbx` 0.55 yet (decisions 357, 358), naming the
+/// follow-up issue that brings it back.
+pub fn not_on_sbx_yet(thing: &str, follow_up: u32) -> String {
+    format!("{thing} is not on sbx 0.55 yet; follow-up #{follow_up}")
+}
+
 pub trait SandboxBackend: Send + Sync {
+    /// Whether what was deferred on `sbx` 0.55 runs: templates, strict profiles, Pi, Antigravity
+    /// and Jev (decisions 357, 358, 362 (7)). Never on the real `sbx`; a [`FakeBackend`] can be
+    /// told to, so the code the follow-ups bring back stays tested.
+    fn runs_deferred_features(&self) -> bool {
+        false
+    }
     /// The backend for sandboxes at `location` (P3 (a), decision 262(c)): a task gets the
     /// instance for the location it runs in, and passes only that one on.
     fn located(&self, location: Location) -> &dyn SandboxBackend;
@@ -43,6 +67,7 @@ pub trait SandboxBackend: Send + Sync {
                 cpus: None,
                 memory_mib: None,
                 expires_at: None,
+                ttl_paused: false,
                 created_at: None,
             })
             .collect())
@@ -59,6 +84,7 @@ pub trait SandboxBackend: Send + Sync {
                 cpus: None,
                 memory_mib: None,
                 expires_at: None,
+                ttl_paused: false,
                 created_at: None,
             })
             .collect())
@@ -102,6 +128,10 @@ pub trait SandboxBackend: Send + Sync {
     /// --sandbox <sandbox> <host>`), which replaces an allow rule for it and wins over one added
     /// later (S17, P9 (i)). The local instance refuses it.
     fn cloud_deny_host(&self, sandbox: &str, host: &str) -> Result<()>;
+    /// The account's cloud network mode (`sbx --cloud policy ls --json`, its `mode`), for
+    /// `doctor`'s deny-all check (milestone 6, P8). A list without one is an error. The local
+    /// instance refuses it.
+    fn cloud_policy_mode(&self) -> Result<String>;
     /// Every custom secret `sbx` holds (`sbx secret ls --json`, its `custom_secrets` array), for
     /// the check that no global one clashes with a scoped one sbxm is about to create (S9).
     fn custom_secrets(&self) -> Result<Vec<CustomSecret>>;
@@ -202,15 +232,14 @@ pub struct NetworkRule {
     pub resources: Vec<String>,
 }
 
-/// One entry of `sbx template ls --json`.
+/// One entry of `sbx template ls --json`; other fields (`digest`, and `flavor`, which a kit source
+/// image lacks on 0.55.2) are ignored.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct TemplateImage {
     pub id: String,
     /// `docker.io/library/<name>` for a saved template (S11).
     pub repository: String,
     pub tag: String,
-    /// The agent image it came from, e.g. `claude-code-docker`.
-    pub flavor: String,
     pub created_at: String,
     /// Bytes, as `sbx` reports them.
     pub size: u64,
@@ -313,6 +342,10 @@ pub struct SandboxDetail {
     /// shows a local sandbox's age from (issue 92).
     #[serde(default)]
     pub created_at: Option<String>,
+    /// A stopped cloud sandbox's TTL is paused (`sbx` 0.55.2, S19 part 2): it has no
+    /// `expires_at` and never expires (milestone 6, P3). `false` when `sbx` leaves it out.
+    #[serde(default)]
+    pub ttl_paused: bool,
 }
 
 /// What [`SandboxBackend::copy_out`] found at the sandbox's path.
@@ -343,6 +376,10 @@ pub struct CreateSpec {
     /// Hosts passed as `--deny-network`, which win over the agent kit's own allow rule (decision
     /// 221).
     pub deny_network: Vec<String>,
+    /// Hosts passed as `--allow-network` to a cloud create, `:443` added to a host without a
+    /// port: under the account's deny-all a cloud sandbox reaches nothing else, its kits' allow
+    /// lists included (decision 361). Empty for a local create.
+    pub allow_network: Vec<String>,
     /// `--ttl` with `--on-timeout delete` (decisions 259, 263): every cloud sandbox has one, a
     /// local sandbox none.
     pub ttl: Option<std::time::Duration>,

@@ -8,20 +8,60 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::backend::{SandboxBackend, SbxLog};
+use crate::backend::{SandboxBackend, SbxLog, not_on_sbx_yet};
 use crate::config::Profile;
 use crate::harness::Harness;
 use crate::kit;
 use crate::run::results::format_timestamp;
 use crate::shared::kind::Kind;
 
-/// The `sbx` version templates were tested with (spike S11); older is unsupported (decision 213).
-/// The global `min_sbx_version` stays for everything else.
-pub const MIN_SBX_VERSION: &str = "0.46.0";
+/// The `sbx` floor templates check (decision 213): the one floor since decision 362 (6).
+pub const MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;
 
 /// The largest lock file read from a commit (decision 236): a PR's head is written by someone
 /// else, so it is never read into memory whole without a bound.
 pub const MAX_LOCK_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// The follow-up issue that brings templates and strict profiles to `sbx` 0.55.
+pub const FOLLOW_UP: u32 = 752;
+
+/// Refuses `thing`, a part of the templates feature, on an `sbx` without it (decision 357).
+pub fn check_available(thing: &str, backend: &dyn SandboxBackend) -> Result<()> {
+    if !backend.runs_deferred_features() {
+        bail!("{}", not_on_sbx_yet(thing, FOLLOW_UP));
+    }
+    Ok(())
+}
+
+/// Refuses a strict profile on an `sbx` without templates (decision 362 (7)): strict is part of
+/// `[template]`, and nothing creates a sandbox that holds it there.
+pub fn check_strict(
+    profile_name: &str,
+    merged: &Profile,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    if merged.template.as_ref().is_some_and(|t| t.strict) {
+        check_available(&format!("strict profile '{profile_name}'"), backend)?;
+    }
+    Ok(())
+}
+
+/// Whether `sbx` can make a sandbox of `harness` from `merged`, a profile and its name: the one
+/// question behind every up-front refusal of a deferred feature (decisions 357, 358, 362 (7)).
+/// `at` is where the harness was chosen (`"worker: "`, or empty). A command asks it before it
+/// takes a slot, creates a sandbox or recommends removing one.
+pub fn check_creatable(
+    at: &str,
+    harness: Harness,
+    merged: Option<(&str, &Profile)>,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    harness.check_on_sbx(at, backend)?;
+    match merged {
+        Some((profile_name, profile)) => check_strict(profile_name, profile, backend),
+        None => Ok(()),
+    }
+}
 
 /// `claude` and `codex` (decisions 204, 217) and `pi` (spike S15); the rest are refused.
 pub fn check_supported(harness: Harness) -> Result<()> {
@@ -351,9 +391,11 @@ pub struct Request<'a> {
 }
 
 /// The tag to create `request.sandbox` from, `None` for the install steps: a profile without
-/// `[template]` never asks `sbx`; an unusable template refuses a strict profile (decision 200)
-/// and warns once otherwise (decision 203). A strict `pi` or `codex` sandbox is then held to its
-/// allow list by [`denied_hosts`] and [`check_kit_rules`] (decisions 221, 323).
+/// `[template]` never asks `sbx`. On an `sbx` without templates (decision 357) nothing asks it
+/// about them either: a strict profile is refused and any other warns once. Where templates
+/// run, an unusable one refuses a strict profile (decision 200) and warns once otherwise
+/// (decision 203). A strict `pi` or `codex` sandbox is then held to its allow list by
+/// [`denied_hosts`] and [`check_kit_rules`] (decisions 221, 323).
 pub fn choose(
     request: &Request,
     backend: &dyn SandboxBackend,
@@ -362,6 +404,16 @@ pub fn choose(
     let Some(table) = &request.merged.template else {
         return Ok(None);
     };
+    check_strict(request.profile_name, request.merged, backend)?;
+    if !backend.runs_deferred_features() {
+        writeln!(
+            warn,
+            "warning: templates are not on sbx 0.55 yet; follow-up #{FOLLOW_UP}; creating {} with \
+             the profile's install steps instead",
+            request.sandbox
+        )?;
+        return Ok(None);
+    }
     match usable(request, backend)? {
         Ok(tag) => Ok(Some(tag)),
         Err((reason, fix)) if table.strict => bail!("{reason}; {fix}"),
@@ -379,7 +431,9 @@ pub fn choose(
 /// Whether `request.sandbox` could be created from the template now, for `open`'s hint on an
 /// install sandbox (decision 208).
 pub fn ready(request: &Request, backend: &dyn SandboxBackend) -> Result<bool> {
-    Ok(request.merged.template.is_some() && usable(request, backend)?.is_ok())
+    Ok(backend.runs_deferred_features()
+        && request.merged.template.is_some()
+        && usable(request, backend)?.is_ok())
 }
 
 /// The template's tag, or why it can't be used and how to fix that.
@@ -497,17 +551,6 @@ fn added_build_input(profile: &Profile, merged: &Profile) -> Option<&'static str
     }
 }
 
-/// The OpenAI hosts the built-in `codex` kit allows, which a strict `codex` sandbox keeps (decision
-/// 221).
-const CODEX_PROVIDER_HOSTS: [&str; 6] = [
-    "api.openai.com",
-    "openai.com",
-    "auth.openai.com",
-    "chatgpt.com",
-    "files.openai.com",
-    "releases.openai.com",
-];
-
 /// The other hosts the built-in `codex` kit allows (`sbx` 0.46.0, decision 221(a)). They can't be
 /// read before the sandbox exists, so sbxm keeps the list; [`check_kit_rules`] catches a newer
 /// kit that adds one.
@@ -523,24 +566,20 @@ const CODEX_EXTRA_HOSTS: [&str; 9] = [
     "ports.ubuntu.com",
 ];
 
-/// The Anthropic hosts the built-in `pi` kit allows, which a strict `pi` sandbox keeps: the
-/// provider host (decision 323; provider secret `anthropic`) and the host Pi refreshes its OAuth
-/// token on (decision 324). Hosts without a port, as [`check_kit_rules`] compares them.
-const PI_PROVIDER_HOSTS: [&str; 2] = ["api.anthropic.com", "platform.claude.com"];
-
 /// The other host the built-in `pi` kit allows (`sbx` 0.46.0, the real check of issue #266,
 /// decisions 323 and 324), written as the kit's rule writes it. Like [`CODEX_EXTRA_HOSTS`], sbxm
 /// keeps the list and [`check_kit_rules`] catches a newer kit that adds one.
 const PI_EXTRA_HOSTS: [&str; 1] = ["registry.npmjs.org"];
 
-/// The provider hosts and the extra hosts of the kit of a harness whose strict sandboxes sbxm
-/// can hold to their allow list (decisions 221, 323); `None` for any other harness.
+/// The provider hosts ([`Harness::provider_hosts`]) and the extra hosts of the kit of a harness
+/// whose strict sandboxes sbxm can hold to their allow list (decisions 221, 323); `None` for any
+/// other harness.
 fn strict_kit_hosts(
     harness: Harness,
 ) -> Option<(&'static [&'static str], &'static [&'static str])> {
     match harness {
-        Harness::Codex => Some((&CODEX_PROVIDER_HOSTS, &CODEX_EXTRA_HOSTS)),
-        Harness::Pi => Some((&PI_PROVIDER_HOSTS, &PI_EXTRA_HOSTS)),
+        Harness::Codex => Some((harness.provider_hosts(), &CODEX_EXTRA_HOSTS)),
+        Harness::Pi => Some((harness.provider_hosts(), &PI_EXTRA_HOSTS)),
         Harness::Claude | Harness::Antigravity => None,
     }
 }
@@ -651,24 +690,24 @@ pub fn check_kit_rules(
     Ok(())
 }
 
-/// The Anthropic hosts of the `claude` agent's built-in list (S17), which a strict `claude` cloud
-/// sandbox keeps (P9 (a), decision 264).
-const CLAUDE_PROVIDER_HOSTS: [&str; 3] =
-    ["api.anthropic.com", "claude.ai", "console.anthropic.com"];
-
 /// The provider hosts a strict cloud sandbox of `harness` keeps besides `[template].allow` (P9
 /// (a), decision 264); `None` for a harness sbxm knows no list for.
 fn cloud_provider_hosts(harness: Harness) -> Option<&'static [&'static str]> {
     match harness {
-        Harness::Claude => Some(&CLAUDE_PROVIDER_HOSTS),
-        Harness::Codex => Some(&CODEX_PROVIDER_HOSTS),
+        Harness::Claude | Harness::Codex => Some(harness.provider_hosts()),
         Harness::Pi | Harness::Antigravity => None,
     }
 }
 
 /// Refuses a strict profile for a cloud sandbox of a harness with no provider host list, before
 /// anything is written (decision 264): sbxm couldn't tell which of its hosts to keep.
-pub fn check_strict_cloud(profile_name: &str, merged: &Profile, harness: Harness) -> Result<()> {
+pub fn check_strict_cloud(
+    profile_name: &str,
+    merged: &Profile,
+    harness: Harness,
+    backend: &dyn SandboxBackend,
+) -> Result<()> {
+    check_strict(profile_name, merged, backend)?;
     if merged.template.as_ref().is_some_and(|t| t.strict) && cloud_provider_hosts(harness).is_none()
     {
         bail!(
@@ -699,7 +738,7 @@ pub fn hold_strict_cloud(
     let Some(table) = merged.template.as_ref().filter(|t| t.strict) else {
         return Ok(());
     };
-    check_strict_cloud(profile_name, merged, harness)?;
+    check_strict_cloud(profile_name, merged, harness, backend)?;
     let provider = cloud_provider_hosts(harness).unwrap_or_default();
     let keeps = |entry: &str| {
         let host = host_of(entry);

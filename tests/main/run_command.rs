@@ -648,6 +648,7 @@ fn claude_and_agy(agy_model: Option<&str>) -> String {
 
 fn agy_backend() -> FakeBackend {
     pong()
+        .with_deferred_features()
         .and_secrets(&["anthropic", "google"])
         .with_exec_output_matching(
             "agy",

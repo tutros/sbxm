@@ -1,6 +1,6 @@
 ---
 name: sdlc-code-review
-description: How code is reviewed in this project - pick a scope (a slice's commits, a worktree branch before merging, or a whole milestone), check it against the plan, decisions and project conventions with evidence for every finding, rank findings, and turn each fix into a TDD step. Use after finishing a slice, before merging a worktree, at the end of a milestone, or when the user asks for a review.
+description: How code is reviewed in this project - pick a scope (a slice's commits, a worktree branch before its PR, or a whole milestone), check it against the plan, decisions and project conventions with evidence for every finding, rank findings, and turn each fix into a TDD step. Use after finishing a slice, before a worktree's PR, at the end of a milestone, or when the user asks for a review.
 ---
 
 # Code review phase
@@ -13,7 +13,7 @@ every fix goes back through the `sdlc-implementation` skill (a bug fix starts wi
 | Trigger | Scope (`<base>..<head>`) | Depth |
 |---|---|---|
 | A slice is done, when the user asks or the slice is risky (implementation rule 8, step 3: a risky slice is reviewed in the background by an independent reviewer while the next slice is built, but its own compile and test runs wait until no slice build is running, decision 219; other slices wait for the end-of-milestone review) | The slice's commits: `git log --oneline <before-slice>..HEAD` | Checklist sections 3–6 on the diff |
-| Before merging a coding worktree (implementation rule 6) | `main..<branch>` | Full checklist, plus the merge-ready criteria in rule 6 |
+| Before a coding worktree's PR (implementation rule 6) | `main..<branch>` | Full checklist, plus the PR-ready criteria in rule 6 |
 | A plan or docs-only branch (milestone plan, decisions) | `main..<branch>` | Sections 2 and 3, judged by the must-fix bar in section 7 |
 | End of a milestone (the normal review; implementation rule 8), or the user asks | `main..<milestone branch>`, or what the user names | Full checklist, plus the cross-cutting sweep in section 4; record in `sdlc/reviews/<date>-milestone-<n>.md` |
 
@@ -63,8 +63,11 @@ The most common miss in this project is a change applied in one place but not in
   same thing, e.g. `new` and `open` both create sandboxes; `doctor` must check what `new` would do.
 - **State and hash.** Anything that changes what a sandbox is built from joins the config hash (decisions 55, 69), and
   anything stored in `state.json` survives old state files (`#[serde(default)]`).
-- **Docs.** `README.md` (user-facing behavior), `AGENTS.md` (commands, constraints, the short code layout), `sdlc/milestone-1.md` (progress) and
-  `sdlc/decisions/` (a new decision is a new file) are updated in the same change. Example commands in docs are ones that actually run.
+- **Docs.** `README.md` (user-facing behavior), `AGENTS.md` (commands, constraints, the short code layout),
+  `docs/project.md` (current state) and `sdlc/decisions/` (a new decision is a new file) are updated in the same change.
+  For a coding worktree's branch, which doesn't touch `docs/project.md`, `AGENTS.md` or `sdlc/decisions/`
+  (implementation rule 6), the main session makes those updates in its own PR, and the review checks that the worktree's
+  PR description lists them as deferred. Example commands in docs are ones that actually run.
 
 ## 5. Checklist: tests
 
@@ -110,7 +113,7 @@ Rank each finding:
 | Severity | Meaning | What happens next |
 |---|---|---|
 | **Must fix** | Meets the bar in "What counts as must-fix" below | Fixed before the slice is reported or the branch merged |
-| **Should fix** | Incomplete sweep, misleading message or doc, duplicated knowledge | Fixed now, or put in `sdlc/milestone-1.md` carry-over items with the user's OK |
+| **Should fix** | Incomplete sweep, misleading message or doc, duplicated knowledge | Fixed now, or filed as an issue (section 8) |
 | **Question** | Suspicion without evidence, or a gap no decision covers | Asked the user, one at a time, with a recommendation |
 
 ### What counts as must-fix
@@ -158,7 +161,7 @@ user merge, when a round finds no must-fix: file the remaining should-fix items 
 looping. A should-fix item fixed by hand after that round gets a narrow re-review of the fix's diff only, and anything
 that re-review finds outside the diff is filed as an issue with a trigger, never another round (decision 274; #322
 and #329 ran five rounds past this point). If three rounds in a row keep finding must-fix in the same document, stop and ask the user whether the
-scope or the design needs rethinking; more review won't converge it.
+scope or the design needs rethinking (decision 370); more review won't converge it.
 
 Write each as: severity, `file:line`, what happens (with the evidence), why it matters (decision or convention), and
 the smallest fix. For more than five findings, put them in `sdlc/reviews/<date>-<scope>.md` and keep the chat report short.
@@ -309,7 +312,7 @@ when it needs to build and run the tests. Nothing here needs GitHub access.
 3. Give Codex this prompt (it reads `AGENTS.md` but not `.claude/skills/`, so it names the skill file):
    "Review <scope, e.g. milestone 2a> of this repo. Follow `.claude/skills/sdlc-code-review/SKILL.md`: the checklist
    plus the cross-cutting sweep, and run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
-   `cargo test`. Scope: `git diff origin/main..HEAD`. Read `sdlc/milestone-2.md`, `sdlc/decisions/` and `AGENTS.md` first. Write
+   `cargo test`. Scope: `git diff origin/main..HEAD`. Read the current milestone plan (`docs/project.md` names it), `sdlc/decisions/` and `AGENTS.md` first. Write
    `sdlc/reviews/<date>-<scope>.md` in the **Review file format** of section 8, including acceptance criteria for every
    must-fix and should-fix finding. Don't edit code."
 4. Copy the review file out of the clone into the real repo's `sdlc/reviews/`, check its evidence yourself (the main

@@ -230,6 +230,7 @@ fn backend(f: &Fixture, head: &str, merge: bool, failing_gates: usize) -> FakeBa
     let reviewer = play_reviews(&f.env.base_dir(), &id, vec![CLEAN.to_owned()]);
     let gates = Arc::new(AtomicUsize::new(0));
     FakeBackend::with_secrets(&["anthropic", "openai"])
+        .with_deferred_features()
         .with_exec_output_matching("claude", ok(CLAUDE_DONE))
         .with_exec_output_matching("codex", ok(CODEX_DONE))
         .with_exec_responder(move |sandbox, spec| {
@@ -633,7 +634,7 @@ fn strict_backend(f: &Fixture, head: &str) -> FakeBackend {
         record::fix_id(7, head).unwrap()
     );
     backend(f, head, true, 0)
-        .with_version("0.46.0")
+        .with_version(sbxm::backend::SBX_MIN)
         .with_exec_output_matching(
             "cargo metadata",
             ok(r#"{"packages":[{"name":"x"}],"version":1}"#),

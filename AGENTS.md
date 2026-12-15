@@ -4,18 +4,10 @@ This file provides guidance to coding agents (Claude Code reads it through `CLAU
 
 ## Status
 
-Milestones 1 to 5 are merged to `main` (M1 sandbox lifecycle; M2a comparisons and M2b `sbxm task`; M3 prebuilt templates; M4 cloud sandboxes; M5 the loop runs local and cloud tasks at once). The goals, the current state and the build plan in flight live in one place, `docs/project.md`; the backlog and the work in flight are in issue #405. `README.md` is the user-facing documentation: keep it in step with behavior changes. Sources of truth:
-- `sdlc/idea.md`: original brief
-- `sdlc/milestone-1.md`: milestone 1's implementation plan (crate layout, config schema, kit mapping, commands, build order) — done, kept for reference.
-- `sdlc/milestone-2.md`: milestone 2's implementation plan (M2a comparisons, done; M2b issue-worker migration, slices 0–13).
-- `sdlc/milestone-3.md`: milestone 3's plan, sandboxes from a prebuilt `sbx` template (issue #211, decisions 199-218 and 221); planned 2026-10-15, slices 0 and 0b done 2026-10-16 (decisions 217, 221).
-- `sdlc/milestone-4.md`: milestone 4's plan, `sbxm task` sandboxes on Docker Cloud Sandboxes (issue #310, decisions 252-265); planned 2026-10-23, P-choices confirmed 2026-10-24 (decisions 262-265).
-- `sdlc/milestone-5.md`: milestone 5's plan, the loop runs local and cloud tasks at once (issue #561, decisions 317 and 321); planned 2026-11-11.
-- `sdlc/milestone-6.md`: milestone 6's plan, move sbxm to `sbx` 0.55.2 (issue #740, decisions 334-344, 353-362); planned 2026-12-08, built by hand on this PC, cloud only (decision 344).
-- `sdlc/prd-m2b.md` and `sdlc/spec-m2b.md`: M2b's requirements (what and why, success criteria S1–S9) and exact behavior (modules, `sbxm-task.toml`, `task.json`, commands, pipelines, gates, git trust boundary).
+Milestones 1 to 5 are merged to `main` (M1 sandbox lifecycle; M2a comparisons and M2b `sbxm task`; M3 prebuilt templates; M4 cloud sandboxes; M5 the loop runs local and cloud tasks at once). The goals, the current state and the build plan in flight live in one place, `docs/project.md`; the backlog and the work in flight are in issue #405. `README.md` is the user-facing documentation: keep it in step with behavior changes.
 - `sdlc/decisions/`: numbered design decisions, one file each (`NNNN-<slug>.md`, decision 303); `sdlc/decisions.md` keeps the rounds, open research spikes and spike results. **Read them before designing anything**, and add new decisions instead of silently departing from them: a new decision is a new file in `sdlc/decisions/`, with the next free number (one above the highest file, or the one its issue reserved).
-- `docs/workflow.md`: how the commands fit together, with the use cases and practical notes (disk, binaries, gates). `sdlc/evals-workflow-notes.md`: the log of gaps found while using `sbxm task` (G1 onwards, the issue 63 run log and the next-session agenda); `sdlc/spikes/`: spike write-ups (S9 done, S11 done 2026-10-11: templates work, about 7 s per sandbox instead of 68 s, and an empty allow list for a task that leaves `Cargo.lock` alone; the feature is issue #211, S13 done: the flaky tests of #104 don't show in a Linux sandbox).
-- `sdlc/reviews/`: code review records (`<date>-<scope>.md`), in the format the code-review skill defines; `sdlc/specs/`: task specs for work done in a separate session (`sdlc/specs/file-review-issues.md` was built as a PowerShell script, then ported to `sbxm task file-findings`; decisions 134 and 165); `sdlc/batches/`: unattended batch specs and their logs.
+
+Where each kind of fact lives (plans, specs, reviews, spikes): the `sbxm-context` skill.
 
 ## Workflow
 
@@ -27,14 +19,12 @@ last review gets a narrow re-review or is named in the PR as unreviewed (decisio
 Each SDLC phase has a project skill in `.claude/skills/`; follow it for that phase:
 - `sdlc-planning`: interview rounds, numbered decisions, spikes, milestone plan.
 - `sdlc-implementation`: vertical slices, TDD (red first), smallest change per step, commit after every green step (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`). A milestone is built as one batch on one branch (rule 8): a short report per slice, a background review of each risky slice while the next is built (decision 162), one full review at the end.
-- `sdlc-code-review`: review a milestone at its end (the normal review), a worktree before merging, or a slice when asked or risky; findings need evidence, fixes go back through TDD.
+- `sdlc-code-review`: review a milestone at its end (the normal review), a worktree before its PR, or a slice when asked or risky; findings need evidence, fixes go back through TDD.
 - `sdlc-issue-flow`: one issue from open to merged and cleaned up, stage by stage (decision 279, an experiment); the checklist an orchestrator follows.
 - `sdlc-retro`: look back over the work since the last retro (numbers per task, patterns with at least two instances, last retro's experiments) and propose at most three process changes as experiments for the user to decide; records in `sdlc/retros/` (decision 196).
 
 ## Working rules
 
-- **Show progress as `[current] of [total]` (user rule, 2026-10-01).** Whenever you mention a step that is complete or in progress, give its position and the total: "slice 4 of 13", "test case 3 of 7", "step 2 of 5". This covers milestone slices, test cases within a slice, review rounds, manual steps for the user, and any other sub-step whose total is known. If the total isn't known yet, say so rather than leaving it out.
-- **Say when work can run in parallel, up to 3 sessions in total (user rule, 2026-10-01).** Whenever upcoming work has parts that don't depend on each other (independent slices, a background review next to the next slice, a research spike, docs next to code), say so and name each part as its own session, counting the current one: at most 3 at once. Say which parts must wait and why (shared files, one part's output feeding the other). Don't start extra sessions without the user's go-ahead.
 - **No open questions go to a worker (user rule, 2026-10-11, issue #206).** Before `sbxm task start` or `task run`, answer every "to decide when building" point of the issue or spec with the user, one at a time with a recommendation, and write the answers into the issue or spec. A worker in a sandbox can't ask, so an open point becomes a guess that the review then argues about. Ask one more question there (decision 244): does the change have a limit, a size, or an identity (path, drive, ref) that decides behavior? If yes, the issue lists the boundary cases (at the limit, one over, one under, the largest input) and the worker writes those tests first.
 - **Check external facts first, and run the real check early (decision 273, an experiment).** Before a worker starts on an issue that depends on an external tool's behavior a spike recorded, re-run the spike's key check by hand: self-updating tools change within days (`agy` and the cloud image did, #330 and #337). After the worker, before the review rounds, run the issue's real test (an ignored test or a by-hand smoke) and give its result to the review.
 - **Promised work goes to GitHub at once (decision 278, an experiment).** A follow-up you promise the user and don't do in the same turn becomes a checkbox under `## Follow-ups` in its open home issue, or else an issue labelled `follow-up` with a size. An agent's memory holds only pointers and facts local to one machine.
@@ -43,14 +33,10 @@ Each SDLC phase has a project skill in `.claude/skills/`; follow it for that pha
 ## Commands
 
 ```
-cargo build
 cargo run -- --help                          # run the CLI
-cargo test                                   # all tests (no Docker needed)
 cargo test --test main cli::help_prints_usage   # a single test (`tests/main/cli.rs`)
 cargo test --test main task_finish::         # one test file's tests
 $env:SBXM_REAL_BASE_DIR='H:\sbxm-it'; cargo test --test real_sbx -- --ignored   # real sbx; needs `sbx login`, dir not on C: (decision 56)
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
 just script-test                             # Pester 5 tests for scripts/deploy-profiles.ps1 (decision 136)
 just deploy-profiles                         # copy profiles/* into the profiles_dir sbxm reads
 ```
@@ -65,17 +51,10 @@ On Windows, cargo can print `error finalizing incremental compilation session di
 
 The Bash tool here turns every `\\` in a command into `\` before bash runs it: in heredocs, single quotes and scripts alike (a lone `\` is unaffected; the PowerShell tool keeps backslashes intact). A `PreToolUse` hook (`.claude/hooks/block-double-backslash.py`, registered in `.claude/settings.json`) blocks any Bash command containing `\\`. Write files that need backslashes (JSON fixtures, Windows paths, Rust `\n` escapes inside strings) with the Write/Edit tools, or use PowerShell. Exception: the Write/Edit tools decode a JSON-style unicode escape (backslash, `u`, four hex digits) into its character, so write those with PowerShell (`[char]92`) or build them in code (`char::from(92)`).
 
-## What `sbxm` is
-
-A Rust CLI (crate/binary name `sbxm`) that wraps Docker Sandboxes (`sbx`) to:
-
-1. **Milestone 1: sandbox lifecycle.** Create or reuse a sandbox for a project at `<base_dir>/<project>`, applying a shared, versioned common config (egress allowlist, secret references, instructions file, per-harness hooks/guardrails). Commands: `new`/`open`, `list`, `stop`, `rm`, `config show`, `config profiles-dir`, `doctor`.
-2. **Milestone 2: comparisons.** Run 2–4 *contestants* (`harness × model × optional config profile`) headless and in parallel on the same task, each in a fresh snapshot of an optional seed directory. Capture answer, diff and transcript, then evaluate with any subset of executable checks, rubric-based LLM judge, Jev (TypeSafe System One), cosine similarity (text answers only) and human review.
-
 ## Architectural constraints (from sdlc/decisions/)
 
-- **sbxm enforces nothing itself:** `sbx` handles egress (deny-by-default proxy), secrets (proxy-injected placeholders) and isolation. sbxm compiles config into **schemaVersion "2" mixin kits** (one shared plus one per harness pinned with `requires.agent`) and passes them to `sbx create --kit`. `sbx ls --json` doesn't expose kits or env, so sbxm keeps its own host-side state. See "Spike results" in `sdlc/decisions.md` for verified `sbx` behavior.
-- **Mandatory instructions** go in each harness's always-loaded user-level file via the per-harness mixin's `files/home/`. Kit `agentInstructions` is only surfaced on demand, so it's for reference material only.
+- **sbxm enforces nothing itself:** `sbx` handles egress (deny-by-default proxy), secrets (proxy-injected placeholders) and isolation. sbxm compiles config into **v3 kits** (`schemaVersion "3"`: one common kit plus one per harness, pinned with `requires: ["<agent>"]`; `src/kit.rs`) and passes them to `sbx create --kit`. `sbx ls --json` doesn't expose kits or env, so sbxm keeps its own host-side state. See "Spike results" in `sdlc/decisions.md` for verified `sbx` behavior.
+- **Mandatory instructions** go in each harness's always-loaded user-level file, written by the per-harness kit as a home file (`lifecycle@1` `files[]`, under `/home/agent`). Reference instructions go in the common kit's `agent-context@2`, which `sbx` only surfaces on demand (0.55 doesn't deliver it, decision 367), so it's for reference material only.
 - **Timeouts must be enforced inside the sandbox** (`sbx exec … timeout --kill-after=… <limit> <cmd>`). Killing `sbx exec` on the host leaves the agent process running.
 - **Base dir must not be on `C:`:** on this Windows machine `sbx` fails to mount any workspace on `C:` (not only `%TEMP%`/AppData; decision 56). Any other volume works; this machine's `base_dir` is on `I:` (an SSD, since 2026-11-05).
 - **`SandboxBackend` trait:** all `sbx` interaction goes through it (shelling out to the `sbx` CLI). A `bollard` backend may be added later, and tests use a fake backend by default.

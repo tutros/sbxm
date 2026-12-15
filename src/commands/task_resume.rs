@@ -191,18 +191,30 @@ fn run_unrecorded(
     } else {
         Vec::new()
     };
+    // A push alone makes no sandbox, so a cloud-only PC does it too. Any other local resume is
+    // refused there before `sbx` is asked which sandboxes exist.
+    let push_only = !opts.should_fix && resume::only_push_left(&prepared.record);
+    if location == Location::Local && !push_only {
+        global.require_local()?;
+    }
+    // Before the slot (decision 304(2)); a push alone makes no sandbox.
+    if !push_only {
+        resume::check_on_sbx(&env, &prepared)?;
+    }
     // A cloud sandbox doesn't use the drive of `sbx`'s local sandbox state (P11, decision
     // 262(h)).
     // Held until the resumed task ends (decision 304). A cloud task's cloud slot is taken by the
     // resume itself once all its checks have passed, and never for a push alone (issue 599).
     let _slot = match location {
+        // Only the push of a finished fix is left: no sandbox.
+        Location::Local if global.cloud_only() && push_only => slot::Slot::none(),
         Location::Local => {
             disk::require(&global, config_dir, &opts.disk)?;
             slot::take(&global, &opts.disk.slot, Some(&id), warn)?
         }
         Location::Cloud => slot::Slot::none(),
     };
-    if !opts.should_fix && resume::only_push_left(&prepared.record) {
+    if push_only {
         writeln!(
             out,
             "{id}: resuming from ready: its push onto PR #{}'s branch",

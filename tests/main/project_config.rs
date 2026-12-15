@@ -14,10 +14,9 @@ fn write_project_config(env: &Env, contents: &str) {
     std::fs::write(dir.join("sandbox.toml"), contents).unwrap();
 }
 
-/// The generated `spec.yaml` of `demo`, parsed.
+/// The generated `kit.yaml` of `demo`, parsed.
 fn spec(env: &Env) -> serde_json::Value {
-    let text = std::fs::read_to_string(env.kit_dir("demo").join("spec.yaml")).unwrap();
-    serde_norway::from_str(&text).unwrap()
+    serde_json::to_value(common::kit_yaml(&env.kit_dir("demo"))).unwrap()
 }
 
 #[test]
@@ -34,7 +33,8 @@ fn project_network_lists_are_appended_to_the_profile() {
 
     env.run("demo", &FakeBackend::default()).unwrap();
 
-    let network = &spec(&env)["permissions"]["network"];
+    let config = common::kit_capability(&env.kit_dir("demo"), "network-policy@1");
+    let network = &serde_json::to_value(config).unwrap()["runtime"];
     assert_eq!(
         network["allow"],
         serde_json::json!(["github.com", "example.org"])
@@ -42,6 +42,26 @@ fn project_network_lists_are_appended_to_the_profile() {
     assert_eq!(
         network["deny"],
         serde_json::json!(["a.example.com", "b.example.com"])
+    );
+}
+
+/// Decision 365 (slice 3 review SF1): the project's strings reach `kit.yaml`
+/// too, so they are checked for `${{` like the profile's.
+#[test]
+fn project_install_command_with_a_kit_expression_is_rejected() {
+    let env = Env::new();
+    env.write_profile("default", "");
+    write_project_config(&env, "[[setup.install]]\ncommand = \"echo ${{ x }}\"\n");
+
+    let err = env.run("demo", &FakeBackend::default()).unwrap_err();
+
+    let message = format!("{err:#}");
+    assert!(
+        message.contains(
+            "setup.install command in project config contains '${{', which sbx reads as a kit \
+             expression"
+        ),
+        "{message}"
     );
 }
 
@@ -53,10 +73,10 @@ fn project_env_is_merged_per_key_with_the_project_winning() {
 
     env.run("demo", &FakeBackend::default()).unwrap();
 
-    let variables = &spec(&env)["environment"]["variables"];
-    assert_eq!(variables["A"], "1");
-    assert_eq!(variables["B"], "9");
-    assert_eq!(variables["C"], "3");
+    let args = &spec(&env)["args"];
+    assert_eq!(args["A"]["default"], "1");
+    assert_eq!(args["B"]["default"], "9");
+    assert_eq!(args["C"]["default"], "3");
 }
 
 fn created_skills(env: &Env) -> SkillsStore {

@@ -171,6 +171,31 @@ fn findings_left_after_the_fix_round_are_reported_and_it_still_succeeds() {
     assert_eq!(stage(&f), (Stage::Ready, Status::Ok));
 }
 
+/// M6 review M-2: the start already said what can't reach the worker's sandbox, and the fix round
+/// that makes it again in the same command doesn't say it twice.
+#[test]
+fn a_fix_round_that_makes_the_workers_sandbox_again_does_not_repeat_the_starts_warning() {
+    let f = config();
+    f.env
+        .write_profile("default", "[instructions]\nreference = \"ref.md\"\n");
+    std::fs::write(f.env.profiles_dir().join("default/ref.md"), "background\n").unwrap();
+    let b = backend(&f, &[ONE, CLEAN]);
+
+    let out = go(&f, &options(&f), None, &b, &github());
+
+    out.result.unwrap();
+    let workers = b
+        .creates()
+        .iter()
+        .filter(|c| c.name == "sbxm-task-issue-41-claude")
+        .count();
+    assert_eq!(workers, 2, "{}", out.out);
+    let said = format!("{}{}", out.out, out.warn);
+    let warning = "it doesn't reach the worker's sandbox (issue #748)";
+    println!("SAID{said}");
+    assert_eq!(said.matches(warning).count(), 1, "{said}");
+}
+
 /// Issue 140, decision 180(b): a post-worker gate failure doesn't stop `run`; the review reruns
 /// the gates and gives the failure to a fix round.
 #[test]
