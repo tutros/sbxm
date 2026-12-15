@@ -215,6 +215,115 @@ fn list_still_runs() {
     assert_eq!(entries.len(), 1);
 }
 
+// ---- M6 review M-3: `list` advises nothing that `open` would refuse ----
+
+/// `list`'s table under `slots` local sandbox slots, for the project `demo` made before the
+/// setting, after `profile` replaces its profile, with `sbx` showing `sandbox` as running (none:
+/// no sandbox at all). Also the env, for its config path.
+fn listed(slots: u32, profile: Option<&str>, sandbox: Option<&str>) -> (Env, String) {
+    let env = Env::new();
+    env.run("demo", &FakeBackend::default()).unwrap();
+    if let Some(profile) = profile {
+        env.write_profile("default", profile);
+    }
+    set_slots(&env, slots);
+    let backend = FakeBackend::with_sandboxes(
+        sandbox
+            .map(|name| SandboxInfo {
+                name: name.into(),
+                agent: "claude".into(),
+                status: "running".into(),
+            })
+            .into_iter()
+            .collect(),
+    );
+    let table = list::render_table(&list::entries(&env.config_dir(), &backend).unwrap());
+    (env, table)
+}
+
+const CHANGED_PROFILE: &str = "[network]\nallow = [\"github.com\"]\n";
+
+#[test]
+fn list_explains_a_missing_sandbox_it_cannot_recreate_without_local_slots() {
+    let (env, none) = listed(0, None, None);
+    let (_, one) = listed(1, None, None);
+
+    let note = format!(
+        "sandbox missing; sbxm can't recreate it: {}\n",
+        refusal(&env)
+    );
+    assert!(none.ends_with(&note), "{none}");
+    assert!(!none.contains("sbxm open"), "{none}");
+    assert!(
+        one.contains("sandbox missing; `sbxm open demo --harness claude` recreates it"),
+        "{one}"
+    );
+}
+
+#[test]
+fn list_suggests_no_rebuild_of_a_changed_config_without_local_slots() {
+    let (env, none) = listed(0, Some(CHANGED_PROFILE), Some("sbxm-demo-claude"));
+    let (_, one) = listed(1, Some(CHANGED_PROFILE), Some("sbxm-demo-claude"));
+
+    let note = format!(
+        "config changed; keep it, sbxm can't recreate it: {}\n",
+        refusal(&env)
+    );
+    assert!(none.ends_with(&note), "{none}");
+    assert!(!none.contains("--rebuild"), "{none}");
+    assert!(
+        one.contains("`sbxm open demo --harness claude --rebuild` recreates it"),
+        "{one}"
+    );
+}
+
+#[test]
+fn list_suggests_no_open_for_an_unreadable_profile_without_local_slots() {
+    let unreadable = Some("no_such_key = 1\n");
+    let (env, none) = listed(0, unreadable, Some("sbxm-demo-claude"));
+    let (_, one) = listed(1, unreadable, Some("sbxm-demo-claude"));
+
+    let note = format!(
+        "its profile or sandbox.toml doesn't load; keep it, sbxm can't recreate it: {}\n",
+        refusal(&env)
+    );
+    assert!(none.ends_with(&note), "{none}");
+    assert!(!none.contains("sbxm open"), "{none}");
+    assert!(
+        one.contains("`sbxm open demo --harness claude` shows why"),
+        "{one}"
+    );
+}
+
+#[test]
+fn list_suggests_no_removal_of_a_sandbox_without_state_without_local_slots() {
+    let (_, none) = listed(0, None, Some("sbxm-other-claude"));
+    let (_, one) = listed(1, None, Some("sbxm-other-claude"));
+
+    assert!(
+        none.contains("no sbxm state under this base_dir; keep it, sbxm can't recreate it: "),
+        "{none}"
+    );
+    assert!(!none.contains("sbx rm"), "{none}");
+    assert!(
+        one.contains("remove it with `sbx rm sbxm-other-claude`"),
+        "{one}"
+    );
+}
+
+#[test]
+fn list_json_is_the_same_without_local_slots() {
+    let env = Env::new();
+    env.run("demo", &FakeBackend::default()).unwrap();
+    let json =
+        || list::render_json(&list::entries(&env.config_dir(), &FakeBackend::default()).unwrap());
+    let with_slots = json();
+
+    set_slots(&env, 0);
+
+    assert_eq!(json(), with_slots);
+}
+
 #[test]
 fn stop_still_runs() {
     let env = old_project();

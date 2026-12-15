@@ -185,8 +185,8 @@ fn check_unchanged(
     Ok((profile_name.to_owned(), base, profile))
 }
 
-/// Why `sbx` can't make this sandbox again from `profile` (else the default one) with the
-/// project's `sandbox.toml`, if it can't. A profile that doesn't load is left to the command
+/// Why this sandbox can't be made again from `profile` (else the default one) with the project's
+/// `sandbox.toml`, if it can't: this PC runs no local sandboxes, or `sbx` can't. A profile that doesn't load is left to the command
 /// that reads it; the harness is checked either way.
 pub(super) fn cannot_recreate(
     config: &GlobalConfig,
@@ -200,7 +200,9 @@ pub(super) fn cannot_recreate(
         .and_then(|p| p.with_project(&project::metadata_dir(&config.base_dir, name)))
         .ok();
     let merged = merged.as_ref().map(|p| (profile_name, p));
-    template::check_creatable("", harness, merged, backend)
+    config
+        .require_local()
+        .and_then(|()| template::check_creatable("", harness, merged, backend))
         .err()
         .map(|why| why.to_string())
 }

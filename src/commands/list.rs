@@ -20,8 +20,8 @@ pub struct Entry {
     pub problem: Option<Problem>,
     /// `None` when sbxm has no state for the sandbox.
     pub config: Option<ConfigStatus>,
-    /// Why `sbx` can't make the sandbox again, when it can't: the note then advises neither
-    /// removing nor rebuilding it. Only for the table.
+    /// Why sbxm can't make the sandbox again, when it can't: the note then advises neither
+    /// opening, removing nor rebuilding it. Only for the table.
     #[serde(skip)]
     pub cannot_recreate: Option<String>,
 }
@@ -206,6 +206,12 @@ fn note(entry: &Entry) -> String {
         }
         (None, Some(ConfigStatus::Changed)) => {
             format!("config changed; `{open} --rebuild` recreates it")
+        }
+        (None, Some(ConfigStatus::Unknown)) if entry.cannot_recreate.is_some() => {
+            format!(
+                "its profile or sandbox.toml doesn't load; keep it, sbxm can't recreate it: {}",
+                entry.cannot_recreate.as_deref().unwrap_or_default()
+            )
         }
         (None, Some(ConfigStatus::Unknown)) => {
             format!("its profile or sandbox.toml doesn't load; `{open}` shows why")
