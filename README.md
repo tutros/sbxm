@@ -369,7 +369,7 @@ services = ["anthropic", "github"]
 
 [instructions]                          # paths relative to this profile's folder
 mandatory = "instructions/mandatory.md" # always loaded, in each harness's own file (table above)
-reference = "instructions/reference.md" # background material the agent can look up
+reference = "instructions/reference.md" # background material; sbx 0.55 doesn't deliver it (#748)
 
 [[setup.install]]                       # run once when the sandbox is created
 command = "apt-get install -y ripgrep"
@@ -392,6 +392,11 @@ Rules sbxm checks when a profile loads (before anything is created):
   junction may sit on the way to it, whether the file itself or a folder above it: `instructions.mandatory`,
   `instructions.reference`, `home_files` and `managed_settings` are all checked, and the same applies when these
   keys are set in a project's `sandbox.toml`.
+- `instructions.mandatory`, `instructions.reference` and every file under `home_files` must be UTF-8 text and
+  can't contain `${{`: kits carry them as text, and `sbx` reads `${{ ... }}` as a kit expression, with no escape
+  (decision 365). A home file's name can't contain it either.
+- `instructions.reference` doesn't reach the agent on `sbx` 0.55 (#748): sbxm warns when it is set. Put what the
+  agent must know in `instructions.mandatory`.
 - `skills.store = "readwrite"` is refused: an agent could plant skills that every other sandbox then loads.
 - `home_files` must name a subfolder of the profile's (or project's) folder; it can't resolve to that folder
   itself (e.g. `"."` or `""`).
@@ -742,9 +747,9 @@ One-time setup:
   installs Rust and a C toolchain with `pkg-config` and the OpenSSL headers (`openssl-sys` needs them), allows
   crates.io and `cdn.pyke.io` (the ONNX Runtime download of the `fastembed` build), and needs the `anthropic` secret;
   a Codex reviewer also needs `openai` (`sbx secret ls`). It also installs PowerShell, Pester and `just`, pinned to the
-  host's versions (decision 302): the install runs once, when the template is built, so every sandbox made from the
-  template can run `just script-test`. This repo's `sbxm-task.toml` has a gate that runs it on every task, whatever
-  the change touches, about 10-13 s in the template (issue 455). A worker should not install software itself: what a build needs belongs in the
+  host's versions (decision 302), so a sandbox can run `just script-test`. On `sbx` 0.55 there are no templates, so
+  every sandbox runs these install steps when it is created, which takes several minutes (decision 369). This repo's
+  `sbxm-task.toml` has a gate that runs the script tests on every task, whatever the change touches (issue 455). A worker should not install software itself: what a build needs belongs in the
   profile's `setup.install`, or a clean sandbox (such as a PR review's) fails where the worker's passed.
 - `sbxm task init` writes `sbxm-task.toml` in the repo's root: the worker, reviewer, profile, gates and time limits.
 - `[risk]` in `sbxm-task.toml` adds to the risk assessment's built-in path-rule floor (decision 176(d)): `medium =

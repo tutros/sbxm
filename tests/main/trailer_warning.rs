@@ -92,10 +92,6 @@ fn status_watch_warns_while_it_is_still_running() {
     );
     // `script` gives the command a terminal; `timeout -s INT` stands for Ctrl-C.
     // Skip when `script` (util-linux) isn't installed (cloud sandboxes may lack it).
-    if Command::new("script").arg("--version").output().is_err() {
-        eprintln!("skipping: `script` (util-linux) not found");
-        return;
-    }
     let line = format!(
         "timeout -s INT 3 {} status --watch --interval 1 2>{}",
         env!("CARGO_BIN_EXE_sbxm"),
@@ -109,7 +105,7 @@ fn status_watch_warns_while_it_is_still_running() {
         .status()
     {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("skipping: `script` not found");
+            eprintln!("skipping: `script` (util-linux) not found");
             return;
         }
         other => other.unwrap(),
