@@ -288,6 +288,10 @@ fn run_issue(
     let config = &config;
     // Before the slot (decision 304(2)): waiting cannot make a deferred feature usable.
     pipeline::check_can_review(&prepared.record, probe)?;
+    // Before `sbx` is asked which sandboxes exist: a cloud-only PC reviews no local task.
+    if location == Location::Local {
+        GlobalConfig::load(config_dir)?.require_local()?;
+    }
     pipeline::check_review_on_sbx(config_dir, config, &prepared, backend)?;
     let _slot = check_disk(config_dir, opts, location, &id, warn)?;
     let identity = cloud_identity(opts, &prepared.record)?;
@@ -514,6 +518,10 @@ fn run_spec(
     }
     let config = &config;
     pipeline::check_can_review(&prepared.record, probe)?;
+    // Before `sbx` is asked which sandboxes exist: a cloud-only PC reviews no local task.
+    if location == Location::Local {
+        GlobalConfig::load(config_dir)?.require_local()?;
+    }
     pipeline::check_review_on_sbx(config_dir, config, &prepared, backend)?;
     let _slot = check_disk(config_dir, opts, location, &id, warn)?;
     let identity = cloud_identity(opts, &prepared.record)?;

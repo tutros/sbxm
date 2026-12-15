@@ -11,7 +11,7 @@ use common::Env;
 use common::cloud_task::{CLEAN, cloud_backend, identity, run_options, spec, task_record};
 use common::slot::set_slots;
 use common::task_fixture::{
-    CLAUDE_DONE, CLEAN_REVIEW, Fixture, Play, Probe, fixture_with, issue_text, ok, open_issue,
+    CLAUDE_DONE, CLEAN_REVIEW, Fixture, Play, Probe, ctx, fixture_with, issue_text, ok, open_issue,
     play, play_reviews, source, spec_file, worked_task,
 };
 use sbxm::backend::{ExecOutput, FakeBackend, Location, SandboxInfo};
@@ -24,6 +24,7 @@ use sbxm::confirm::Confirm;
 use sbxm::github::fake::FakeGitHub;
 use sbxm::harness::Harness;
 use sbxm::task::gates::FakeHostRunner;
+use sbxm::task::pipeline;
 use sbxm::task::record::{self, SystemProbe};
 
 /// A config with `sandbox_slots = 0`.
@@ -935,11 +936,20 @@ fn a_review_of_a_local_task_is_refused() {
     let (f, id) = old_local_task();
     let before = record_text(&f, id);
     let backend = cloud_ready();
-    let result = task_review::run(
+    let result = review_old_task(&f, task_review::Target::Issue(41), &backend);
+    assert_old_task_refused(&f, id, &before, &backend, result);
+}
+
+fn review_old_task(
+    f: &Fixture,
+    target: task_review::Target,
+    backend: &FakeBackend,
+) -> anyhow::Result<()> {
+    task_review::run(
         &f.env.config_dir(),
         &task_review::Options {
-            repo_root: repo_root(&f),
-            target: task_review::Target::Issue(41),
+            repo_root: repo_root(f),
+            target,
             repo: None,
             base: None,
             clone_source: None,
@@ -954,14 +964,13 @@ fn a_review_of_a_local_task_is_refused() {
             location: None,
             identity: None,
         },
-        &backend,
+        backend,
         &FakeGitHub::default(),
         &Probe,
         &FakeHostRunner::default(),
         &mut Vec::new(),
         &mut Vec::new(),
-    );
-    assert_old_task_refused(&f, id, &before, &backend, result);
+    )
 }
 
 /// A fix that is ready and only needs its push makes no sandbox, so it is still resumed.
@@ -971,7 +980,7 @@ fn resume_still_pushes_a_ready_local_fix() {
     let head = common::fix_task::new_head(&f);
     let id = common::fix_task::ready_fix(&f, &head);
     set_slots(&f.env, 0);
-    let backend = cloud_ready();
+    let backend = cloud_ready().failing_list();
 
     task_resume::run(
         &f.env.config_dir(),
@@ -995,6 +1004,95 @@ fn resume_still_pushes_a_ready_local_fix() {
 
     assert!(backend.creates().is_empty(), "{:?}", backend.log());
     assert_ne!(common::fix_task::origin_head(&f), head, "{id} was pushed");
+}
+
+// ---- M6 review S-1: the local refusal comes before any question to the daemon ----
+
+/// A local task whose worker finished, with no fix round left and no sandbox open, on a PC that
+/// is cloud-only since. `issue`: `issue-41`, else a spec task. Returns its spec file and id.
+fn finished_local_worker(issue: bool) -> (Fixture, PathBuf, String) {
+    let f = fixture_with(&format!("{LOCAL_TOML}\n[worker]\nfix_rounds = 0\n"));
+    let spec = spec_file(&f, "Build a thing.\n");
+    let id = match issue {
+        true => "issue-41".to_owned(),
+        false => record::spec_id(&spec).unwrap().0,
+    };
+    let worker = play(
+        &f.env.base_dir().join("tasks").join(&id),
+        "main",
+        &id,
+        Play {
+            commits: vec!["a.txt".into()],
+            result_md: Some(b"done".to_vec()),
+            bundle_bytes: None,
+        },
+    );
+    let backend = common::task_fixture::backend()
+        .with_exec_output_matching("claude", ok(CLAUDE_DONE))
+        .with_exec_hook(move |sandbox, exec| worker(sandbox, exec));
+    let github = FakeGitHub::default();
+    let source = source(&f);
+    let context = ctx(&f, &source, &backend, &github);
+    let mut prepared = match issue {
+        true => pipeline::prepare(&context, &issue_text(41)),
+        false => pipeline::prepare_spec(&context, &spec),
+    }
+    .unwrap();
+    pipeline::run_worker(&context, &mut prepared).unwrap();
+    pipeline::release_local_worker(&backend, &mut prepared);
+    let task = task_record(&f, &id);
+    assert_eq!(
+        (task.stage, task.status),
+        (record::Stage::Working, record::Status::Completed)
+    );
+    assert_eq!(task.fix_rounds, 0);
+    assert!(task.sandboxes.iter().all(|e| e.removed_at.is_some()));
+    set_slots(&f.env, 0);
+    (f, spec, id)
+}
+
+fn unreachable_daemon() -> FakeBackend {
+    FakeBackend::default().failing_list()
+}
+
+#[test]
+fn resume_of_a_local_task_is_refused_before_the_daemon_is_asked() {
+    for issue in [true, false] {
+        let (f, spec, id) = finished_local_worker(issue);
+        let before = record_text(&f, &id);
+        let backend = unreachable_daemon();
+        let target = match issue {
+            true => task_resume::Target::Issue(41),
+            false => task_resume::Target::Spec(spec),
+        };
+
+        let result = resume(&f, target, &backend);
+
+        assert_old_task_refused(&f, &id, &before, &backend, result);
+    }
+}
+
+#[test]
+fn a_review_of_a_local_task_is_refused_before_the_daemon_is_asked() {
+    for issue in [true, false] {
+        let (f, spec, id) = finished_local_worker(issue);
+        let before = record_text(&f, &id);
+        let backend = unreachable_daemon();
+        let target = match issue {
+            true => task_review::Target::Issue(41),
+            false => task_review::Target::Spec(spec),
+        };
+
+        let result = review_old_task(&f, target, &backend);
+
+        assert_old_task_refused(&f, &id, &before, &backend, result);
+    }
+}
+
+#[test]
+fn a_dry_run_of_gates_needs_no_daemon() {
+    let (f, _) = old_local_task();
+    gates(&f, true, &unreachable_daemon()).unwrap();
 }
 
 // ---- the loop ----
