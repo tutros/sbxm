@@ -35,6 +35,24 @@ impl Drop for Cleanup {
     }
 }
 
+/// The first sbxm call of a walk whose feature `sbx` 0.55 may refuse (decisions 357, 358):
+/// `None`, to end the test, when it is that refusal naming `follow_up`; otherwise its value, and
+/// the walk runs, as it will again once the follow-up lifts the refusal.
+fn unless_deferred<T>(result: anyhow::Result<T>, follow_up: u32) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error)
+            if error
+                .to_string()
+                .contains(&sbxm::backend::not_on_sbx_yet("", follow_up)) =>
+        {
+            eprintln!("SKIPPED until #{follow_up}: {error}");
+            None
+        }
+        Err(error) => panic!("{error:#}"),
+    }
+}
+
 /// `printenv <name>` inside the sandbox, trimmed.
 fn printenv(sandbox: &str, name: &str) -> String {
     let output = Command::new("sbx")
@@ -498,14 +516,16 @@ fn pi_mandatory_instructions_against_real_sbx() {
         ..Default::default()
     };
 
-    new::run(
+    let created = new::run(
         config_dir.path(),
         &project,
         &options,
         &SbxBackend::LOCAL,
         &mut std::io::stderr(),
-    )
-    .unwrap();
+    );
+    let Some(()) = unless_deferred(created, sbxm::harness::FOLLOW_UP) else {
+        return;
+    };
 
     let ls = Command::new("sbx").args(["ls", "--json"]).output().unwrap();
     // A bare array on sbx 0.55.2 (S19 part 2).
@@ -959,14 +979,16 @@ fn antigravity_sandbox_against_real_sbx() {
     };
 
     // The sandbox is created from the pinned kit, with the harness mixin.
-    new::run(
+    let created = new::run(
         config_dir.path(),
         &project,
         &options,
         &SbxBackend::LOCAL,
         &mut std::io::stderr(),
-    )
-    .unwrap();
+    );
+    let Some(()) = unless_deferred(created, sbxm::harness::FOLLOW_UP) else {
+        return;
+    };
 
     let ls = Command::new("sbx").args(["ls", "--json"]).output().unwrap();
     // A bare array on sbx 0.55.2 (S19 part 2).
@@ -1081,6 +1103,20 @@ fn antigravity_sandbox_against_real_sbx() {
     assert!(!String::from_utf8_lossy(&ls.stdout).contains(&sandbox));
 }
 
+/// A walk of a feature `sbx` 0.55 defers (M6 review M-1) is skipped only by that feature's own
+/// refusal; a success, or another follow-up's refusal or error, is never read as a skip.
+#[test]
+fn a_walk_is_skipped_only_by_its_own_deferred_refusal() {
+    use sbxm::backend::not_on_sbx_yet;
+
+    let refusal = |follow_up| anyhow::anyhow!(not_on_sbx_yet("the pi harness", follow_up));
+    assert_eq!(unless_deferred(Ok(7), 753), Some(7));
+    assert_eq!(unless_deferred::<()>(Err(refusal(753)), 753), None);
+    for other in [refusal(752), anyhow::anyhow!("sbx create failed (#753)")] {
+        assert!(std::panic::catch_unwind(|| unless_deferred::<()>(Err(other), 753)).is_err());
+    }
+}
+
 /// Issue 384 review S-1: only a missing sign-in skips the login check; any other failure fails it.
 #[test]
 fn login_check_skips_only_without_the_token_file() {
@@ -1179,7 +1215,7 @@ fn antigravity_login_against_real_sbx() {
         .any(|s| s.name == sandbox);
     if !listed {
         // Login mode never asks `sbx` for the `google` secret, stored or not.
-        new::run(
+        let created = new::run(
             config_dir.path(),
             project,
             &new::Options {
@@ -1190,8 +1226,10 @@ fn antigravity_login_against_real_sbx() {
             },
             &SbxBackend::LOCAL,
             &mut std::io::stderr(),
-        )
-        .unwrap();
+        );
+        let Some(()) = unless_deferred(created, sbxm::harness::FOLLOW_UP) else {
+            return;
+        };
     }
 
     let workspace = base_dir.join(project);
@@ -2503,7 +2541,7 @@ fn template_against_real_sbx() {
     .unwrap();
 
     let mut out = Vec::new();
-    template_build::run(
+    let built = template_build::run(
         config_dir.path(),
         &template_build::Options {
             profile: profile.clone(),
@@ -2515,8 +2553,10 @@ fn template_against_real_sbx() {
         &sbxm::task::TemplateTasks,
         &mut out,
         &mut std::io::stderr(),
-    )
-    .unwrap();
+    );
+    let Some(_) = unless_deferred(built, sbxm::template::FOLLOW_UP) else {
+        return;
+    };
     let tag = String::from_utf8(out).unwrap().trim().to_owned();
     println!("built {tag}");
     assert!(tag.starts_with(&format!("sbxm-{key}:")), "{tag}");
