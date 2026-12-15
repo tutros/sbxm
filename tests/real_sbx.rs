@@ -81,6 +81,23 @@ fn http_status(sandbox: &str, url: &str) -> String {
     }
 }
 
+/// `text` without sbx 0.55's guidance block (markers included), trimmed. Text
+/// without a complete block comes back trimmed but otherwise unchanged, so an
+/// exact assertion on it still fails loudly.
+fn without_sbx_guidance(text: &str) -> String {
+    const START: &str = "<!-- sbx:guidance start -->";
+    const END: &str = "<!-- sbx:guidance end -->";
+    if let Some(start) = text.find(START)
+        && let Some(len) = text[start..].find(END)
+    {
+        let end = start + len + END.len();
+        return format!("{}{}", &text[..start], &text[end..])
+            .trim()
+            .to_owned();
+    }
+    text.trim().to_owned()
+}
+
 fn real_base_dir() -> PathBuf {
     let dir = std::env::var_os("SBXM_REAL_BASE_DIR")
         .expect("set SBXM_REAL_BASE_DIR to an existing dir, not on C: (decision 56)");
@@ -172,7 +189,7 @@ fn lifecycle_against_real_sbx() {
         .output()
         .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&claude_md.stdout).trim(),
+        without_sbx_guidance(&String::from_utf8_lossy(&claude_md.stdout)),
         "REAL TEST CANARY: the word is QUINCE-5"
     );
 
@@ -441,7 +458,7 @@ fn codex_mandatory_instructions_against_real_sbx() {
         .output()
         .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&agents_md.stdout).trim(),
+        without_sbx_guidance(&String::from_utf8_lossy(&agents_md.stdout)),
         "REAL TEST CANARY: the word is DAMSON-7"
     );
     let prompt = Command::new("sbx")
@@ -542,7 +559,7 @@ fn pi_mandatory_instructions_against_real_sbx() {
         .output()
         .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&agents_md.stdout).trim(),
+        without_sbx_guidance(&String::from_utf8_lossy(&agents_md.stdout)),
         "REAL TEST CANARY: the word is ROWAN-4"
     );
     stop::run(config_dir.path(), &project, pi, &SbxBackend::LOCAL).unwrap();
@@ -1007,7 +1024,7 @@ fn antigravity_sandbox_against_real_sbx() {
         .output()
         .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&agents_md.stdout).trim(),
+        without_sbx_guidance(&String::from_utf8_lossy(&agents_md.stdout)),
         "REAL TEST CANARY: the word is QUINCE-7"
     );
 
@@ -1105,6 +1122,21 @@ fn antigravity_sandbox_against_real_sbx() {
 
 /// A walk of a feature `sbx` 0.55 defers (M6 review M-1) is skipped only by that feature's own
 /// refusal; a success, or another follow-up's refusal or error, is never read as a skip.
+#[test]
+fn without_sbx_guidance_removes_only_a_complete_block() {
+    let start = "<!-- sbx:guidance start -->";
+    let end = "<!-- sbx:guidance end -->";
+    assert_eq!(without_sbx_guidance("  plain text\n"), "plain text");
+    let block = format!("{start}\nsbx's guidance\n{end}");
+    assert_eq!(
+        without_sbx_guidance(&format!("{block}\n\nsbxm text\n")),
+        "sbxm text"
+    );
+    assert_eq!(without_sbx_guidance(&format!("{block}\n")), "");
+    let unfinished = format!("{start}\nsbx's guidance\nsbxm text");
+    assert_eq!(without_sbx_guidance(&unfinished), unfinished);
+}
+
 #[test]
 fn a_walk_is_skipped_only_by_its_own_deferred_refusal() {
     use sbxm::backend::not_on_sbx_yet;
@@ -2603,7 +2635,7 @@ fn template_against_real_sbx() {
         .output()
         .unwrap();
     assert_eq!(
-        String::from_utf8_lossy(&claude_md.stdout).trim(),
+        without_sbx_guidance(&String::from_utf8_lossy(&claude_md.stdout)),
         "REAL TEMPLATE CANARY: the word is MEDLAR-7"
     );
     assert_eq!(http_status(&sandbox, "https://example.com"), "200");
