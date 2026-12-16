@@ -126,18 +126,18 @@ write_json(&path, &evals)
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
 ## Questions
 
-### IMP-9 - A killed `sbxm run` leaves Jev's scoped secret where nothing lists it, and nothing tells an abandoned judge from one that is working
+### IMP-9 - A killed `sbxm run` leaves its judge sandbox running, and nothing tells an abandoned judge from one that is working
 
-**Where:** `src/run/orchestrate.rs:5-8` (removal is in-process only), `src/eval/jev.rs:925-1060`, `src/status/sandboxes.rs:147-153` and `:179-187`, `src/commands/status.rs:151-158`, `src/commands/run.rs:333` and `:525`.
-**What happens:** `sbxm run` installs no signal handler (the only `ctrlc::set_handler` is under `task loop`, `src/main.rs:1113`), so Ctrl-C or a kill during a judge or Jev call leaves the evaluator sandbox running and, for Jev, the scoped secret `sbxm-jev-<id>-<n>` (`jev::names`). The sandbox is not invisible: `sbxm status`' Sandboxes table already names both evaluator sandboxes as owned by their run (`run::names_sandbox_of`, decision 171(b), `tests/main/status_sandboxes.rs:97-117`). What no code lists is the secret: nothing outside `jev.rs` and `commands/run.rs` mentions `sbxm-jev` or `custom_secret` (grep over `src/`). Also, whether an evaluator sandbox is abandoned cannot be told from `completed_at` alone: a healthy judge is working while `completed_at` is still missing (it is written at `run.rs:525`, after the judge at `:333`), so a removal hint keyed on that would point at live work. Jev is refused on `sbx` 0.55 for now (`jev::preflight`, decision 358), so the secret leak returns with issue 754.
-**Why it matters:** Kind 4 (state that only lives in memory: the list of what to remove). Cost: a stored secret reference that is never listed, and a judge sandbox the user can't tell from live work.
-**Recommendation:** Don't print removal advice from a missing `completed_at`. Decide first what proves an evaluator is abandoned (the run's process is gone: a recorded pid or lock in `run.json`, like the task lock, or an age limit), then let `status` list the leftover Jev secret and the `sbx secret rm` line under that condition. Leave a signal handler out unless you want Ctrl-C to stop the run cleanly, a decision of its own (the loop's two-press rule is the model).
+**Where:** `src/run/orchestrate.rs:5-8` (removal is in-process only), `src/eval/judge.rs` (`judge_repeat`), `src/status/sandboxes.rs:147-153` and `:179-187`, `src/commands/status.rs:151-158`, `src/commands/run.rs:333` and `:525`.
+**What happens:** `sbxm run` installs no signal handler (the only `ctrlc::set_handler` is under `task loop`, `src/main.rs:1113`), so Ctrl-C or a kill during the judge call at `src/commands/run.rs:333` leaves the judge sandbox running. It is not invisible: `sbxm status`' Sandboxes table already names the judge sandbox as owned by its run (`run::names_sandbox_of`, decision 171(b), `tests/main/status_sandboxes.rs:97-117`). What is missing is any way to tell it is abandoned. A healthy judge is working while `completed_at` is still missing (it is written at `run.rs:525`, after the judge at `:333`), so a removal hint keyed on that would point at live work. Jev is not part of this: its sandbox and secret exist only after the optional Jev stage starts (`run.rs:427-433`, `jev.rs:988`), a judge-only run never reaches it, and a secret orphaned by a crash is already assigned to a later `doctor` issue (`sdlc/specs/jev-evaluator-14a.md`, edge cases; decision 241).
+**Why it matters:** Kind 4 (state that only lives in memory: the run's liveness). Cost: a judge sandbox the user can't tell from live work holds cpus and memory until someone removes it by hand.
+**Recommendation:** Don't print removal advice from a missing `completed_at`. Record that the run's process is alive (a pid or lock in `run.json`, like the task lock) and let `status` name the observed judge sandbox with its `sbx rm -f` line only when that process is gone. Leave a signal handler out unless you want Ctrl-C to stop the run cleanly, a decision of its own (the loop's two-press rule is the model).
 **Size:** M (a liveness record for a run, then the status line)
-**Depends on:** none known (the Jev part waits on issue 754)
+**Depends on:** none known
 **Related:** IMP-6
 **Acceptance criteria:**
-- [ ] A test: a run folder without `completed_at` whose judge sandbox is live and whose run process is alive shows no removal advice
-- [ ] A test: the same folder with the run process gone shows the leftover sandbox and the Jev secret with their removal commands (fails before for the secret)
+- [ ] A test with a judge-only run (no `[eval.jev]`), no `completed_at` and its judge sandbox live: while the run process is alive, `sbxm status` shows the sandbox and no removal advice
+- [ ] The same run folder with the run process gone: `sbxm status` names only that judge sandbox and its `sbx rm -f` line (fails before)
 - [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass
 ## Summary
 
