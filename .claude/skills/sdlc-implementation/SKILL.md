@@ -153,6 +153,8 @@ Review findings are GitHub issues with acceptance criteria (code review skill, s
 
 A milestone is built as one batch, reviewed once at the end, plus a parallel review of each risky slice (step 3). It is the lighter form of rule 5 applied to a whole milestone:
 
+**Decision 372 (an experiment): slices land on `main` by default.** The milestone plan states whether `main` can take each slice as its own PR (through the normal task flow, CI and auto-merge). Only when it can't (for example, M6's slices dropped support for the old `sbx`, decision 334) does the plan name the reason and use one milestone branch as below; that branch then gets the same required checks as `main`, so its PRs run CI and can auto-merge.
+
 1. **One branch per milestone** (M2a: `m2a-implementation`), pushed for backup. Slices are commits on it in plan
    order, not one branch or PR per slice.
 2. **Each slice** runs the loop below (red → green → checks → commit, real-`sbx` test if it touches `sbx`) and ends with a
