@@ -162,6 +162,7 @@ run in the cloud skips this check, since they don't use that drive (`--ignore-di
 | `just script-test` | Runs the Pester tests for the scripts in `scripts/` (needs Pester 5). |
 | `just check` | Everything that must pass before a commit: `cargo fmt --check`, clippy, `cargo test` and `just script-test`. |
 | `just real-test [base_dir]` | Runs the tests against the real `sbx` (needs `sbx login` and a base dir not on `C:`). |
+| `just real-test-serial [base_dir]` | Runs the real `sbx` tests on one thread, for slow machines where the parallel run clashes. |
 | `just real-test-cloud [base_dir]` | Runs the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see `tests/real_sbx_cloud.rs`). |
 
 ## Projects, sandboxes and where things live

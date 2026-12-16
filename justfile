@@ -135,6 +135,10 @@ check:
 real-test base_dir='H:\sbxm-it':
     $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --test real_sbx -- --ignored
 
+# Run the real sbx tests on one thread, for slow machines where the parallel run clashes (issue 775).
+real-test-serial base_dir='H:\sbxm-it':
+    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --test real_sbx -- --ignored --test-threads=1
+
 # Run the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see tests/real_sbx_cloud.rs).
 real-test-cloud base_dir='H:\sbxm-it':
     $env:SBXM_REAL_CLOUD = '1'; $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --test real_sbx_cloud -- --ignored
