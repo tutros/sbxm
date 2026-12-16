@@ -22,6 +22,7 @@ build sbxm tasks run with (a machine's own wrapper; never a fresh `cargo run`).
   takes a path lists relative, absolute and missing paths among them, and a fix round tests the exact variant a
   finding names (issue 455, an experiment).
 - Decision 332 (an experiment): for an issue that changes the loop or a task's stages, the boundary cases also list each new step failing, a loop restart in the middle of it, and each loop mode it runs in (in-process, child, cloud).
+- Decision 371 (an experiment): for an issue that adds a refusal or a new mode (a config value, a placement, a deferred feature), search the code for every caller of what is refused or changed, and for every message that names a command the change refuses; list each as an entry point with a test, or plan one shared up-front check and list its callers. Size it by entry points, not modules: more than 5 entry points is at least M.
 - Decision 273: if it depends on an external tool's behavior a spike recorded, re-run that check by hand first.
   If its PR needs a real check that only runs on the host (an ignored real test, many runs on Windows), write a
   body line `**Real check:** <what to run; what counts as a pass>` (issue 547): the loop then never arms the PR,
