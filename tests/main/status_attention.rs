@@ -782,6 +782,7 @@ fn quiet_disk() -> sbxm::status::footer::Disk {
 fn env(now: u64) -> Env {
     Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new(move || now),
         sleep: Box::new(|_| {}),
         terminal: false,

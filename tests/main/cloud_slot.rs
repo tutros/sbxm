@@ -66,6 +66,7 @@ fn gate(
     let gate = Gate {
         dir: Some(local_data(env).join("slots")),
         no_wait: false,
+        review_slots: false,
         probe: Arc::new(Probe { others }),
         sleep: Arc::new(move |pause| {
             let n = {
@@ -80,6 +81,7 @@ fn gate(
         catch_ctrl_c: false,
         registry: Arc::new(Registry::default()),
         stop: None,
+        review_stop: None,
     };
     (gate, sleeps)
 }

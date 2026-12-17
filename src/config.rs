@@ -122,6 +122,46 @@ pub struct Resources {
     /// sandbox, so not part of any config hash.
     #[serde(default, skip_serializing)]
     pub placement: Placement,
+    /// `[resources.review_slots]`: how many reviews per provider may run on this machine at
+    /// once (issue 757). Not per sandbox, so not part of any config hash.
+    #[serde(default, skip_serializing)]
+    pub review_slots: ReviewSlots,
+}
+
+/// `[resources.review_slots]` (issue 757): one count per provider, read as given so a 0 or a
+/// negative number can be refused naming its key ([`GlobalConfig::load`]). Unset keys keep their
+/// defaults: OpenAI and Google a basic pro subscription's one, Anthropic a large one's three.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ReviewSlots {
+    pub openai: i64,
+    pub google: i64,
+    pub anthropic: i64,
+}
+
+impl ReviewSlots {
+    /// The count for `provider`; at least 1, as [`GlobalConfig::load`] refuses less.
+    pub fn get(&self, provider: crate::slot::Provider) -> u32 {
+        use crate::slot::Provider;
+        let count = match provider {
+            Provider::OpenAi => self.openai,
+            Provider::Google => self.google,
+            Provider::Anthropic => self.anthropic,
+        };
+        // [`GlobalConfig::load`] refused a count outside 1 to `u32::MAX`; only a value built by
+        // hand can be outside it, and gets the default's one.
+        u32::try_from(count).ok().filter(|&n| n > 0).unwrap_or(1)
+    }
+}
+
+impl Default for ReviewSlots {
+    fn default() -> Self {
+        ReviewSlots {
+            openai: 1,
+            google: 1,
+            anthropic: 3,
+        }
+    }
 }
 
 /// `[resources] placement`: which free slot the loop fills first with the next issue (issue
@@ -185,11 +225,30 @@ impl GlobalConfig {
                 path.display()
             );
         }
+        let review = &config.resources.review_slots;
+        for (key, count) in [
+            ("openai", review.openai),
+            ("google", review.google),
+            ("anthropic", review.anthropic),
+        ] {
+            if !(1..=i64::from(u32::MAX)).contains(&count) {
+                bail!(
+                    "{key} = {count} in [resources.review_slots] of {} is out of range; set a number from 1 to {}, or delete the line for the default",
+                    path.display(),
+                    u32::MAX
+                );
+            }
+        }
         config
             .profiles_dir
             .get_or_insert_with(|| config_dir.join("profiles"));
         config.path = path;
         Ok(config)
+    }
+
+    /// How many reviews of `provider` may run on this machine at once (issue 757).
+    pub fn review_slots(&self, provider: crate::slot::Provider) -> u32 {
+        self.resources.review_slots.get(provider)
     }
 
     /// [`config_hash`] of `profile_name` merged with `project`'s
@@ -957,6 +1016,7 @@ mod agent_kit_tests {
             sandbox_slots: None,
             cloud_slots: None,
             placement: Default::default(),
+            review_slots: Default::default(),
         };
         let hash = |kit| config_hash_with_kit("default", &profile, &resources, Harness::Pi, kit);
 
@@ -974,6 +1034,7 @@ mod agent_kit_tests {
             sandbox_slots: None,
             cloud_slots: None,
             placement: Default::default(),
+            review_slots: Default::default(),
         };
         for harness in [Harness::Pi, Harness::Antigravity] {
             let toml = hash_input_toml("default", &profile, &resources, harness, false).unwrap();
@@ -991,6 +1052,7 @@ mod agent_kit_tests {
             sandbox_slots: None,
             cloud_slots: None,
             placement: Default::default(),
+            review_slots: Default::default(),
         };
         for harness in [Harness::Claude, Harness::Codex] {
             let toml = hash_input_toml("default", &profile, &resources, harness, false).unwrap();

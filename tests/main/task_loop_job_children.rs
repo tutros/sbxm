@@ -523,7 +523,7 @@ mod play {
     pub const SPEC_PR: u32 = 160;
 
     /// Spec `spec`'s task as its run leaves it: ready, clean, with `review`.
-    fn write_spec(base: &Path, spec: &Path, review: &str) {
+    pub fn write_spec(base: &Path, spec: &Path, review: &str) {
         let id = record::spec_id(spec).unwrap().0;
         let dir = record::task_dir(base, &id);
         let mut rec = Record::new(
@@ -1629,6 +1629,99 @@ mod one_at_a_time {
             "{}",
             run.out
         );
+    }
+}
+
+// --- a stop while a queued review waits for a provider's slot (issue 757) ---
+
+mod review_slot_stop {
+    use sbxm::backend::Location;
+    use sbxm::task::jobs;
+    use sbxm::task::outcome::Kind;
+
+    use super::play::*;
+
+    fn result(f: &Fixture, name: &str) -> serde_json::Value {
+        let text = std::fs::read_to_string(jobs::done_dir(&f.base()).join(name)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn queued_review(kind: Kind) -> (serde_json::Value, String) {
+        let f = fixture(Some(2));
+        loop_pr(&f.base(), 50, 150, Location::Cloud);
+        f.queue("review-150.json", r#"{"kind": "review", "pr": 150}"#, 1);
+        let gh = github(&[]).with_pr(pr(150));
+        let play = Play::new(&f.base()).job("review 150", 0, kind);
+
+        let run = run_loop(&f, &play, &gh, &never, &[]);
+
+        run.result.unwrap();
+        (result(&f, "review-150.json"), run.out)
+    }
+
+    #[test]
+    fn a_review_child_stopped_in_its_slot_wait_is_stopped_not_failed() {
+        let (result, out) = queued_review(Kind::Stopped);
+        assert_eq!(result["outcome"], "stopped", "{result} {out}");
+        assert!(out.contains("job review #150: stopped"), "{out}");
+        assert_eq!(
+            result["next"], "sbxm task review --pr 150 --repo o/r --force",
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn a_review_child_that_fails_otherwise_is_still_failed() {
+        let (result, out) = queued_review(Kind::Failed);
+        assert_eq!(result["outcome"], "failed", "{result} {out}");
+    }
+
+    /// A queued spec job whose `task run` child ends as `kind`, its task saved at its review.
+    fn queued_spec(kind: Kind) -> (serde_json::Value, String, std::path::PathBuf, Vec<String>) {
+        let f = fixture(Some(2));
+        let specs = f.env.tmp.path().join("specs");
+        std::fs::create_dir_all(&specs).unwrap();
+        std::fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
+        let value = toml::Value::String(specs.to_str().unwrap().to_owned());
+        f.env.set_config(&format!("specs_dir = {value}"));
+        let spec = specs.join("retro.md");
+        // The child saved its task and was stopped while its review waited.
+        write_spec(&f.base(), &spec, "");
+        let id = sbxm::task::record::spec_id(&spec).unwrap().0;
+        let dir = sbxm::task::record::task_dir(&f.base(), &id);
+        let mut rec = sbxm::task::record::read(&dir.join("task.json")).unwrap();
+        rec.stage = sbxm::task::record::Stage::Reviewing;
+        rec.status = sbxm::task::record::Status::Failed;
+        sbxm::task::record::write(&dir, &rec).unwrap();
+        f.queue("s.json", r#"{"kind": "spec", "file": "retro.md"}"#, 1);
+        let play = Play::new(&f.base()).job("spec retro.md", 0, kind);
+
+        let run = run_loop(&f, &play, &github(&[]), &never, &[]);
+
+        run.result.unwrap();
+        (result(&f, "s.json"), run.out, spec, play.events())
+    }
+
+    #[test]
+    fn a_spec_child_stopped_in_its_review_wait_is_stopped_names_its_resume_and_is_not_finished() {
+        let (result, out, spec, events) = queued_spec(Kind::Stopped);
+        assert_eq!(result["outcome"], "stopped", "{result} {out}");
+        assert_eq!(
+            result["next"],
+            format!("sbxm task resume --spec {}", spec.display()),
+            "{result}"
+        );
+        assert!(out.contains("job spec retro.md: stopped"), "{out}");
+        assert!(
+            !events.iter().any(|e| e.starts_with("finish")),
+            "{events:?}"
+        );
+    }
+
+    #[test]
+    fn a_spec_child_that_fails_otherwise_is_still_failed() {
+        let (result, out, _, _) = queued_spec(Kind::Failed);
+        assert_eq!(result["outcome"], "failed", "{result} {out}");
     }
 }
 

@@ -157,6 +157,7 @@ fn quiet_disk() -> sbxm::status::footer::Disk {
 fn env(terminal: bool, width: usize) -> Env {
     Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new(|| T0),
         sleep: Box::new(|_| {}),
         terminal,
@@ -722,6 +723,7 @@ fn github_is_called_on_the_first_frame_not_59_seconds_later_and_again_after_61()
     let steps = Rc::new(std::cell::RefCell::new(vec![2u64, 59]));
     let env = Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new({
             let clock = Rc::clone(&clock);
             move || clock.get()

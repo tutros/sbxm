@@ -97,7 +97,7 @@ impl Script {
             .map_or(Act::Ready, |(_, act)| *act);
         if act == Act::StopAtSlot {
             self.stop.set(true);
-            return Err(sbxm::slot::Stopped.into());
+            return Err(sbxm::slot::Stopped::default().into());
         }
         if self.short_after.borrow().as_deref() == Some(call.as_str()) {
             self.short.set(true);

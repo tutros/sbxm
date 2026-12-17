@@ -34,6 +34,8 @@ struct Script {
     calls: RefCell<Vec<String>>,
     clock: Cell<u64>,
     fail: Vec<String>,
+    /// The calls that end on the loop's stop request while their review waits for a slot.
+    stop: Vec<String>,
 }
 
 impl Script {
@@ -43,7 +45,13 @@ impl Script {
             calls: RefCell::default(),
             clock: Cell::new(START),
             fail: Vec::new(),
+            stop: Vec::new(),
         }
+    }
+
+    fn stopping(mut self, call: &str) -> Self {
+        self.stop.push(call.to_owned());
+        self
     }
 
     fn failing(mut self, call: &str) -> Self {
@@ -65,6 +73,12 @@ impl Script {
         self.clock.set(self.clock.get() + 60);
         let failing = self.fail.contains(&call);
         self.calls.borrow_mut().push(call.clone());
+        if self.stop.contains(&call) {
+            return Err(sbxm::slot::Stopped {
+                resume: Some("sbxm task review --pr 465".to_owned()),
+            }
+            .into());
+        }
         if failing {
             bail!("{call} failed");
         }
@@ -590,6 +604,54 @@ fn a_failed_job_is_failed_and_the_loop_goes_on_to_the_next_job() {
             .contains("review 465 failed")
     );
     assert_eq!(f.result("b.json")["outcome"], "done");
+}
+
+// --- a stop while a queued review waits for a provider's slot (issue 757) ---
+
+#[test]
+fn a_queued_review_stopped_in_its_slot_wait_is_stopped_not_failed_and_names_the_forced_retry() {
+    let f = fixture();
+    f.opened(1, 465, REPO);
+    f.queue_job("a.json", r#"{"kind": "review", "pr": 465}"#, 20);
+    let script = Script::new(&f.base()).stopping("review 465");
+    let run = run_loop(&f, &script, &github(&[465]), None);
+    run.result.unwrap();
+    let result = f.result("a.json");
+    assert_eq!(result["outcome"], "stopped", "{result}");
+    assert!(
+        result["reason"]
+            .as_str()
+            .unwrap()
+            .contains("stopped on request while waiting for a review slot"),
+        "{result}"
+    );
+    // A queued review is forced (decision 327): so is its retry.
+    assert_eq!(
+        result["next"], "sbxm task review --pr 465 --repo o/r --force",
+        "{result}"
+    );
+    assert!(
+        f.log_text().contains("| job review #465 |"),
+        "{}",
+        f.log_text()
+    );
+    assert!(f.log_text().contains("stopped"), "{}", f.log_text());
+}
+
+#[test]
+fn a_queued_review_that_fails_otherwise_is_still_failed_with_the_forced_retry() {
+    let f = fixture();
+    f.opened(1, 465, REPO);
+    f.queue_job("a.json", r#"{"kind": "review", "pr": 465}"#, 20);
+    let script = Script::new(&f.base()).failing("review 465");
+    let run = run_loop(&f, &script, &github(&[465]), None);
+    run.result.unwrap();
+    let result = f.result("a.json");
+    assert_eq!(result["outcome"], "failed", "{result}");
+    assert_eq!(
+        result["next"], "sbxm task review --pr 465 --repo o/r --force",
+        "{result}"
+    );
 }
 
 // --- run and rm-merged ---

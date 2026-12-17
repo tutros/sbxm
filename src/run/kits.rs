@@ -185,6 +185,7 @@ fn build_pairs(
         sandbox_slots: None,
         cloud_slots: None,
         placement: Default::default(),
+        review_slots: Default::default(),
     };
 
     // Every profile loads before anything is written, so an unknown one

@@ -40,6 +40,9 @@ struct Ended {
     /// The flag naming the task in its `next` step, when its record's own can't (a spec task's
     /// real path, issue 524).
     flag: Option<String>,
+    /// The command that goes on, when the task's record can't say it (a queued review is forced,
+    /// and so is its retry, decisions 327 and 371).
+    next: Option<String>,
 }
 
 impl Ended {
@@ -50,6 +53,7 @@ impl Ended {
             task: None,
             halt: None,
             flag: None,
+            next: None,
         }
     }
 
@@ -426,8 +430,13 @@ impl Loop<'_> {
                     (None, ChildKind::Ready) => {
                         Ended::new(Outcome::Done, format!("`task {command} --pr {pr}` ended"))
                     }
+                    // A stop asked while the review waited for a provider's slot (issue 757).
+                    (None, ChildKind::Stopped) => {
+                        Ended::new(Outcome::Stopped, format!("{:#}", end.error()))
+                    }
                     (None, _) => Ended::new(Outcome::Failed, format!("{:#}", end.error())),
                 };
+                let ended = self.forced_retry(pr, fix, &task, ended);
                 match task {
                     Some(id) => ended.task(id),
                     None => ended,
@@ -496,6 +505,8 @@ impl Loop<'_> {
                 ..Ended::new(Outcome::Failed, format!("{what}{e:#}"))
             }),
             ChildKind::OnHold => Some(on_hold(&e)),
+            // A stop asked while its review waited for a provider's slot (issue 757).
+            ChildKind::Stopped => Some(Ended::new(Outcome::Stopped, format!("{what}{e:#}"))),
             _ => Some(Ended::new(Outcome::Failed, format!("{what}{e:#}"))),
         }
     }
@@ -618,9 +629,10 @@ impl Loop<'_> {
             ended_at: format_timestamp(self.now()),
             task: rec.as_ref().map(|r| r.id.clone()),
             url: rec.as_ref().and_then(|r| self.url_of(r)),
-            next: rec
-                .as_ref()
-                .and_then(|rec| next_of(rec, ended.flag.as_deref())),
+            next: ended.next.or_else(|| {
+                rec.as_ref()
+                    .and_then(|rec| next_of(rec, ended.flag.as_deref()))
+            }),
         };
         self.ended(taken, label, &result, started, out, warn)?;
         Ok(ended.halt)
@@ -1045,6 +1057,8 @@ impl Loop<'_> {
                 ..Ended::new(Outcome::Failed, format!("{what}{e:#}"))
             }),
             ChildKind::OnHold => Err(on_hold(&e)),
+            // A stop asked while its review waited for a provider's slot (issue 757).
+            ChildKind::Stopped => Err(Ended::new(Outcome::Stopped, format!("{what}{e:#}"))),
             _ => Err(Ended::new(Outcome::Failed, format!("{what}{e:#}"))),
         }
     }
@@ -1076,12 +1090,36 @@ impl Loop<'_> {
         };
         let ended = match result {
             Ok(()) => Ended::new(Outcome::Done, format!("`task {command} --pr {pr}` ended")),
+            // A stop asked while the review waited for a provider's slot (issue 757).
+            Err(e) if outcome::kind_of(&e, "") == ChildKind::Stopped => {
+                Ended::new(Outcome::Stopped, format!("{e:#}"))
+            }
             Err(e) => Ended::new(Outcome::Failed, format!("{e:#}")),
         };
+        let ended = self.forced_retry(pr, fix, &task, ended);
         Ok(match task {
             Some(id) => ended.task(id),
             None => ended,
         })
+    }
+
+    /// `ended` of a queued review that didn't end `done`, naming its retry: the same command,
+    /// forced, since a queued review always is (decisions 327 and 371). Anything else is
+    /// unchanged.
+    fn forced_retry(&self, pr: u32, fix: bool, task: &Option<String>, mut ended: Ended) -> Ended {
+        if !fix && ended.outcome != Outcome::Done {
+            let base = task
+                .as_deref()
+                .and_then(|id| self.record_of(id))
+                .map(|rec| rec.base);
+            ended.next = Some(crate::task::review::review_pr_command(
+                pr,
+                &self.repo,
+                base.as_deref(),
+                true,
+            ));
+        }
+        ended
     }
 
     /// Whether a `review` or (`fix`) `fix` job of PR `pr` may run: only of a PR sbxm opened

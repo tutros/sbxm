@@ -265,6 +265,11 @@ memory = "8g"
 # sandbox_slots = 1    # commands creating a local sandbox at once on this machine; unset: no limit
 # cloud_slots = 2      # commands creating a cloud sandbox at once on this machine; unset: no limit
 # placement = "local-first"  # with cloud_slots set: first free slot, local first; unset: "cloud-first", the largest issue to a free cloud slot
+
+# [resources.review_slots]   # reviews at once per provider on this machine; these are the defaults (see *The review slots*)
+# openai = 1
+# google = 1
+# anthropic = 3
 ```
 
 There's no `default_harness` setting: use `--harness`.
@@ -351,6 +356,38 @@ else is as above: one slot for the whole command (a cloud `task run`'s worker an
 line with `waiting for a cloud slot: ...`, `--no-wait`, a loop's stop request, and a gone holder taken over. Unset,
 there is no limit and nothing is written; `cloud_slots = 0` is a config error. The count is this machine's: another
 machine on the same Docker account isn't counted.
+
+#### The review slots
+
+`[resources.review_slots]` limits how many reviews run on this machine at once per provider (issue 757), so two
+tasks reviewing in parallel don't use up one subscription's usage limit (two cloud tasks' codex reviews did, on
+2026-12-12):
+
+```toml
+[resources.review_slots]   # these are the defaults when the table or a key is unset
+openai = 1                 # codex reviewers (a basic pro subscription)
+google = 1                 # antigravity reviewers
+anthropic = 3              # claude (and pi) reviewers (a large subscription)
+```
+
+A change of subscription, credits or budget is an edit of the number. `0`, a negative number, a number above 4294967295 and
+any other key are refused when the config is read, naming the key. Not part of any config hash.
+
+- **What counts:** a reviewer run, against the provider of its reviewer harness (claude and pi: `anthropic`, codex:
+  `openai`, antigravity: `google`): an issue or spec task's review and every fix round's review (`task run`, `task
+  resume`, `task fix --pr`, `task loop`) and `task review --pr N`, all at the start of the reviewer's run. Workers,
+  fix-round workers, `task ready-check --judge` and `sbxm run`'s judge take none; they stay limited by `sandbox_slots`
+  and `cloud_slots`.
+- **Waiting:** a review that finds its provider's slots full waits in line like a sandbox slot does (one pool per
+  provider, in `review-slots-<provider>` folders next to `slots`), printing `waiting for a review slot: held by ...`,
+  with a gone holder taken over, Ctrl-C and a loop's stop request giving up its place: only a review that has to wait
+  stops (a stop lets a running task finish, so a review with a free slot runs), and the task is left saved, to be
+  continued with `task resume` (the message names the command). This holds for every command `task loop` runs, in its
+  own process or as a child. The slot is given back as soon as the reviewer's run ends, whatever it found.
+  `--no-wait`, where a command has it, refuses instead, naming the setting, the holder and the command that goes on
+  with the task. The count is this machine's: reviews on another machine aren't counted.
+- **`sbxm status`** shows `review slots: openai 1 of 1, google 0 of 1, anthropic 0 of 3`, and after it
+  `; waiting: <task> (<provider>)` for each review waiting for a slot.
 
 ### Profiles: `<profiles_dir>/<name>/profile.toml`
 
