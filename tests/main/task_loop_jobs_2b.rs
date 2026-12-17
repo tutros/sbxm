@@ -45,6 +45,9 @@ enum SpecEnd {
     MustFix,
     /// Short of ready: its gates failed.
     Short,
+    /// Stopped on the loop's request while its review waited for a provider's slot, its task
+    /// saved at the review (issue 757).
+    Stopped,
 }
 
 /// Plays the loop's phases, recording each call; the phases named in `fail` fail.
@@ -246,6 +249,15 @@ impl Steps for Script {
             SpecEnd::Short => {
                 rec.stage = Stage::Gating;
                 rec.status = Status::GatesFailed;
+            }
+            SpecEnd::Stopped => {
+                rec.stage = Stage::Reviewing;
+                rec.status = Status::Failed;
+                record::write(&dir, &rec).unwrap();
+                return Err(sbxm::slot::Stopped {
+                    resume: Some("sbxm task resume".to_owned()),
+                }
+                .into());
             }
         }
         record::write(&dir, &rec).unwrap();
@@ -814,6 +826,30 @@ fn a_spec_task_short_of_ready_is_stopped_naming_its_resume() {
     assert_eq!(
         result["next"],
         format!("sbxm task resume --spec {}", spec.display())
+    );
+}
+
+// --- a stop while a spec job's review waits for a provider's slot (issue 757) ---
+
+#[test]
+fn a_spec_task_stopped_in_its_review_wait_is_stopped_names_its_resume_and_is_not_finished() {
+    let f = spec_fixture("");
+    f.queue_job("s.json", &spec_job("retro.md"), 10);
+    let script = Script::new(&f.base()).spec_ends(SpecEnd::Stopped);
+    let run = run_loop(&f, &script, &github(&[]));
+    run.result.unwrap();
+    assert_eq!(script.calls(), ["spec retro.md"], "no finish");
+    let result = f.result("s.json");
+    assert_eq!(result["outcome"], "stopped", "{result}");
+    let (spec, _) = f.retro();
+    assert_eq!(
+        result["next"],
+        format!("sbxm task resume --spec {}", spec.display())
+    );
+    assert!(
+        run.out.contains("job spec retro.md: stopped"),
+        "{}",
+        run.out
     );
 }
 

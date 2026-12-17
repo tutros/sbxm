@@ -729,6 +729,18 @@ impl Slots<'_> {
         Ok(states)
     }
 
+    /// The live holders of the slots that have a file, for `sbxm status`: each file is read on its
+    /// own, so one that can't be read (not UTF-8, say) hides no other. Reads only.
+    fn holders(&self) -> Vec<Holder> {
+        let mut found = Vec::new();
+        for k in self.existing().unwrap_or_default() {
+            if let Ok(State::Held(holder)) = self.state(k) {
+                found.push(holder);
+            }
+        }
+        found
+    }
+
     /// How many slots are free in `states`.
     fn free(&self, states: &States) -> u64 {
         let used = states.values().filter(|s| !s.is_free()).count() as u64;
@@ -993,15 +1005,7 @@ fn status_line_in(pool: Pool, count: u32, gate: &Gate) -> String {
         me: "",
         resume: None,
     };
-    let holders: Vec<String> = slots
-        .states(&mut HashMap::new())
-        .unwrap_or_default()
-        .values()
-        .filter_map(|state| match state {
-            State::Held(holder) => Some(holder.describe()),
-            _ => None,
-        })
-        .collect();
+    let holders: Vec<String> = slots.holders().iter().map(Holder::describe).collect();
     line.push_str(&format!("{} of {count} held", holders.len()));
     if !holders.is_empty() {
         line.push_str(&format!(" by {}", holders.join("; ")));
@@ -1037,12 +1041,7 @@ pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
             me: "",
             resume: None,
         };
-        let held = slots
-            .states(&mut HashMap::new())
-            .unwrap_or_default()
-            .values()
-            .filter(|state| matches!(state, State::Held(_)))
-            .count();
+        let held = slots.holders().len();
         used.push(format!("{} {held} of {count}", provider.name()));
         let tickets = live_tickets(&dir.join(QUEUE), None, &*gate.probe, false).unwrap_or_default();
         for ticket in tickets {

@@ -460,3 +460,37 @@ fn a_pool_at_the_counters_maximum_with_slots_held_takes_the_first_free_index() {
     let held = take(&config, &gate, Harness::Claude).unwrap();
     assert_eq!(held.path(), Some(slot_file(&anthropic, 3).as_path()));
 }
+
+// ---- Status with a slot file it can't read (issue 757, review round 3) ----
+
+#[test]
+fn status_keeps_a_live_holder_visible_when_another_slot_file_is_not_utf8() {
+    let env = Env::new();
+    let config = config(&env, "");
+    let pools = [
+        (dir(&env, "anthropic"), 3u32),
+        (local_data(&env).join("slots"), 3),
+        (local_data(&env).join("cloud-slots"), 3),
+    ];
+    let mut broken = Vec::new();
+    for (pool, _) in &pools {
+        write(&slot_file(pool, 1), &holder(A, 2000, "issue-1"));
+        // Not UTF-8: reading it as text fails.
+        std::fs::write(slot_file(pool, 2), [0x7b, 0x22, 0xc3]).unwrap();
+        broken.push(std::fs::read(slot_file(pool, 2)).unwrap());
+    }
+    let (gate, _) = gate(&env, vec![(A, 2000)], |_| panic!("status waited"));
+
+    let review = slot::review_status_line(&config.resources.review_slots, &gate);
+    let local = slot::status_line(3, &gate);
+    let cloud = slot::cloud_status_line(3, &gate);
+
+    assert!(review.contains("anthropic 1 of 3"), "{review}");
+    assert!(local.contains("1 of 3 held"), "{local}");
+    assert!(cloud.contains("1 of 3 held"), "{cloud}");
+    // Status reads only.
+    for ((pool, _), before) in pools.iter().zip(&broken) {
+        assert_eq!(&std::fs::read(slot_file(pool, 2)).unwrap(), before);
+        assert!(slot_file(pool, 1).exists());
+    }
+}
