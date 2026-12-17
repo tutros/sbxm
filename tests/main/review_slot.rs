@@ -494,3 +494,30 @@ fn status_keeps_a_live_holder_visible_when_another_slot_file_is_not_utf8() {
         assert!(slot_file(pool, 1).exists());
     }
 }
+
+#[test]
+fn status_counts_a_holder_once_when_two_file_names_map_to_its_slot() {
+    let env = Env::new();
+    let config = config(&env, "[resources.review_slots]\nopenai = 1");
+    let pools = [
+        dir(&env, "openai"),
+        local_data(&env).join("slots"),
+        local_data(&env).join("cloud-slots"),
+    ];
+    for pool in &pools {
+        write(&slot_file(pool, 1), &holder(A, 2000, "issue-1"));
+        // A stray name that parses as slot 1 too.
+        std::fs::write(pool.join("slot-01.json"), "").unwrap();
+    }
+    let (gate, _) = gate(&env, vec![(A, 2000)], |_| panic!("status waited"));
+
+    let review = slot::review_status_line(&config.resources.review_slots, &gate);
+    let local = slot::status_line(1, &gate);
+    let cloud = slot::cloud_status_line(1, &gate);
+
+    assert!(review.contains("openai 1 of 1"), "{review}");
+    assert!(local.contains("1 of 1 held"), "{local}");
+    assert!(cloud.contains("1 of 1 held"), "{cloud}");
+    assert_eq!(local.matches("process 4300001").count(), 1, "{local}");
+    assert_eq!(cloud.matches("process 4300001").count(), 1, "{cloud}");
+}

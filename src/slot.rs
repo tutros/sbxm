@@ -699,6 +699,8 @@ impl Slots<'_> {
             }
         }
         found.sort_unstable();
+        // Two names can parse to one slot (`slot-1.json`, `slot-01.json`): read it once.
+        found.dedup();
         Ok(found)
     }
 
