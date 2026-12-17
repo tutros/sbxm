@@ -390,6 +390,24 @@ fn waits() -> std::sync::MutexGuard<'static, Waits> {
     WAITS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Test only: runs while a wait is being registered (the lock held), for the review wait whose
+/// resume command it was set for, so a test can read the waits from another thread mid-way.
+#[cfg(test)]
+type RegisterHook = Option<(String, Box<dyn Fn() + Send>)>;
+
+#[cfg(test)]
+static REGISTER_HOOK: Mutex<RegisterHook> = Mutex::new(None);
+
+#[cfg(test)]
+fn register_hook(resume: Option<&str>) {
+    let hook = REGISTER_HOOK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((only, hook)) = hook.as_ref()
+        && Some(only.as_str()) == resume
+    {
+        hook();
+    }
+}
+
 /// What Ctrl-C says about the waits in progress, from one look at them.
 fn interrupt_messages() -> Vec<String> {
     let waits = waits();
@@ -909,6 +927,8 @@ struct Waiting(Option<String>);
 impl Waiting {
     fn start(resume: Option<&str>) -> Self {
         let mut waits = waits();
+        #[cfg(test)]
+        register_hook(resume);
         match resume {
             Some(resume) => waits.reviews.push(resume.to_owned()),
             None => waits.ordinary += 1,
@@ -1108,16 +1128,37 @@ pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
 mod ctrl_c_tests {
     use super::*;
 
-    /// Issue 785, review M-1: a registered review wait is only ever a saved task, never a wait
-    /// with nothing created, and leaves nothing behind when it ends.
+    /// Issue 785, review M-1 and S-2: Ctrl-C's read, made by another thread while a review wait
+    /// registers (after a sandbox wait ended), sees the saved task and never a wait with nothing
+    /// created; once the wait ends it sees no wait.
     #[test]
-    fn a_registered_review_wait_is_never_counted_as_an_ordinary_one() {
+    fn a_review_wait_registering_is_never_seen_as_an_ordinary_one() {
         let resume = "sbxm task resume --issue 785001";
+        drop(Waiting::start(None));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        *REGISTER_HOOK.lock().unwrap() = Some((
+            resume.to_owned(),
+            Box::new(move || {
+                let log = Arc::clone(&log);
+                let reader = std::thread::spawn(move || {
+                    log.lock().unwrap().extend(interrupt_messages());
+                });
+                // Time for the reader to look, were the lock not held.
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                std::mem::forget(reader);
+            }),
+        ));
         let waiting = Waiting::start(Some(resume));
-        let lines = interrupt_messages();
+        *REGISTER_HOOK.lock().unwrap() = None;
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let lines = seen.lock().unwrap().clone();
         assert!(lines.iter().any(|l| l.contains(resume)), "{lines:?}");
-        assert_eq!(waits().reviews.iter().filter(|r| *r == resume).count(), 1);
+        assert!(
+            !lines.iter().any(|l| l.contains("nothing was created")),
+            "{lines:?}"
+        );
         drop(waiting);
-        assert!(!waits().reviews.iter().any(|r| r == resume));
+        assert!(!interrupt_messages().iter().any(|l| l.contains(resume)));
     }
 }
