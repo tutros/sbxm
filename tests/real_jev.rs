@@ -249,6 +249,7 @@ fn live_jev_call() {
             sandbox_slots: None,
             cloud_slots: None,
             placement: Default::default(),
+            review_slots: Default::default(),
         },
         &backend,
     )

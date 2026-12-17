@@ -24,6 +24,12 @@
 //! cloud sandbox the same way, in a pool of its own ([`Pool::Cloud`], taken with [`take_cloud`]):
 //! its own folder next to the sandbox slots' ([`cloud_slots_dir`]), and its own held slot per
 //! thread, so a cloud command and a local one never wait on each other.
+//!
+//! `[resources.review_slots]` (issue 757, decision 371) limits the reviews of one provider the same
+//! way, a pool per provider ([`Pool::Review`], taken with [`take_review`], in `review-slots-<provider>`
+//! folders next to the sandbox slots'). Unlike the other two it is never unset: the defaults are 1 for
+//! OpenAI, 1 for Google and 3 for Anthropic. Only a gate with [`Gate::review_slots`] takes one, so
+//! tests never touch the machine's folder unless they ask.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -37,7 +43,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::config::GlobalConfig;
+use crate::config::{GlobalConfig, ReviewSlots};
+use crate::harness::Harness;
 use crate::run::results::{format_timestamp, now};
 use crate::shared::lock;
 use crate::shared::process::{Process, ProcessProbe, SystemProbe};
@@ -48,14 +55,47 @@ pub const POLL: Duration = Duration::from_secs(5);
 /// The folder of the waiting commands' tickets, inside the slots folder.
 const QUEUE: &str = "queue";
 
-/// The two pools of slots: a command creating local sandboxes takes a sandbox slot, one creating
-/// cloud sandboxes a cloud slot, never both.
+/// The provider a review counts against (issue 757): that of its reviewer harness, as
+/// [`Harness::provider_secret`] names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    OpenAi,
+    Google,
+    Anthropic,
+}
+
+impl Provider {
+    pub const ALL: [Provider; 3] = [Provider::OpenAi, Provider::Google, Provider::Anthropic];
+
+    /// The provider `harness` calls: claude and pi anthropic, codex openai, antigravity google.
+    pub fn of(harness: Harness) -> Self {
+        match harness.provider_secret() {
+            "openai" => Provider::OpenAi,
+            "google" => Provider::Google,
+            _ => Provider::Anthropic,
+        }
+    }
+
+    /// Its key in `[resources.review_slots]`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Provider::OpenAi => "openai",
+            Provider::Google => "google",
+            Provider::Anthropic => "anthropic",
+        }
+    }
+}
+
+/// The pools of slots: a command creating local sandboxes takes a sandbox slot, one creating
+/// cloud sandboxes a cloud slot, never both; a review takes a review slot of its provider too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pool {
     /// `sandbox_slots` (decision 304).
     Local,
     /// `cloud_slots` (issue 599, decision 317).
     Cloud,
+    /// `[resources.review_slots]`, one pool per provider (issue 757).
+    Review(Provider),
 }
 
 impl Pool {
@@ -64,6 +104,17 @@ impl Pool {
         match self {
             Pool::Local => "sandbox_slots",
             Pool::Cloud => "cloud_slots",
+            Pool::Review(_) => "review_slots",
+        }
+    }
+
+    /// The setting with its value, as a refusal names it.
+    fn setting_is(self, count: u32) -> String {
+        match self {
+            Pool::Review(provider) => {
+                format!("[resources.review_slots] {} = {count}", provider.name())
+            }
+            pool => format!("{} = {count}", pool.setting()),
         }
     }
 
@@ -72,6 +123,7 @@ impl Pool {
         match self {
             Pool::Local => "sandbox slot",
             Pool::Cloud => "cloud slot",
+            Pool::Review(_) => "review slot",
         }
     }
 
@@ -80,6 +132,9 @@ impl Pool {
         match self {
             Pool::Local => "slots",
             Pool::Cloud => "cloud-slots",
+            Pool::Review(Provider::OpenAi) => "review-slots-openai",
+            Pool::Review(Provider::Google) => "review-slots-google",
+            Pool::Review(Provider::Anthropic) => "review-slots-anthropic",
         }
     }
 
@@ -87,6 +142,7 @@ impl Pool {
         match self {
             Pool::Local => config.resources.sandbox_slots,
             Pool::Cloud => config.resources.cloud_slots,
+            Pool::Review(provider) => Some(config.review_slots(provider)),
         }
     }
 
@@ -123,6 +179,10 @@ pub struct Gate {
     pub dir: Option<PathBuf>,
     /// `--no-wait`: refuse at once instead of waiting for a free slot.
     pub no_wait: bool,
+    /// Whether a review takes a review slot (issue 757): on for the real commands' gates, off
+    /// for [`Gate::default`], so a test that doesn't ask for it never touches the machine's
+    /// slots folder.
+    pub review_slots: bool,
     pub probe: Arc<dyn ProcessProbe>,
     /// How a waiting command waits between two looks.
     pub sleep: Arc<dyn Fn(Duration) + Send + Sync>,
@@ -144,6 +204,7 @@ impl Default for Gate {
         Gate {
             dir: None,
             no_wait: false,
+            review_slots: false,
             probe: Arc::new(SystemProbe),
             sleep: Arc::new(std::thread::sleep),
             command: command_line(),
@@ -159,6 +220,7 @@ impl Gate {
     pub fn real(no_wait: bool) -> Self {
         Gate {
             no_wait,
+            review_slots: true,
             catch_ctrl_c: true,
             ..Gate::default()
         }
@@ -167,7 +229,7 @@ impl Gate {
     fn dir(&self, pool: Pool) -> Result<PathBuf> {
         match (&self.dir, pool) {
             (Some(dir), Pool::Local) => Ok(dir.clone()),
-            (Some(dir), Pool::Cloud) => Ok(dir.with_file_name(Pool::Cloud.folder())),
+            (Some(dir), pool) => Ok(dir.with_file_name(pool.folder())),
             (None, pool) => pool.real_dir(),
         }
     }
@@ -336,7 +398,9 @@ impl Slot {
 
 thread_local! {
     /// The slot of each pool this thread's command holds, so a nested take is the same slot.
-    static HELD: RefCell<[Weak<Owned>; 2]> = const { RefCell::new([Weak::new(), Weak::new()]) };
+    static HELD: RefCell<[Weak<Owned>; 5]> = const {
+        RefCell::new([Weak::new(), Weak::new(), Weak::new(), Weak::new(), Weak::new()])
+    };
     /// The slots this thread took while a [`Hold`] lives, and how many holds are open.
     static KEPT: RefCell<(usize, Vec<Arc<Owned>>)> = const { RefCell::new((0, Vec::new())) };
 }
@@ -372,6 +436,9 @@ fn held_index(pool: Pool) -> usize {
     match pool {
         Pool::Local => 0,
         Pool::Cloud => 1,
+        Pool::Review(Provider::OpenAi) => 2,
+        Pool::Review(Provider::Google) => 3,
+        Pool::Review(Provider::Anthropic) => 4,
     }
 }
 
@@ -414,6 +481,29 @@ pub fn take_cloud(
     warn: &mut dyn Write,
 ) -> Result<Slot> {
     take_in(Pool::Cloud, true, config, gate, task, warn)
+}
+
+/// [`take`] for one review, in the pool of its reviewer's provider (issue 757): a slot of
+/// `[resources.review_slots]`, waiting in arrival order when they are all held. Given back when the
+/// returned handle drops, also inside a [`Hold`]. Nothing when `gate` doesn't take review slots.
+pub fn take_review(
+    config: &GlobalConfig,
+    gate: &Gate,
+    harness: Harness,
+    task: Option<&str>,
+    warn: &mut dyn Write,
+) -> Result<Slot> {
+    if !gate.review_slots {
+        return Ok(Slot(None));
+    }
+    take_in(
+        Pool::Review(Provider::of(harness)),
+        false,
+        config,
+        gate,
+        task,
+        warn,
+    )
 }
 
 /// `kept_by_hold`: whether an open [`Hold`] keeps the slot past the returned handle.
@@ -610,11 +700,10 @@ impl Slots<'_> {
         let why = blocker(&states, &ahead)
             .unwrap_or_else(|| "another command taking the last one".to_owned());
         bail!(
-            "no free {} ({} = {} in config.toml): {why}; run this command again once it ends, or \
+            "no free {} ({} in config.toml): {why}; run this command again once it ends, or \
              without --no-wait to wait for a slot",
             self.pool.noun(),
-            self.pool.setting(),
-            self.count
+            self.pool.setting_is(self.count)
         )
     }
 
@@ -802,6 +891,46 @@ fn status_line_in(pool: Pool, count: u32, gate: &Gate) -> String {
     let waiting = live_tickets(&dir.join(QUEUE), None, &*gate.probe, false).map_or(0, |t| t.len());
     if waiting > 0 {
         line.push_str(&format!(", {waiting} waiting"));
+    }
+    line
+}
+
+/// Every provider's review slots in use, in one line for `sbxm status` (issue 757), and the
+/// tasks whose review waits for one: `review slots: openai 1 of 1, google 0 of 1, anthropic 0 of
+/// 3; waiting: issue-7 (openai)`. Reads only.
+pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
+    let mut used = Vec::new();
+    let mut waiting = Vec::new();
+    for provider in Provider::ALL {
+        let pool = Pool::Review(provider);
+        let count = counts.get(provider);
+        let Ok(dir) = gate.dir(pool) else {
+            used.push(format!(
+                "{} {count}, in a folder that can't be found",
+                provider.name()
+            ));
+            continue;
+        };
+        let slots = Slots {
+            pool,
+            dir: &dir,
+            count,
+            gate,
+            me: "",
+        };
+        let held = (1..=count)
+            .filter(|&k| matches!(slots.state(k), Ok(State::Held(_))))
+            .count();
+        used.push(format!("{} {held} of {count}", provider.name()));
+        let tickets = live_tickets(&dir.join(QUEUE), None, &*gate.probe, false).unwrap_or_default();
+        for ticket in tickets {
+            let task = ticket.task.as_deref().unwrap_or("a review");
+            waiting.push(format!("{task} ({})", provider.name()));
+        }
+    }
+    let mut line = format!("review slots: {}", used.join(", "));
+    if !waiting.is_empty() {
+        line.push_str(&format!("; waiting: {}", waiting.join(", ")));
     }
     line
 }

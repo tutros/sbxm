@@ -59,6 +59,7 @@ fn gate(
     let gate = Gate {
         dir: Some(slots_dir(env)),
         no_wait: false,
+        review_slots: false,
         probe: Arc::new(Probe { others }),
         sleep: Arc::new(move |pause| {
             let n = {

@@ -74,6 +74,7 @@ fn status_frame(base: &Path, gh: &FakeGitHub) -> String {
     fs::write(&lock, serde_json::to_string(&Process::new(1, 1)).unwrap()).unwrap();
     let env = Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new(|| 1_790_000_000),
         sleep: Box::new(|_| {}),
         terminal: false,

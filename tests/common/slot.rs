@@ -74,6 +74,7 @@ pub fn gate(env: &Env, no_wait: bool) -> Gate {
     Gate {
         dir: Some(slots_dir(env)),
         no_wait,
+        review_slots: false,
         probe: Arc::new(Probe),
         sleep: Arc::new(|_| panic!("waited for a sandbox slot")),
         command: "sbxm under test".to_owned(),

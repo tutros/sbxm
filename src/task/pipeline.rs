@@ -452,6 +452,28 @@ pub fn take_cloud_slot_checked(
     crate::slot::take_cloud(&GlobalConfig::load(config_dir)?, &guard.slot, task, warn)
 }
 
+/// The machine's review slot of the reviewer's provider (issue 757): waits in arrival order while
+/// every slot of it is held, a wait's lines going to `env.progress`. A [`crate::slot::Stopped`]
+/// (the loop's stop request) comes back as it is, so the task stops as for any slot wait. Nothing
+/// is read or written when the command's gate takes no review slots.
+fn take_review_slot(env: &TaskEnv, record: &Record) -> Result<crate::slot::Slot> {
+    if !env.disk.slot.review_slots {
+        return Ok(crate::slot::Slot::none());
+    }
+    let global = GlobalConfig::load(env.config_dir)?;
+    let mut lines = Lines {
+        say: env.progress,
+        line: Vec::new(),
+    };
+    crate::slot::take_review(
+        &global,
+        &env.disk.slot,
+        env.config.reviewer.harness,
+        Some(&record.id),
+        &mut lines,
+    )
+}
+
 /// Passes each whole line written to it on to `say`.
 struct Lines<'a> {
     say: &'a dyn Fn(&str),
@@ -2433,6 +2455,7 @@ fn worker_resources(record: &Record, worker: &Agent) -> Result<Resources> {
             sandbox_slots: None,
             cloud_slots: None,
             placement: Default::default(),
+            review_slots: Default::default(),
         }),
         _ => Err(anyhow::anyhow!(
             "task {}'s record has no saved sandbox resources (it predates issue 118's resume \
@@ -2473,6 +2496,7 @@ fn current_resources(env: &TaskEnv, record: &Record) -> Result<Resources> {
         sandbox_slots: None,
         cloud_slots: None,
         placement: Default::default(),
+        review_slots: Default::default(),
     })
 }
 
@@ -6400,6 +6424,10 @@ fn run_review_agent(
     tip: Option<&str>,
 ) -> Result<ReviewOutcome> {
     let reviewer = &env.config.reviewer;
+    // Here, where every review's reviewer runs (an issue's, a spec's, a PR's), so none waits
+    // behind a provider's quota unseen (issue 757, decision 371). Taken before anything else of
+    // the review is read or written, given back right after the reviewer's run.
+    let review_slot = take_review_slot(env, &prepared.record)?;
     // Here, where every review's reviewer runs (an issue's, a spec's, a PR's), so none is silent.
     (env.progress)(&format!(
         "{}: review round {round} started ({})",
@@ -6444,7 +6472,10 @@ fn run_review_agent(
         },
         reviewer.time_limit,
     )
-    .with_context(|| format!("cannot run the reviewer in {sandbox}"))?;
+    .with_context(|| format!("cannot run the reviewer in {sandbox}"));
+    // The provider's quota is spent by now, whatever the run found.
+    drop(review_slot);
+    let result = result?;
 
     let transcripts = prepared.meta.join("transcripts");
     fs::create_dir_all(&transcripts)?;

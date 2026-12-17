@@ -334,6 +334,7 @@ fn frame(base: &Path, gh: &FakeGitHub) -> String {
     };
     let env = status::Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new(|| T0),
         sleep: Box::new(|_| {}),
         terminal: false,
