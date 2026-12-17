@@ -142,6 +142,7 @@ impl ProcessProbe for Probe {
 fn status_env(terminal: bool, iterations: Option<usize>) -> status::Env {
     status::Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new(|| T0),
         sleep: Box::new(|_| {}),
         terminal,

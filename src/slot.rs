@@ -24,6 +24,12 @@
 //! cloud sandbox the same way, in a pool of its own ([`Pool::Cloud`], taken with [`take_cloud`]):
 //! its own folder next to the sandbox slots' ([`cloud_slots_dir`]), and its own held slot per
 //! thread, so a cloud command and a local one never wait on each other.
+//!
+//! `[resources.review_slots]` (issue 757, decision 371) limits the reviews of one provider the same
+//! way, a pool per provider ([`Pool::Review`], taken with [`take_review`], in `review-slots-<provider>`
+//! folders next to the sandbox slots'). Unlike the other two it is never unset: the defaults are 1 for
+//! OpenAI, 1 for Google and 3 for Anthropic. Only a gate with [`Gate::review_slots`] takes one, so
+//! tests never touch the machine's folder unless they ask.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -37,10 +43,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::config::GlobalConfig;
+use crate::config::{GlobalConfig, ReviewSlots};
+use crate::harness::Harness;
 use crate::run::results::{format_timestamp, now};
 use crate::shared::lock;
 use crate::shared::process::{Process, ProcessProbe, SystemProbe};
+
+/// The environment variable naming the loop's stop file to a command it runs as a child, whose
+/// review wait obeys it (issue 757).
+pub const REVIEW_STOP_FILE_ENV: &str = "SBXM_LOOP_REVIEW_STOP_FILE";
 
 /// How often a waiting command looks at the slots again.
 pub const POLL: Duration = Duration::from_secs(5);
@@ -48,14 +59,47 @@ pub const POLL: Duration = Duration::from_secs(5);
 /// The folder of the waiting commands' tickets, inside the slots folder.
 const QUEUE: &str = "queue";
 
-/// The two pools of slots: a command creating local sandboxes takes a sandbox slot, one creating
-/// cloud sandboxes a cloud slot, never both.
+/// The provider a review counts against (issue 757): that of its reviewer harness, as
+/// [`Harness::provider_secret`] names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    OpenAi,
+    Google,
+    Anthropic,
+}
+
+impl Provider {
+    pub const ALL: [Provider; 3] = [Provider::OpenAi, Provider::Google, Provider::Anthropic];
+
+    /// The provider `harness` calls: claude and pi anthropic, codex openai, antigravity google.
+    pub fn of(harness: Harness) -> Self {
+        match harness.provider_secret() {
+            "openai" => Provider::OpenAi,
+            "google" => Provider::Google,
+            _ => Provider::Anthropic,
+        }
+    }
+
+    /// Its key in `[resources.review_slots]`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Provider::OpenAi => "openai",
+            Provider::Google => "google",
+            Provider::Anthropic => "anthropic",
+        }
+    }
+}
+
+/// The pools of slots: a command creating local sandboxes takes a sandbox slot, one creating
+/// cloud sandboxes a cloud slot, never both; a review takes a review slot of its provider too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pool {
     /// `sandbox_slots` (decision 304).
     Local,
     /// `cloud_slots` (issue 599, decision 317).
     Cloud,
+    /// `[resources.review_slots]`, one pool per provider (issue 757).
+    Review(Provider),
 }
 
 impl Pool {
@@ -64,6 +108,17 @@ impl Pool {
         match self {
             Pool::Local => "sandbox_slots",
             Pool::Cloud => "cloud_slots",
+            Pool::Review(_) => "review_slots",
+        }
+    }
+
+    /// The setting with its value, as a refusal names it.
+    fn setting_is(self, count: u32) -> String {
+        match self {
+            Pool::Review(provider) => {
+                format!("[resources.review_slots] {} = {count}", provider.name())
+            }
+            pool => format!("{} = {count}", pool.setting()),
         }
     }
 
@@ -72,6 +127,7 @@ impl Pool {
         match self {
             Pool::Local => "sandbox slot",
             Pool::Cloud => "cloud slot",
+            Pool::Review(_) => "review slot",
         }
     }
 
@@ -80,6 +136,9 @@ impl Pool {
         match self {
             Pool::Local => "slots",
             Pool::Cloud => "cloud-slots",
+            Pool::Review(Provider::OpenAi) => "review-slots-openai",
+            Pool::Review(Provider::Google) => "review-slots-google",
+            Pool::Review(Provider::Anthropic) => "review-slots-anthropic",
         }
     }
 
@@ -87,6 +146,7 @@ impl Pool {
         match self {
             Pool::Local => config.resources.sandbox_slots,
             Pool::Cloud => config.resources.cloud_slots,
+            Pool::Review(provider) => Some(config.review_slots(provider)),
         }
     }
 
@@ -123,6 +183,10 @@ pub struct Gate {
     pub dir: Option<PathBuf>,
     /// `--no-wait`: refuse at once instead of waiting for a free slot.
     pub no_wait: bool,
+    /// Whether a review takes a review slot (issue 757): on for the real commands' gates, off
+    /// for [`Gate::default`], so a test that doesn't ask for it never touches the machine's
+    /// slots folder.
+    pub review_slots: bool,
     pub probe: Arc<dyn ProcessProbe>,
     /// How a waiting command waits between two looks.
     pub sleep: Arc<dyn Fn(Duration) + Send + Sync>,
@@ -137,6 +201,11 @@ pub struct Gate {
     /// and once more after the slot is taken; when it says stop, the ticket and the slot are given
     /// up and [`take`] fails with [`Stopped`]. `None` for every other command.
     pub stop: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// The loop's stop request as a review's wait sees it (issue 757): asked only once the review
+    /// has to wait, never before a free slot is taken, since a stop lets a running task finish
+    /// (decision 317(12)). Set for every command a loop runs, whether or not its sandbox and cloud
+    /// slot waits obey [`Gate::stop`].
+    pub review_stop: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl Default for Gate {
@@ -144,12 +213,14 @@ impl Default for Gate {
         Gate {
             dir: None,
             no_wait: false,
+            review_slots: false,
             probe: Arc::new(SystemProbe),
             sleep: Arc::new(std::thread::sleep),
             command: command_line(),
             catch_ctrl_c: false,
             registry: Arc::clone(&GLOBAL),
             stop: None,
+            review_stop: None,
         }
     }
 }
@@ -157,35 +228,66 @@ impl Default for Gate {
 impl Gate {
     /// The real command's gate, with `--no-wait` as given.
     pub fn real(no_wait: bool) -> Self {
-        Gate {
+        let gate = Gate {
             no_wait,
+            review_slots: true,
             catch_ctrl_c: true,
             ..Gate::default()
+        };
+        match std::env::var_os(REVIEW_STOP_FILE_ENV) {
+            Some(file) => gate.review_stopped_by_file(PathBuf::from(file)),
+            None => gate,
         }
+    }
+
+    /// `self`, whose review wait also ends once `file` exists: the loop's stop file.
+    pub fn review_stopped_by_file(mut self, file: PathBuf) -> Self {
+        if file.as_os_str().is_empty() {
+            return self;
+        }
+        let before = self.review_stop.take();
+        self.review_stop = Some(Arc::new(move || {
+            before.as_ref().is_some_and(|stop| stop()) || fs::symlink_metadata(&file).is_ok()
+        }));
+        self
     }
 
     fn dir(&self, pool: Pool) -> Result<PathBuf> {
         match (&self.dir, pool) {
             (Some(dir), Pool::Local) => Ok(dir.clone()),
-            (Some(dir), Pool::Cloud) => Ok(dir.with_file_name(Pool::Cloud.folder())),
+            (Some(dir), pool) => Ok(dir.with_file_name(pool.folder())),
             (None, pool) => pool.real_dir(),
         }
     }
 
     /// Whether the loop this command runs in asked to stop.
-    fn stop_asked(&self) -> bool {
-        self.stop.as_ref().is_some_and(|stop| stop())
+    fn stop_asked(&self, pool: Pool) -> bool {
+        let stop = match pool {
+            Pool::Review(_) => &self.review_stop,
+            _ => &self.stop,
+        };
+        stop.as_ref().is_some_and(|stop| stop())
     }
 }
 
 /// [`take`] given up on `task loop`'s stop request (issue 570): no slot is held, no ticket is
 /// left, and nothing was created.
-#[derive(Debug)]
-pub struct Stopped;
+#[derive(Debug, Default)]
+pub struct Stopped {
+    /// For a review's wait (issue 757): the command that goes on with its task, which exists and
+    /// is left as it is.
+    pub resume: Option<String>,
+}
 
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("stopped on request while waiting for a slot; nothing was created")
+        match &self.resume {
+            Some(resume) => write!(
+                f,
+                "stopped on request while waiting for a review slot; the task is saved, continue it with `{resume}`"
+            ),
+            None => f.write_str("stopped on request while waiting for a slot; nothing was created"),
+        }
     }
 }
 
@@ -336,7 +438,9 @@ impl Slot {
 
 thread_local! {
     /// The slot of each pool this thread's command holds, so a nested take is the same slot.
-    static HELD: RefCell<[Weak<Owned>; 2]> = const { RefCell::new([Weak::new(), Weak::new()]) };
+    static HELD: RefCell<[Weak<Owned>; 5]> = const {
+        RefCell::new([Weak::new(), Weak::new(), Weak::new(), Weak::new(), Weak::new()])
+    };
     /// The slots this thread took while a [`Hold`] lives, and how many holds are open.
     static KEPT: RefCell<(usize, Vec<Arc<Owned>>)> = const { RefCell::new((0, Vec::new())) };
 }
@@ -372,6 +476,9 @@ fn held_index(pool: Pool) -> usize {
     match pool {
         Pool::Local => 0,
         Pool::Cloud => 1,
+        Pool::Review(Provider::OpenAi) => 2,
+        Pool::Review(Provider::Google) => 3,
+        Pool::Review(Provider::Anthropic) => 4,
     }
 }
 
@@ -386,7 +493,7 @@ pub fn take(
 ) -> Result<Slot> {
     // On a cloud-only PC (decision 353) a wait would never end.
     config.require_local()?;
-    take_in(Pool::Local, true, config, gate, task, warn)
+    take_in(Pool::Local, true, config, gate, task, None, warn)
 }
 
 /// [`take`] for one step of a command, given back when the returned handle drops even while a
@@ -402,7 +509,7 @@ pub fn take_for_step(
     if config.cloud_only() {
         return Ok(Slot::none());
     }
-    take_in(Pool::Local, false, config, gate, task, warn)
+    take_in(Pool::Local, false, config, gate, task, None, warn)
 }
 
 /// [`take`] for a command that creates cloud sandboxes: a slot of `cloud_slots`, nothing when it
@@ -413,7 +520,34 @@ pub fn take_cloud(
     task: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
-    take_in(Pool::Cloud, true, config, gate, task, warn)
+    take_in(Pool::Cloud, true, config, gate, task, None, warn)
+}
+
+/// [`take`] for one review, in the pool of its reviewer's provider (issue 757): a slot of
+/// `[resources.review_slots]`, waiting in arrival order when they are all held. Given back when the
+/// returned handle drops, also inside a [`Hold`]. Nothing when `gate` doesn't take review slots.
+/// `resume` is the command that goes on with the task if the slot is refused (`--no-wait`). A stop
+/// ([`Gate::review_stop`]) ends only a wait, and the task is left as it is, to be resumed.
+pub fn take_review(
+    config: &GlobalConfig,
+    gate: &Gate,
+    harness: Harness,
+    task: Option<&str>,
+    resume: &str,
+    warn: &mut dyn Write,
+) -> Result<Slot> {
+    if !gate.review_slots {
+        return Ok(Slot(None));
+    }
+    take_in(
+        Pool::Review(Provider::of(harness)),
+        false,
+        config,
+        gate,
+        task,
+        Some(resume),
+        warn,
+    )
 }
 
 /// `kept_by_hold`: whether an open [`Hold`] keeps the slot past the returned handle.
@@ -423,6 +557,7 @@ fn take_in(
     config: &GlobalConfig,
     gate: &Gate,
     task: Option<&str>,
+    resume: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
     let Some(slots) = pool.count(config) else {
@@ -431,8 +566,9 @@ fn take_in(
     if let Some(held) = HELD.with(|held| held.borrow()[held_index(pool)].upgrade()) {
         return Ok(Slot(Some(held)));
     }
-    if gate.stop_asked() {
-        return Err(Stopped.into());
+    // A review is let through while a slot is free, stop or not: only a wait ends on a stop.
+    if !matches!(pool, Pool::Review(_)) && gate.stop_asked(pool) {
+        return Err(Stopped::default().into());
     }
     let dir = gate.dir(pool)?;
     let queue = dir.join(QUEUE);
@@ -456,6 +592,7 @@ fn take_in(
         count: slots,
         gate,
         me: &me,
+        resume,
     };
     let owned = if gate.no_wait {
         slots.take_now(warn)?
@@ -463,9 +600,9 @@ fn take_in(
         slots.wait(warn)?
     };
     // A stop that came in as the slot was taken: given back before anything is created.
-    if gate.stop_asked() {
+    if !matches!(pool, Pool::Review(_)) && gate.stop_asked(pool) {
         drop(owned);
-        return Err(Stopped.into());
+        return Err(Stopped::default().into());
     }
     let owned = Arc::new(owned);
     HELD.with(|held| held.borrow_mut()[held_index(pool)] = Arc::downgrade(&owned));
@@ -477,6 +614,9 @@ fn take_in(
     });
     Ok(Slot(Some(owned)))
 }
+
+/// The state of each slot that has a file, by its number.
+type States = std::collections::BTreeMap<u32, State>;
 
 /// What one slot file says now.
 enum State {
@@ -502,11 +642,21 @@ struct Slots<'a> {
     gate: &'a Gate,
     /// The holder this command writes.
     me: &'a str,
+    /// What to run to go on with the task a refused review belongs to (issue 757): it exists
+    /// already, so the command that made it can't be run again.
+    resume: Option<&'a str>,
 }
 
 impl Slots<'_> {
     fn path(&self, k: u32) -> PathBuf {
         self.dir.join(format!("slot-{k}.json"))
+    }
+
+    /// What a wait ended by a stop request fails with: a review's names how to go on.
+    fn stopped(&self) -> Stopped {
+        Stopped {
+            resume: self.resume.map(str::to_owned),
+        }
     }
 
     fn state(&self, k: u32) -> Result<State> {
@@ -525,12 +675,45 @@ impl Slots<'_> {
         })
     }
 
-    /// Every slot's state; a slot still unreadable with the very text `unreadable` held for it
-    /// at the last look is left by a command that died writing it, and counts as stale.
-    fn states(&self, unreadable: &mut HashMap<u32, String>) -> Result<Vec<State>> {
-        let mut states = Vec::new();
-        for k in 1..=self.count {
+    /// The numbers of the slot files in the folder that belong to this pool (1 to its count),
+    /// found by listing the folder, so a pool of any size costs what is in it, never its count.
+    fn existing(&self) -> Result<Vec<u32>> {
+        let entries = match fs::read_dir(self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => {
+                return Err(e).with_context(|| format!("cannot read {}", self.dir.display()));
+            }
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if let Some(k) = name
+                .strip_prefix("slot-")
+                .and_then(|rest| rest.strip_suffix(".json"))
+                .filter(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|digits| digits.parse::<u32>().ok())
+                && (1..=self.count).contains(&k)
+            {
+                found.push(k);
+            }
+        }
+        found.sort_unstable();
+        // Two names can parse to one slot (`slot-1.json`, `slot-01.json`): read it once.
+        found.dedup();
+        Ok(found)
+    }
+
+    /// The state of every slot that has a file; a slot with none is free. A slot still unreadable
+    /// with the very text `unreadable` held for it at the last look is left by a command that
+    /// died writing it, and counts as stale.
+    fn states(&self, unreadable: &mut HashMap<u32, String>) -> Result<States> {
+        let mut states = States::new();
+        let found = self.existing()?;
+        unreadable.retain(|k, _| found.contains(k));
+        for k in found {
             let state = match self.state(k)? {
+                State::Free => continue,
                 State::Unreadable(text) if unreadable.get(&k) == Some(&text) => {
                     State::Stale(dead_unreadable(&self.path(k)), text)
                 }
@@ -543,9 +726,27 @@ impl Slots<'_> {
                     state
                 }
             };
-            states.push(state);
+            states.insert(k, state);
         }
         Ok(states)
+    }
+
+    /// The live holders of the slots that have a file, for `sbxm status`: each file is read on its
+    /// own, so one that can't be read (not UTF-8, say) hides no other. Reads only.
+    fn holders(&self) -> Vec<Holder> {
+        let mut found = Vec::new();
+        for k in self.existing().unwrap_or_default() {
+            if let Ok(State::Held(holder)) = self.state(k) {
+                found.push(holder);
+            }
+        }
+        found
+    }
+
+    /// How many slots are free in `states`.
+    fn free(&self, states: &States) -> u64 {
+        let used = states.values().filter(|s| !s.is_free()).count() as u64;
+        u64::from(self.count).saturating_sub(used)
     }
 
     /// Tries to take slot `k`, taking over a stale holder (one line on `warn`); `None` when
@@ -572,9 +773,11 @@ impl Slots<'_> {
         }
     }
 
-    /// Takes the first free slot of `states`, if any.
-    fn take_free(&self, states: &[State], warn: &mut dyn Write) -> Result<Option<Owned>> {
-        for (k, state) in (1..).zip(states) {
+    /// Takes the first free slot of `states`, if any: one with no file is free, so the walk
+    /// from slot 1 ends within the number of files in the folder.
+    fn take_free(&self, states: &States, warn: &mut dyn Write) -> Result<Option<Owned>> {
+        for k in 1..=self.count {
+            let state = states.get(&k).unwrap_or(&State::Free);
             if state.is_free()
                 && let Some(owned) = self.try_take(k, state, warn)?
             {
@@ -588,12 +791,11 @@ impl Slots<'_> {
     /// before this one (`ahead`) leave one free for it, so they keep their turn (decision 304).
     fn take_admitted(
         &self,
-        states: &[State],
+        states: &States,
         ahead: &[Holder],
         warn: &mut dyn Write,
     ) -> Result<Option<Owned>> {
-        let free = states.iter().filter(|s| s.is_free()).count();
-        if ahead.len() < free {
+        if (ahead.len() as u64) < self.free(states) {
             return self.take_free(states, warn);
         }
         Ok(None)
@@ -609,12 +811,19 @@ impl Slots<'_> {
         }
         let why = blocker(&states, &ahead)
             .unwrap_or_else(|| "another command taking the last one".to_owned());
+        if let Some(resume) = self.resume {
+            bail!(
+                "no free {} ({} in config.toml): {why}; once it ends, continue this task with \
+                 `{resume}` (without --no-wait, it waits for a slot)",
+                self.pool.noun(),
+                self.pool.setting_is(self.count)
+            )
+        }
         bail!(
-            "no free {} ({} = {} in config.toml): {why}; run this command again once it ends, or \
+            "no free {} ({} in config.toml): {why}; run this command again once it ends, or \
              without --no-wait to wait for a slot",
             self.pool.noun(),
-            self.pool.setting(),
-            self.count
+            self.pool.setting_is(self.count)
         )
     }
 
@@ -627,11 +836,18 @@ impl Slots<'_> {
         let _waiting = Waiting::start();
         let mut unreadable = HashMap::new();
         let mut shown: Option<String> = None;
+        let mut waited = false;
         loop {
             let ahead = live_tickets(&queue, Some(&name), &*self.gate.probe, true)?;
             let states = self.states(&mut unreadable)?;
             if let Some(owned) = self.take_admitted(&states, &ahead, warn)? {
                 drop(ticket);
+                // A review that waited gives the slot up to a stop that came as it freed; one
+                // admitted at the first look never does.
+                if waited && self.gate.stop_asked(self.pool) {
+                    drop(owned);
+                    return Err(self.stopped().into());
+                }
                 return Ok(owned);
             }
             if let Some(why) = blocker(&states, &ahead)
@@ -641,12 +857,13 @@ impl Slots<'_> {
                 shown = Some(why);
             }
             // Dropping the ticket gives up this command's place in line.
-            if self.gate.stop_asked() {
-                return Err(Stopped.into());
+            if self.gate.stop_asked(self.pool) {
+                return Err(self.stopped().into());
             }
             if self.gate.catch_ctrl_c {
                 catch_ctrl_c();
             }
+            waited = true;
             (self.gate.sleep)(POLL);
         }
     }
@@ -698,9 +915,9 @@ fn dead_unreadable(path: &Path) -> Holder {
 }
 
 /// What keeps a command from a slot: the first live holder, else the first command in line.
-fn blocker(states: &[State], ahead: &[Holder]) -> Option<String> {
+fn blocker(states: &States, ahead: &[Holder]) -> Option<String> {
     states
-        .iter()
+        .values()
         .find_map(|state| match state {
             State::Held(holder) => Some(format!("held by {}", holder.describe())),
             _ => None,
@@ -788,13 +1005,9 @@ fn status_line_in(pool: Pool, count: u32, gate: &Gate) -> String {
         count,
         gate,
         me: "",
+        resume: None,
     };
-    let holders: Vec<String> = (1..=count)
-        .filter_map(|k| match slots.state(k) {
-            Ok(State::Held(holder)) => Some(holder.describe()),
-            _ => None,
-        })
-        .collect();
+    let holders: Vec<String> = slots.holders().iter().map(Holder::describe).collect();
     line.push_str(&format!("{} of {count} held", holders.len()));
     if !holders.is_empty() {
         line.push_str(&format!(" by {}", holders.join("; ")));
@@ -802,6 +1015,45 @@ fn status_line_in(pool: Pool, count: u32, gate: &Gate) -> String {
     let waiting = live_tickets(&dir.join(QUEUE), None, &*gate.probe, false).map_or(0, |t| t.len());
     if waiting > 0 {
         line.push_str(&format!(", {waiting} waiting"));
+    }
+    line
+}
+
+/// Every provider's review slots in use, in one line for `sbxm status` (issue 757), and the
+/// tasks whose review waits for one: `review slots: openai 1 of 1, google 0 of 1, anthropic 0 of
+/// 3; waiting: issue-7 (openai)`. Reads only.
+pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
+    let mut used = Vec::new();
+    let mut waiting = Vec::new();
+    for provider in Provider::ALL {
+        let pool = Pool::Review(provider);
+        let count = counts.get(provider);
+        let Ok(dir) = gate.dir(pool) else {
+            used.push(format!(
+                "{} {count}, in a folder that can't be found",
+                provider.name()
+            ));
+            continue;
+        };
+        let slots = Slots {
+            pool,
+            dir: &dir,
+            count,
+            gate,
+            me: "",
+            resume: None,
+        };
+        let held = slots.holders().len();
+        used.push(format!("{} {held} of {count}", provider.name()));
+        let tickets = live_tickets(&dir.join(QUEUE), None, &*gate.probe, false).unwrap_or_default();
+        for ticket in tickets {
+            let task = ticket.task.as_deref().unwrap_or("a review");
+            waiting.push(format!("{task} ({})", provider.name()));
+        }
+    }
+    let mut line = format!("review slots: {}", used.join(", "));
+    if !waiting.is_empty() {
+        line.push_str(&format!("; waiting: {}", waiting.join(", ")));
     }
     line
 }

@@ -142,6 +142,7 @@ fn claude_hash_covers_the_disabled_claude_ai_connectors() {
         sandbox_slots: None,
         cloud_slots: None,
         placement: Default::default(),
+        review_slots: Default::default(),
     };
     let profile = sbxm::config::Profile::default();
     let input = |harness| {

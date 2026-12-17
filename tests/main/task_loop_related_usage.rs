@@ -595,6 +595,7 @@ fn check_and_status_say_a_related_issue_waits() {
     };
     let env = status::Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new(|| START),
         sleep: Box::new(|_| {}),
         terminal: false,

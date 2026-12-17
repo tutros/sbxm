@@ -45,6 +45,7 @@ fn write_lock(base: &Path, retro_due: Option<&str>) {
 fn env() -> Env {
     Env {
         placement: Default::default(),
+        review_slots: Default::default(),
         now: Box::new(|| T0),
         sleep: Box::new(|_| {}),
         terminal: false,

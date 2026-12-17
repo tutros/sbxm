@@ -339,6 +339,7 @@ mod status {
             slots: None,
             cloud_slots: cloud_slots.then(|| (2, common::slot::gate(&test, false))),
             placement,
+            review_slots: None,
         };
         let gh = FakeGitHub::default();
         let source = LoopSource {

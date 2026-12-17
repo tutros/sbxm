@@ -452,6 +452,29 @@ pub fn take_cloud_slot_checked(
     crate::slot::take_cloud(&GlobalConfig::load(config_dir)?, &guard.slot, task, warn)
 }
 
+/// The machine's review slot of the reviewer's provider (issue 757): waits in arrival order while
+/// every slot of it is held, a wait's lines going to `env.progress`. A [`crate::slot::Stopped`]
+/// (the loop's stop request) comes back as it is, so the task stops as for any slot wait. Nothing
+/// is read or written when the command's gate takes no review slots.
+fn take_review_slot(env: &TaskEnv, record: &Record, resume: &str) -> Result<crate::slot::Slot> {
+    if !env.disk.slot.review_slots {
+        return Ok(crate::slot::Slot::none());
+    }
+    let global = GlobalConfig::load(env.config_dir)?;
+    let mut lines = Lines {
+        say: env.progress,
+        line: Vec::new(),
+    };
+    crate::slot::take_review(
+        &global,
+        &env.disk.slot,
+        env.config.reviewer.harness,
+        Some(&record.id),
+        resume,
+        &mut lines,
+    )
+}
+
 /// Passes each whole line written to it on to `say`.
 struct Lines<'a> {
     say: &'a dyn Fn(&str),
@@ -2433,6 +2456,7 @@ fn worker_resources(record: &Record, worker: &Agent) -> Result<Resources> {
             sandbox_slots: None,
             cloud_slots: None,
             placement: Default::default(),
+            review_slots: Default::default(),
         }),
         _ => Err(anyhow::anyhow!(
             "task {}'s record has no saved sandbox resources (it predates issue 118's resume \
@@ -2473,6 +2497,7 @@ fn current_resources(env: &TaskEnv, record: &Record) -> Result<Resources> {
         sandbox_slots: None,
         cloud_slots: None,
         placement: Default::default(),
+        review_slots: Default::default(),
     })
 }
 
@@ -4802,6 +4827,15 @@ pub fn review_pr(
 
     // The reviewer: a PR task always covers the whole diff (it has no worker to fix anything and
     // so never narrows a later round, and so never repeats a finding of an earlier one either).
+    // The command that goes on with this PR's review if its slot wait is refused or stopped: the
+    // same one, with the `--force` of this run, since the head may be one an in-task review
+    // covered (decisions 187(c), 371).
+    let retry = review::review_pr_command(
+        number,
+        &prepared.record.repo,
+        Some(&prepared.record.base),
+        force,
+    );
     let ran = run_review_agent(
         env,
         prepared,
@@ -4810,6 +4844,7 @@ pub fn review_pr(
         &sandbox,
         &earlier,
         tip.as_deref(),
+        &retry,
     );
     cleanup(prepared);
     let outcome = match ran {
@@ -5884,7 +5919,9 @@ fn review_round(
     tip: Option<&str>,
 ) -> Result<ReviewOutcome> {
     let warnings = open_review_workspace(env, prepared, round, clone, sandbox, earlier, tip)?;
-    let mut outcome = run_review_agent(env, prepared, round, clone, sandbox, earlier, tip)?;
+    let resume = next::resume(&prepared.record);
+    let mut outcome =
+        run_review_agent(env, prepared, round, clone, sandbox, earlier, tip, &resume)?;
     outcome.warnings.splice(0..0, warnings);
     Ok(outcome)
 }
@@ -6390,6 +6427,7 @@ fn review_scope_base(prepared: &Prepared, repo_git: &Path) -> Result<String> {
 /// 176): the reviewer's own `Risk:` line (`Level::Unknown`, with a warning, when it is missing or
 /// unparseable), raised to the path-rule floor computed from the task's own changed paths, but
 /// never lowered.
+#[allow(clippy::too_many_arguments)]
 fn run_review_agent(
     env: &TaskEnv,
     prepared: &mut Prepared,
@@ -6398,8 +6436,13 @@ fn run_review_agent(
     sandbox: &str,
     earlier: &[String],
     tip: Option<&str>,
+    resume: &str,
 ) -> Result<ReviewOutcome> {
     let reviewer = &env.config.reviewer;
+    // Here, where every review's reviewer runs (an issue's, a spec's, a PR's), so none waits
+    // behind a provider's quota unseen (issue 757, decision 371). Taken before anything else of
+    // the review is read or written, given back right after the reviewer's run.
+    let review_slot = take_review_slot(env, &prepared.record, resume)?;
     // Here, where every review's reviewer runs (an issue's, a spec's, a PR's), so none is silent.
     (env.progress)(&format!(
         "{}: review round {round} started ({})",
@@ -6444,7 +6487,10 @@ fn run_review_agent(
         },
         reviewer.time_limit,
     )
-    .with_context(|| format!("cannot run the reviewer in {sandbox}"))?;
+    .with_context(|| format!("cannot run the reviewer in {sandbox}"));
+    // The provider's quota is spent by now, whatever the run found.
+    drop(review_slot);
+    let result = result?;
 
     let transcripts = prepared.meta.join("transcripts");
     fs::create_dir_all(&transcripts)?;

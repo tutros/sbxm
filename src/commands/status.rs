@@ -13,7 +13,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use crate::backend::SandboxBackend;
-use crate::config::{GlobalConfig, Placement};
+use crate::config::{GlobalConfig, Placement, ReviewSlots};
 use crate::github::GitHubBackend;
 use crate::slot;
 use crate::status::{cloud, footer, looping, runs, sandboxes, tasks};
@@ -43,6 +43,9 @@ pub struct Env {
     pub slots: Option<(u32, slot::Gate)>,
     /// `cloud_slots`, when set: a second line names who holds the cloud slots (issue 599).
     pub cloud_slots: Option<(u32, slot::Gate)>,
+    /// The review slots (issue 757): one line names each provider's in use and the reviews
+    /// waiting. [`Env::real`] always sets it, as the defaults apply when the config sets none.
+    pub review_slots: Option<(ReviewSlots, slot::Gate)>,
     /// `[resources] placement`: the Loop section names it when it is `cloud-first` and
     /// `cloud_slots` is set (issue 648).
     pub placement: Placement,
@@ -70,6 +73,7 @@ impl Env {
                 .cloud_slots
                 .map(|count| (count, slot::Gate::default())),
             placement: config.resources.placement,
+            review_slots: Some((config.resources.review_slots.clone(), slot::Gate::default())),
         }
     }
 }
@@ -178,6 +182,9 @@ pub fn run_with(
         }
         if let Some((count, gate)) = &env.cloud_slots {
             frame.section(&format!("{}\n", slot::cloud_status_line(*count, gate)))?;
+        }
+        if let Some((counts, gate)) = &env.review_slots {
+            frame.section(&format!("{}\n", slot::review_status_line(counts, gate)))?;
         }
         let drives = footer::read(base, &env.disk);
         frame.section(&footer::render(&drives, env.disk.min_free_disk, width))?;
