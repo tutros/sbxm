@@ -375,6 +375,10 @@ static GLOBAL: LazyLock<Arc<Registry>> = LazyLock::new(Arc::default);
 /// How many threads of this process are waiting for a slot now, for Ctrl-C's message.
 static WAITING: AtomicUsize = AtomicUsize::new(0);
 
+/// The resume commands of the review waits in progress (issue 785): their tasks exist, so Ctrl-C
+/// says how to go on with them instead of that nothing was created. Each is in `WAITING` too.
+static RESUMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// Removes this process's slot and ticket files (the real gates'): what Ctrl-C does before the
 /// process exits, here or in `task loop`'s own handler.
 pub fn release_all() {
@@ -833,7 +837,7 @@ impl Slots<'_> {
         let name = ticket_name();
         let ticket = Owned::create(&queue.join(&name), self.me, &self.gate.registry)
             .with_context(|| format!("cannot write a ticket in {}", queue.display()))?;
-        let _waiting = Waiting::start();
+        let _waiting = Waiting::start(self.resume);
         let mut unreadable = HashMap::new();
         let mut shown: Option<String> = None;
         let mut waited = false;
@@ -869,19 +873,32 @@ impl Slots<'_> {
     }
 }
 
-/// Counts this thread as waiting while it lives.
-struct Waiting;
+/// Counts this thread as waiting while it lives, and a review's wait keeps its resume command
+/// for Ctrl-C's message.
+struct Waiting(Option<String>);
 
 impl Waiting {
-    fn start() -> Self {
+    fn start(resume: Option<&str>) -> Self {
         WAITING.fetch_add(1, Ordering::SeqCst);
-        Waiting
+        if let Some(resume) = resume {
+            RESUMES
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(resume.to_owned());
+        }
+        Waiting(resume.map(str::to_owned))
     }
 }
 
 impl Drop for Waiting {
     fn drop(&mut self) {
         WAITING.fetch_sub(1, Ordering::SeqCst);
+        if let Some(resume) = &self.0 {
+            let mut resumes = RESUMES.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(at) = resumes.iter().position(|r| r == resume) {
+                resumes.remove(at);
+            }
+        }
     }
 }
 
@@ -892,7 +909,13 @@ fn catch_ctrl_c() {
     INSTALL.call_once(|| {
         let _ = ctrlc::set_handler(|| {
             release_all();
-            if WAITING.load(Ordering::SeqCst) > 0 {
+            let resumes = RESUMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            for resume in &resumes {
+                crate::screen::eprintln(&format!(
+                    "stopped while waiting for a review slot; the task is saved, continue it with `{resume}`"
+                ));
+            }
+            if WAITING.load(Ordering::SeqCst) > resumes.len() {
                 crate::screen::eprintln("stopped while waiting for a slot; nothing was created");
             }
             std::process::exit(130);
