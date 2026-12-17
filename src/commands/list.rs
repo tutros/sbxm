@@ -51,6 +51,10 @@ pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<En
     let config = GlobalConfig::load(config_dir)?;
     let mut known = Vec::new();
     for (project, state) in state::load_all(&config.base_dir)? {
+        // A project an old sbxm made under a name `new` now refuses: `open` would refuse it too.
+        if project::check_not_reserved(&project).is_err() {
+            continue;
+        }
         for (harness, sandbox) in state.sandboxes {
             let status = config_status(&config, &project, &harness, &sandbox);
             let profile = sandbox.profile;
@@ -62,6 +66,7 @@ pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<En
         open::cannot_recreate(&config, project, harness, profile, backend)
     };
 
+    let local_refused = config.require_local().is_err();
     let mut entries = Vec::new();
     for sandbox in backend.list()? {
         let Some((project, harness)) = project::parse_sandbox_name(&sandbox.name) else {
@@ -70,12 +75,15 @@ pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<En
         let state = known
             .iter()
             .find(|(_, _, name, _, _)| *name == sandbox.name);
+        let config = state.map(|(_, _, _, status, _)| *status);
+        // An unreadable profile is shown by `open` itself, which also gives its path and line:
+        // only a refusal of local sandboxes (which `open` gives first) replaces that advice.
         let cannot_recreate = blocked(
             &project,
             &harness,
             state.and_then(|(_, _, _, _, profile)| profile.as_deref()),
-        );
-        let config = state.map(|(_, _, _, status, _)| *status);
+        )
+        .filter(|_| config != Some(ConfigStatus::Unknown) || local_refused);
         entries.push(Entry {
             cannot_recreate,
             project,
@@ -211,6 +219,14 @@ fn note(entry: &Entry) -> String {
             format!(
                 "its profile or sandbox.toml doesn't load; keep it, sbxm can't recreate it: {}",
                 entry.cannot_recreate.as_deref().unwrap_or_default()
+            )
+        }
+        // `open` checks an Antigravity sandbox's credentials before it loads the profile (decision
+        // 284), so it would show a credential error instead.
+        (None, Some(ConfigStatus::Unknown)) if entry.harness == Harness::Antigravity.as_str() => {
+            format!(
+                "its profile or sandbox.toml doesn't load; `sbxm config show {} --harness antigravity` shows why",
+                entry.project
             )
         }
         (None, Some(ConfigStatus::Unknown)) => {

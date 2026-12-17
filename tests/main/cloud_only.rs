@@ -16,8 +16,8 @@ use common::task_fixture::{
 };
 use sbxm::backend::{ExecOutput, FakeBackend, Location, SandboxInfo};
 use sbxm::commands::{
-    doctor, list, open, rm, run, stop, task_fix, task_gates, task_loop, task_ready_check,
-    task_resume, task_review, task_run, task_start, template_build,
+    config_show, doctor, list, open, rm, run, stop, task_fix, task_gates, task_loop,
+    task_ready_check, task_resume, task_review, task_run, task_start, template_build,
 };
 use sbxm::config::GlobalConfig;
 use sbxm::confirm::Confirm;
@@ -294,6 +294,83 @@ fn list_suggests_no_open_for_an_unreadable_profile_without_local_slots() {
         one.contains("`sbxm open demo --harness claude` shows why"),
         "{one}"
     );
+}
+
+/// `list`'s table for a Pi project made while Pi still ran, whose profile has since become
+/// unreadable, with `sbx` listing its sandbox as stopped and unable to make Pi again (issue 770).
+fn listed_pi_with_a_bad_profile(slots: u32) -> (Env, String) {
+    let env = Env::new();
+    let options = sbxm::commands::new::Options {
+        harness: Harness::Pi,
+        ..Default::default()
+    };
+    let made = FakeBackend::default().with_deferred_features();
+    env.run_with("demo", &options, &made).unwrap();
+    env.write_profile("default", "bad_key = 1\n");
+    set_slots(&env, slots);
+    let backend = FakeBackend::with_sandboxes(vec![SandboxInfo {
+        name: "sbxm-demo-pi".into(),
+        agent: "pi".into(),
+        status: "stopped".into(),
+    }]);
+    let table = list::render_table(&list::entries(&env.config_dir(), &backend).unwrap());
+    (env, table)
+}
+
+#[test]
+fn list_keeps_the_profile_diagnostic_of_an_unreadable_profile_when_local_sandboxes_run() {
+    let (_, one) = listed_pi_with_a_bad_profile(1);
+    assert!(
+        one.contains(
+            "its profile or sandbox.toml doesn't load; `sbxm open demo --harness pi` shows why"
+        ),
+        "{one}"
+    );
+    assert!(!one.contains("keep it"), "{one}");
+
+    let (env, none) = listed_pi_with_a_bad_profile(0);
+    let note = format!(
+        "its profile or sandbox.toml doesn't load; keep it, sbxm can't recreate it: {}\n",
+        refusal(&env)
+    );
+    assert!(none.ends_with(&note), "{none}");
+    assert!(!none.contains("sbxm open"), "{none}");
+}
+
+/// An Antigravity project made while its harness still ran and its `google` secret was stored,
+/// listed with one local slot after the secret is gone and its profile became unreadable (issue 770
+/// review M-4): `open` reports the credential first, so the note must send the user elsewhere.
+#[test]
+fn list_points_an_unreadable_antigravity_profile_to_config_show() {
+    let env = Env::new();
+    let options = sbxm::commands::new::Options {
+        harness: Harness::Antigravity,
+        ..Default::default()
+    };
+    let made = FakeBackend::with_secrets(&["google"]).with_deferred_features();
+    env.run_with("demo", &options, &made).unwrap();
+    env.write_profile("default", "bad_key = 1\n");
+    set_slots(&env, 1);
+    let backend = FakeBackend::with_sandboxes(vec![SandboxInfo {
+        name: "sbxm-demo-antigravity".into(),
+        agent: "antigravity".into(),
+        status: "stopped".into(),
+    }]);
+
+    let table = list::render_table(&list::entries(&env.config_dir(), &backend).unwrap());
+
+    let command = "sbxm config show demo --harness antigravity";
+    assert!(table.contains(&format!("`{command}` shows why")), "{table}");
+    assert!(!table.contains("sbxm open"), "{table}");
+    let shown = config_show::render(
+        &env.config_dir(),
+        Some("demo"),
+        &config_show::Options {
+            harness: Harness::Antigravity,
+            ..Default::default()
+        },
+    );
+    assert!(format!("{:#}", shown.unwrap_err()).contains("bad_key"));
 }
 
 #[test]

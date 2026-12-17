@@ -168,7 +168,9 @@ run in the cloud skips this check, since they don't use that drive (`--ignore-di
 ## Projects, sandboxes and where things live
 
 - **Project names** use lowercase letters, digits and `-`, at most 40 characters, and can't be `default` or a
-  reserved Windows name such as `con` or `com1`.
+  reserved Windows name such as `con` or `com1`. `new` and `open` also refuse names that start with `run-`,
+  `task-`, `ready-` or `template-`: sbxm uses `sbxm-run-`, `sbxm-task-`, `sbxm-ready-` and `sbxm-template-` for
+  its own sandboxes (comparisons, task workers, the readiness judge, template builds), and `list` leaves those out.
 - **Workspace:** `<base_dir>/<project>`, shared by all of the project's sandboxes.
 - **Sandboxes** are named `sbxm-<project>-<harness>`, so a project can have one per harness side by side.
 - **sbxm's metadata** lives in `<base_dir>/.sbxm/<project>/`: `state.json` (which sandbox was built from which

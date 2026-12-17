@@ -41,6 +41,7 @@ pub fn run(
     warn: &mut dyn Write,
 ) -> Result<()> {
     project::validate_name(name)?;
+    project::check_not_reserved(name)?;
     options.harness.check_on_sbx("", backend)?;
     let config = GlobalConfig::load(config_dir)?;
     config.require_local()?;

@@ -81,6 +81,7 @@ mod open;
 mod pester_gate;
 mod profile;
 mod project_config;
+mod project_reserved_prefixes;
 mod review_not_run;
 mod review_out_of_reach;
 mod review_scope_line;
