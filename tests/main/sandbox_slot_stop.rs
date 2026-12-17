@@ -114,6 +114,7 @@ fn gate(
         catch_ctrl_c: false,
         registry: Arc::new(Registry::default()),
         stop: Some(Arc::new(move || asked.0.load(Ordering::SeqCst))),
+        review_stop: None,
     };
     (gate, sleeps)
 }

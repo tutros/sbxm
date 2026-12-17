@@ -454,7 +454,7 @@ mod tests {
     #[test]
     fn the_machines_stops_have_their_kinds() {
         let cases: Vec<(anyhow::Error, Kind)> = vec![
-            (crate::slot::Stopped.into(), Kind::Stopped),
+            (crate::slot::Stopped::default().into(), Kind::Stopped),
             (
                 pipeline::SbxUnavailable::new("sbx is gone").into(),
                 Kind::Environment,

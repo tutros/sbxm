@@ -470,6 +470,7 @@ fn take_review_slot(env: &TaskEnv, record: &Record) -> Result<crate::slot::Slot>
         &env.disk.slot,
         env.config.reviewer.harness,
         Some(&record.id),
+        &super::next::resume(record),
         &mut lines,
     )
 }

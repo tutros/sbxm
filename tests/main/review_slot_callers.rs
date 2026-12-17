@@ -112,6 +112,7 @@ fn gate(f: &Fixture, on_sleep: OnSleep) -> (Gate, Arc<AtomicUsize>) {
         catch_ctrl_c: false,
         registry: Arc::new(Registry::default()),
         stop: None,
+        review_stop: None,
     };
     (gate, waits)
 }
@@ -277,7 +278,7 @@ fn the_loops_stop_request_while_a_review_waits_stops_the_task_and_a_resume_waits
     let flag = Arc::clone(&stop);
     let (mut stopping, _) = gate(&f, Box::new(move |_| flag.store(true, Ordering::SeqCst)));
     let asked = Arc::clone(&stop);
-    stopping.stop = Some(Arc::new(move || asked.load(Ordering::SeqCst)));
+    stopping.review_stop = Some(Arc::new(move || asked.load(Ordering::SeqCst)));
     let err = round(&f, &backend, &mut prepared, stopping).unwrap_err();
     assert!(err.is::<Stopped>(), "{err:#}");
     assert!(queue(&f, "openai").is_empty(), "the ticket is given up");

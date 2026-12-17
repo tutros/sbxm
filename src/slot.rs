@@ -49,6 +49,10 @@ use crate::run::results::{format_timestamp, now};
 use crate::shared::lock;
 use crate::shared::process::{Process, ProcessProbe, SystemProbe};
 
+/// The environment variable naming the loop's stop file to a command it runs as a child, whose
+/// review wait obeys it (issue 757).
+pub const REVIEW_STOP_FILE_ENV: &str = "SBXM_LOOP_REVIEW_STOP_FILE";
+
 /// How often a waiting command looks at the slots again.
 pub const POLL: Duration = Duration::from_secs(5);
 
@@ -197,6 +201,11 @@ pub struct Gate {
     /// and once more after the slot is taken; when it says stop, the ticket and the slot are given
     /// up and [`take`] fails with [`Stopped`]. `None` for every other command.
     pub stop: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// The loop's stop request as a review's wait sees it (issue 757): asked only once the review
+    /// has to wait, never before a free slot is taken, since a stop lets a running task finish
+    /// (decision 317(12)). Set for every command a loop runs, whether or not its sandbox and cloud
+    /// slot waits obey [`Gate::stop`].
+    pub review_stop: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl Default for Gate {
@@ -211,6 +220,7 @@ impl Default for Gate {
             catch_ctrl_c: false,
             registry: Arc::clone(&GLOBAL),
             stop: None,
+            review_stop: None,
         }
     }
 }
@@ -218,12 +228,28 @@ impl Default for Gate {
 impl Gate {
     /// The real command's gate, with `--no-wait` as given.
     pub fn real(no_wait: bool) -> Self {
-        Gate {
+        let gate = Gate {
             no_wait,
             review_slots: true,
             catch_ctrl_c: true,
             ..Gate::default()
+        };
+        match std::env::var_os(REVIEW_STOP_FILE_ENV) {
+            Some(file) => gate.review_stopped_by_file(PathBuf::from(file)),
+            None => gate,
         }
+    }
+
+    /// `self`, whose review wait also ends once `file` exists: the loop's stop file.
+    pub fn review_stopped_by_file(mut self, file: PathBuf) -> Self {
+        if file.as_os_str().is_empty() {
+            return self;
+        }
+        let before = self.review_stop.take();
+        self.review_stop = Some(Arc::new(move || {
+            before.as_ref().is_some_and(|stop| stop()) || fs::symlink_metadata(&file).is_ok()
+        }));
+        self
     }
 
     fn dir(&self, pool: Pool) -> Result<PathBuf> {
@@ -235,19 +261,33 @@ impl Gate {
     }
 
     /// Whether the loop this command runs in asked to stop.
-    fn stop_asked(&self) -> bool {
-        self.stop.as_ref().is_some_and(|stop| stop())
+    fn stop_asked(&self, pool: Pool) -> bool {
+        let stop = match pool {
+            Pool::Review(_) => &self.review_stop,
+            _ => &self.stop,
+        };
+        stop.as_ref().is_some_and(|stop| stop())
     }
 }
 
 /// [`take`] given up on `task loop`'s stop request (issue 570): no slot is held, no ticket is
 /// left, and nothing was created.
-#[derive(Debug)]
-pub struct Stopped;
+#[derive(Debug, Default)]
+pub struct Stopped {
+    /// For a review's wait (issue 757): the command that goes on with its task, which exists and
+    /// is left as it is.
+    pub resume: Option<String>,
+}
 
 impl std::fmt::Display for Stopped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("stopped on request while waiting for a slot; nothing was created")
+        match &self.resume {
+            Some(resume) => write!(
+                f,
+                "stopped on request while waiting for a review slot; the task is saved, continue it with `{resume}`"
+            ),
+            None => f.write_str("stopped on request while waiting for a slot; nothing was created"),
+        }
     }
 }
 
@@ -453,7 +493,7 @@ pub fn take(
 ) -> Result<Slot> {
     // On a cloud-only PC (decision 353) a wait would never end.
     config.require_local()?;
-    take_in(Pool::Local, true, config, gate, task, warn)
+    take_in(Pool::Local, true, config, gate, task, None, warn)
 }
 
 /// [`take`] for one step of a command, given back when the returned handle drops even while a
@@ -469,7 +509,7 @@ pub fn take_for_step(
     if config.cloud_only() {
         return Ok(Slot::none());
     }
-    take_in(Pool::Local, false, config, gate, task, warn)
+    take_in(Pool::Local, false, config, gate, task, None, warn)
 }
 
 /// [`take`] for a command that creates cloud sandboxes: a slot of `cloud_slots`, nothing when it
@@ -480,17 +520,20 @@ pub fn take_cloud(
     task: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
-    take_in(Pool::Cloud, true, config, gate, task, warn)
+    take_in(Pool::Cloud, true, config, gate, task, None, warn)
 }
 
 /// [`take`] for one review, in the pool of its reviewer's provider (issue 757): a slot of
 /// `[resources.review_slots]`, waiting in arrival order when they are all held. Given back when the
 /// returned handle drops, also inside a [`Hold`]. Nothing when `gate` doesn't take review slots.
+/// `resume` is the command that goes on with the task if the slot is refused (`--no-wait`). A stop
+/// ([`Gate::review_stop`]) ends only a wait, and the task is left as it is, to be resumed.
 pub fn take_review(
     config: &GlobalConfig,
     gate: &Gate,
     harness: Harness,
     task: Option<&str>,
+    resume: &str,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
     if !gate.review_slots {
@@ -502,6 +545,7 @@ pub fn take_review(
         config,
         gate,
         task,
+        Some(resume),
         warn,
     )
 }
@@ -513,6 +557,7 @@ fn take_in(
     config: &GlobalConfig,
     gate: &Gate,
     task: Option<&str>,
+    resume: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
     let Some(slots) = pool.count(config) else {
@@ -521,8 +566,9 @@ fn take_in(
     if let Some(held) = HELD.with(|held| held.borrow()[held_index(pool)].upgrade()) {
         return Ok(Slot(Some(held)));
     }
-    if gate.stop_asked() {
-        return Err(Stopped.into());
+    // A review is let through while a slot is free, stop or not: only a wait ends on a stop.
+    if !matches!(pool, Pool::Review(_)) && gate.stop_asked(pool) {
+        return Err(Stopped::default().into());
     }
     let dir = gate.dir(pool)?;
     let queue = dir.join(QUEUE);
@@ -546,6 +592,7 @@ fn take_in(
         count: slots,
         gate,
         me: &me,
+        resume,
     };
     let owned = if gate.no_wait {
         slots.take_now(warn)?
@@ -553,9 +600,9 @@ fn take_in(
         slots.wait(warn)?
     };
     // A stop that came in as the slot was taken: given back before anything is created.
-    if gate.stop_asked() {
+    if !matches!(pool, Pool::Review(_)) && gate.stop_asked(pool) {
         drop(owned);
-        return Err(Stopped.into());
+        return Err(Stopped::default().into());
     }
     let owned = Arc::new(owned);
     HELD.with(|held| held.borrow_mut()[held_index(pool)] = Arc::downgrade(&owned));
@@ -592,11 +639,21 @@ struct Slots<'a> {
     gate: &'a Gate,
     /// The holder this command writes.
     me: &'a str,
+    /// What to run to go on with the task a refused review belongs to (issue 757): it exists
+    /// already, so the command that made it can't be run again.
+    resume: Option<&'a str>,
 }
 
 impl Slots<'_> {
     fn path(&self, k: u32) -> PathBuf {
         self.dir.join(format!("slot-{k}.json"))
+    }
+
+    /// What a wait ended by a stop request fails with: a review's names how to go on.
+    fn stopped(&self) -> Stopped {
+        Stopped {
+            resume: self.resume.map(str::to_owned),
+        }
     }
 
     fn state(&self, k: u32) -> Result<State> {
@@ -699,6 +756,14 @@ impl Slots<'_> {
         }
         let why = blocker(&states, &ahead)
             .unwrap_or_else(|| "another command taking the last one".to_owned());
+        if let Some(resume) = self.resume {
+            bail!(
+                "no free {} ({} in config.toml): {why}; once it ends, continue this task with \
+                 `{resume}` (without --no-wait, it waits for a slot)",
+                self.pool.noun(),
+                self.pool.setting_is(self.count)
+            )
+        }
         bail!(
             "no free {} ({} in config.toml): {why}; run this command again once it ends, or \
              without --no-wait to wait for a slot",
@@ -716,11 +781,18 @@ impl Slots<'_> {
         let _waiting = Waiting::start();
         let mut unreadable = HashMap::new();
         let mut shown: Option<String> = None;
+        let mut waited = false;
         loop {
             let ahead = live_tickets(&queue, Some(&name), &*self.gate.probe, true)?;
             let states = self.states(&mut unreadable)?;
             if let Some(owned) = self.take_admitted(&states, &ahead, warn)? {
                 drop(ticket);
+                // A review that waited gives the slot up to a stop that came as it freed; one
+                // admitted at the first look never does.
+                if waited && self.gate.stop_asked(self.pool) {
+                    drop(owned);
+                    return Err(self.stopped().into());
+                }
                 return Ok(owned);
             }
             if let Some(why) = blocker(&states, &ahead)
@@ -730,12 +802,13 @@ impl Slots<'_> {
                 shown = Some(why);
             }
             // Dropping the ticket gives up this command's place in line.
-            if self.gate.stop_asked() {
-                return Err(Stopped.into());
+            if self.gate.stop_asked(self.pool) {
+                return Err(self.stopped().into());
             }
             if self.gate.catch_ctrl_c {
                 catch_ctrl_c();
             }
+            waited = true;
             (self.gate.sleep)(POLL);
         }
     }
@@ -877,6 +950,7 @@ fn status_line_in(pool: Pool, count: u32, gate: &Gate) -> String {
         count,
         gate,
         me: "",
+        resume: None,
     };
     let holders: Vec<String> = (1..=count)
         .filter_map(|k| match slots.state(k) {
@@ -917,6 +991,7 @@ pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
             count,
             gate,
             me: "",
+            resume: None,
         };
         let held = (1..=count)
             .filter(|&k| matches!(slots.state(k), Ok(State::Held(_))))

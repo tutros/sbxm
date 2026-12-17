@@ -368,8 +368,8 @@ google = 1                 # antigravity reviewers
 anthropic = 3              # claude (and pi) reviewers (a large subscription)
 ```
 
-A change of subscription, credits or budget is an edit of the number. `0`, a negative number and any other key are
-refused when the config is read, naming the key. Not part of any config hash.
+A change of subscription, credits or budget is an edit of the number. `0`, a negative number, a number above 1000 and
+any other key are refused when the config is read, naming the key. Not part of any config hash.
 
 - **What counts:** a reviewer run, against the provider of its reviewer harness (claude and pi: `anthropic`, codex:
   `openai`, antigravity: `google`): an issue or spec task's review and every fix round's review (`task run`, `task
@@ -378,9 +378,12 @@ refused when the config is read, naming the key. Not part of any config hash.
   and `cloud_slots`.
 - **Waiting:** a review that finds its provider's slots full waits in line like a sandbox slot does (one pool per
   provider, in `review-slots-<provider>` folders next to `slots`), printing `waiting for a review slot: held by ...`,
-  with a gone holder taken over, Ctrl-C and a loop's stop request giving up its place. The slot is given back as soon
-  as the reviewer's run ends, whatever it found. `--no-wait`, where a command has it, refuses instead, naming the
-  setting and the holder. The count is this machine's: reviews on another machine aren't counted.
+  with a gone holder taken over, Ctrl-C and a loop's stop request giving up its place: only a review that has to wait
+  stops (a stop lets a running task finish, so a review with a free slot runs), and the task is left saved, to be
+  continued with `task resume` (the message names the command). This holds for every command `task loop` runs, in its
+  own process or as a child. The slot is given back as soon as the reviewer's run ends, whatever it found.
+  `--no-wait`, where a command has it, refuses instead, naming the setting, the holder and the command that goes on
+  with the task. The count is this machine's: reviews on another machine aren't counted.
 - **`sbxm status`** shows `review slots: openai 1 of 1, google 0 of 1, anthropic 0 of 3`, and after it
   `; waiting: <task> (<provider>)` for each review waiting for a slot.
 

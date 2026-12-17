@@ -5299,6 +5299,22 @@ pub struct TaskSteps<'a> {
 }
 
 impl TaskSteps<'_> {
+    /// The disk guard of a step the loop runs in its own process, whose review wait (and only
+    /// that wait: a running task finishes, decision 317(12)) ends on the loop's stop request:
+    /// the Ctrl-C presses and the stop file `task loop --stop` writes (issue 757).
+    pub fn job_disk(&self) -> disk::Guard {
+        let mut guard = self.disk.clone();
+        let flag = self.stop.clone();
+        let file = GlobalConfig::load(self.config_dir)
+            .ok()
+            .map(|global| stop_path(&global.base_dir));
+        guard.slot.review_stop = Some(Arc::new(move || {
+            flag.as_ref().is_some_and(|flag| flag.requested())
+                || file.as_deref().is_some_and(stop_file_left)
+        }));
+        guard
+    }
+
     /// `out` and `warn` teed into `issue-<n>`'s `run.log`, as `main` does for a `task` command.
     fn logged(
         &self,
@@ -5365,7 +5381,7 @@ impl TaskSteps<'_> {
                     base: None,
                     clone_source: None,
                     identity: None,
-                    disk: self.disk.clone(),
+                    disk: self.job_disk(),
                     check_run,
                     // Where the PR's task ran (issue 600).
                     location: None,
@@ -5653,6 +5669,12 @@ impl TaskSteps<'_> {
             // The loop that owns the task, for the child to record (decision 322).
             (record::LOOP_ENV.to_owned(), loop_process),
         ];
+        // Every child's review wait ends on the stop request, whether or not its sandbox and
+        // cloud slot waits do (issue 757).
+        env.push((
+            slot::REVIEW_STOP_FILE_ENV.to_owned(),
+            stop_file.display().to_string(),
+        ));
         if obey_stop {
             env.push((
                 child::STOP_FILE_ENV.to_owned(),
@@ -5671,7 +5693,6 @@ impl TaskSteps<'_> {
             label,
             what: what.to_owned(),
             spec,
-            obey_stop,
             stop_file,
         })
     }
@@ -5688,17 +5709,13 @@ struct Prepared {
     /// `task run`, `task resume` or `should-fix round`.
     what: String,
     spec: child::Child,
-    obey_stop: bool,
     stop_file: PathBuf,
 }
 
 impl Prepared {
     /// While the child runs: a first Ctrl-C reaches its slot wait through the stop file.
     fn tick(&self, stop: Option<&StopFlag>) {
-        if self.obey_stop
-            && stop.is_some_and(StopFlag::requested)
-            && !stop_file_left(&self.stop_file)
-        {
+        if stop.is_some_and(StopFlag::requested) && !stop_file_left(&self.stop_file) {
             let _ = fs::write(&self.stop_file, "");
         }
     }
@@ -5946,7 +5963,7 @@ impl Steps for TaskSteps<'_> {
                     resolved_spec_id: None,
                     // A queued review reviews a head already reviewed too (issue 649).
                     force: true,
-                    disk: self.disk.clone(),
+                    disk: self.job_disk(),
                     location: None,
                     identity: None,
                 },
@@ -5979,7 +5996,7 @@ impl Steps for TaskSteps<'_> {
                     repo: self.repo.clone(),
                     clone_source: None,
                     identity: None,
-                    disk: self.disk.clone(),
+                    disk: self.job_disk(),
                     location: None,
                 },
                 None,
@@ -6009,7 +6026,7 @@ impl Steps for TaskSteps<'_> {
                     target: task_resume::Target::Spec(spec.to_owned()),
                     rounds: Some(1),
                     should_fix: true,
-                    disk: self.disk.clone(),
+                    disk: self.job_disk(),
                     identity: None,
                     forget_ambiguous: false,
                 },
@@ -6034,7 +6051,7 @@ impl Steps for TaskSteps<'_> {
                     target: task_resume::Target::Spec(spec.to_owned()),
                     rounds: None,
                     should_fix: false,
-                    disk: self.disk.clone(),
+                    disk: self.job_disk(),
                     identity: None,
                     forget_ambiguous: false,
                 },
@@ -6079,7 +6096,7 @@ impl Steps for TaskSteps<'_> {
             &template_build::Options {
                 profile: profile.to_owned(),
                 harness,
-                disk: self.disk.clone(),
+                disk: self.job_disk(),
                 now: None,
                 warm: warm.map(Path::to_path_buf),
             },

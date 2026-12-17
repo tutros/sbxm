@@ -80,6 +80,7 @@ fn gate(
         catch_ctrl_c: false,
         registry: Arc::new(Registry::default()),
         stop: None,
+        review_stop: None,
     };
     (gate, sleeps)
 }
@@ -113,7 +114,14 @@ fn queue(dir: &Path) -> Vec<String> {
 }
 
 fn take(config: &GlobalConfig, gate: &Gate, harness: Harness) -> anyhow::Result<slot::Slot> {
-    slot::take_review(config, gate, harness, Some("issue-9"), &mut Vec::new())
+    slot::take_review(
+        config,
+        gate,
+        harness,
+        Some("issue-9"),
+        "sbxm task resume --issue 9",
+        &mut Vec::new(),
+    )
 }
 
 #[test]
@@ -173,7 +181,15 @@ fn with_openai_at_one_a_second_codex_review_waits_but_a_claude_review_does_not()
         }
     });
     let mut warn = Vec::new();
-    let codex = slot::take_review(&config, &codex_gate, Harness::Codex, None, &mut warn).unwrap();
+    let codex = slot::take_review(
+        &config,
+        &codex_gate,
+        Harness::Codex,
+        None,
+        "sbxm task resume --issue 9",
+        &mut warn,
+    )
+    .unwrap();
     assert_eq!(
         String::from_utf8(warn).unwrap(),
         "waiting for a review slot: held by sbxm task run --issue 7 (task issue-7, process 4300001, since 2026-12-16T10:00:00Z)\n"
@@ -226,7 +242,15 @@ fn a_holder_that_died_is_taken_over_with_one_line() {
     write(&slot_file(&openai, 1), &holder(DEAD, 2000, "issue-5"));
     let (gate, sleeps) = gate(&env, vec![], |_| panic!("a dead holder doesn't hold"));
     let mut warn = Vec::new();
-    let held = slot::take_review(&config, &gate, Harness::Codex, None, &mut warn).unwrap();
+    let held = slot::take_review(
+        &config,
+        &gate,
+        Harness::Codex,
+        None,
+        "sbxm task resume --issue 9",
+        &mut warn,
+    )
+    .unwrap();
     assert!(held.path().is_some());
     let warn = String::from_utf8(warn).unwrap();
     assert!(
@@ -251,7 +275,7 @@ fn the_loops_stop_request_while_a_review_waits_gives_up_the_ticket() {
         }
     });
     let asked = Arc::clone(&stop);
-    gate.stop = Some(Arc::new(move || asked.load(Ordering::SeqCst)));
+    gate.review_stop = Some(Arc::new(move || asked.load(Ordering::SeqCst)));
 
     let err = take(&config, &gate, Harness::Codex).unwrap_err();
 
@@ -310,5 +334,105 @@ fn the_review_status_line_counts_the_slots_in_use_and_names_a_waiting_review() {
     assert_eq!(
         slot::review_status_line(&config.resources.review_slots, &gate),
         "review slots: openai 1 of 1, google 0 of 1, anthropic 0 of 3; waiting: issue-8 (openai)"
+    );
+}
+
+// ---- Review findings of issue 757 ----
+
+#[test]
+fn a_stop_request_does_not_keep_a_review_from_a_free_slot() {
+    let env = Env::new();
+    let config = config(&env, "");
+    let (mut gate, sleeps) = gate(&env, vec![], |_| panic!("a free slot doesn't wait"));
+    gate.review_stop = Some(Arc::new(|| true));
+    let held = take(&config, &gate, Harness::Codex).unwrap();
+    assert!(held.path().is_some());
+    assert!(sleeps.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_stop_request_that_comes_as_the_slot_frees_gives_it_up() {
+    let env = Env::new();
+    let config = config(&env, "");
+    let openai = dir(&env, "openai");
+    write(&slot_file(&openai, 1), &holder(A, 2000, "issue-7"));
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    let released = slot_file(&openai, 1);
+    let (mut gate, _) = gate(&env, vec![(A, 2000)], move |_| {
+        // The holder ends and the stop comes in the same wait.
+        std::fs::remove_file(&released).unwrap();
+        flag.store(true, Ordering::SeqCst);
+    });
+    let asked = Arc::clone(&stop);
+    gate.review_stop = Some(Arc::new(move || asked.load(Ordering::SeqCst)));
+
+    let err = take(&config, &gate, Harness::Codex).unwrap_err();
+
+    assert!(err.is::<Stopped>(), "{err:#}");
+    assert!(!slot_file(&openai, 1).exists(), "the slot is given back");
+    assert!(queue(&openai).is_empty());
+}
+
+#[test]
+fn a_sandbox_stop_request_does_not_stop_a_review_wait() {
+    let env = Env::new();
+    let config = config(&env, "");
+    let openai = dir(&env, "openai");
+    write(&slot_file(&openai, 1), &holder(A, 2000, "issue-7"));
+    let released = slot_file(&openai, 1);
+    let (mut gate, _) = gate(&env, vec![(A, 2000)], move |_| {
+        std::fs::remove_file(&released).unwrap();
+    });
+    // The loop's policy for sandbox and cloud slot waits is its own.
+    gate.stop = Some(Arc::new(|| true));
+    assert!(take(&config, &gate, Harness::Codex).is_ok());
+}
+
+#[test]
+fn a_refused_review_names_the_command_that_goes_on_with_its_task() {
+    let env = Env::new();
+    let config = config(&env, "");
+    write(
+        &slot_file(&dir(&env, "openai"), 1),
+        &holder(A, 2000, "issue-7"),
+    );
+    let (mut gate, _) = gate(&env, vec![(A, 2000)], |_| panic!("--no-wait waited"));
+    gate.no_wait = true;
+    let err = format!("{:#}", take(&config, &gate, Harness::Codex).unwrap_err());
+    assert!(err.contains("held by sbxm task run --issue 7"), "{err}");
+    assert!(err.contains("`sbxm task resume --issue 9`"), "{err}");
+    assert!(!err.contains("run this command again"), "{err}");
+}
+
+#[test]
+fn a_gate_stopped_by_a_file_asks_for_the_stop_once_the_file_exists() {
+    let env = Env::new();
+    let file = env.tmp.path().join("task-loop.stop");
+    let (gate, _) = gate(&env, vec![], |_| {});
+    let gate = gate.review_stopped_by_file(file.clone());
+    let stop = gate.review_stop.clone().unwrap();
+    assert!(!stop());
+    std::fs::write(&file, "").unwrap();
+    assert!(stop());
+}
+
+#[test]
+fn an_empty_pool_at_the_largest_count_reports_none_used_and_admits_a_review() {
+    let env = Env::new();
+    let max = sbxm::config::MAX_REVIEW_SLOTS;
+    let config = config(
+        &env,
+        &format!("[resources.review_slots]\nanthropic = {max}"),
+    );
+    let (gate, _) = gate(&env, vec![], |_| panic!("an empty pool doesn't wait"));
+    assert_eq!(
+        slot::review_status_line(&config.resources.review_slots, &gate),
+        format!("review slots: openai 0 of 1, google 0 of 1, anthropic 0 of {max}")
+    );
+    let held = take(&config, &gate, Harness::Claude).unwrap();
+    assert_eq!(
+        held.path(),
+        Some(slot_file(&dir(&env, "anthropic"), 1).as_path())
     );
 }

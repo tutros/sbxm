@@ -86,3 +86,32 @@ fn the_setting_is_not_part_of_a_sandbox_config_hash() {
     };
     assert_eq!(hash(&before), hash(&after));
 }
+
+#[test]
+fn the_largest_count_is_read_and_one_over_is_refused_naming_the_key() {
+    let env = Env::new();
+    let max = sbxm::config::MAX_REVIEW_SLOTS;
+    with_text(&env, &format!("[resources.review_slots]\nopenai = {max}"));
+    let config = GlobalConfig::load(&env.config_dir()).unwrap();
+    assert_eq!(
+        config.review_slots(Provider::OpenAi),
+        u32::try_from(max).unwrap()
+    );
+
+    let env = Env::new();
+    with_text(
+        &env,
+        &format!("[resources.review_slots]\nanthropic = {}", max + 1),
+    );
+    let err = error_of(&env);
+    assert!(err.contains(&format!("anthropic = {}", max + 1)), "{err}");
+    assert!(err.contains(&format!("1 to {max}")), "{err}");
+}
+
+#[test]
+fn a_count_beyond_u32_is_refused_not_saturated() {
+    let env = Env::new();
+    with_text(&env, "[resources.review_slots]\nopenai = 4294967296");
+    let err = error_of(&env);
+    assert!(err.contains("openai = 4294967296"), "{err}");
+}

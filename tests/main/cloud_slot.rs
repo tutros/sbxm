@@ -81,6 +81,7 @@ fn gate(
         catch_ctrl_c: false,
         registry: Arc::new(Registry::default()),
         stop: None,
+        review_stop: None,
     };
     (gate, sleeps)
 }

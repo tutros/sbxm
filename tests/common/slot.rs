@@ -81,6 +81,7 @@ pub fn gate(env: &Env, no_wait: bool) -> Gate {
         catch_ctrl_c: false,
         registry: Arc::new(Registry::default()),
         stop: None,
+        review_stop: None,
     }
 }
 
