@@ -62,6 +62,7 @@ pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<En
         open::cannot_recreate(&config, project, harness, profile, backend)
     };
 
+    let local_refused = config.require_local().is_err();
     let mut entries = Vec::new();
     for sandbox in backend.list()? {
         let Some((project, harness)) = project::parse_sandbox_name(&sandbox.name) else {
@@ -70,12 +71,15 @@ pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<En
         let state = known
             .iter()
             .find(|(_, _, name, _, _)| *name == sandbox.name);
+        let config = state.map(|(_, _, _, status, _)| *status);
+        // An unreadable profile is shown by `open` itself, which also gives its path and line:
+        // only a refusal of local sandboxes (which `open` gives first) replaces that advice.
         let cannot_recreate = blocked(
             &project,
             &harness,
             state.and_then(|(_, _, _, _, profile)| profile.as_deref()),
-        );
-        let config = state.map(|(_, _, _, status, _)| *status);
+        )
+        .filter(|_| config != Some(ConfigStatus::Unknown) || local_refused);
         entries.push(Entry {
             cannot_recreate,
             project,

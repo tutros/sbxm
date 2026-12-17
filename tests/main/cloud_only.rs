@@ -296,6 +296,47 @@ fn list_suggests_no_open_for_an_unreadable_profile_without_local_slots() {
     );
 }
 
+/// `list`'s table for a Pi project made while Pi still ran, whose profile has since become
+/// unreadable, with `sbx` listing its sandbox as stopped and unable to make Pi again (issue 770).
+fn listed_pi_with_a_bad_profile(slots: u32) -> (Env, String) {
+    let env = Env::new();
+    let options = sbxm::commands::new::Options {
+        harness: Harness::Pi,
+        ..Default::default()
+    };
+    let made = FakeBackend::default().with_deferred_features();
+    env.run_with("demo", &options, &made).unwrap();
+    env.write_profile("default", "bad_key = 1\n");
+    set_slots(&env, slots);
+    let backend = FakeBackend::with_sandboxes(vec![SandboxInfo {
+        name: "sbxm-demo-pi".into(),
+        agent: "pi".into(),
+        status: "stopped".into(),
+    }]);
+    let table = list::render_table(&list::entries(&env.config_dir(), &backend).unwrap());
+    (env, table)
+}
+
+#[test]
+fn list_keeps_the_profile_diagnostic_of_an_unreadable_profile_when_local_sandboxes_run() {
+    let (_, one) = listed_pi_with_a_bad_profile(1);
+    assert!(
+        one.contains(
+            "its profile or sandbox.toml doesn't load; `sbxm open demo --harness pi` shows why"
+        ),
+        "{one}"
+    );
+    assert!(!one.contains("keep it"), "{one}");
+
+    let (env, none) = listed_pi_with_a_bad_profile(0);
+    let note = format!(
+        "its profile or sandbox.toml doesn't load; keep it, sbxm can't recreate it: {}\n",
+        refusal(&env)
+    );
+    assert!(none.ends_with(&note), "{none}");
+    assert!(!none.contains("sbxm open"), "{none}");
+}
+
 #[test]
 fn list_suggests_no_removal_of_a_sandbox_without_state_without_local_slots() {
     let (_, none) = listed(0, None, Some("sbxm-other-claude"));

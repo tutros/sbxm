@@ -192,7 +192,6 @@ fn a_fix_round_that_makes_the_workers_sandbox_again_does_not_repeat_the_starts_w
     assert_eq!(workers, 2, "{}", out.out);
     let said = format!("{}{}", out.out, out.warn);
     let warning = "it doesn't reach the worker's sandbox (issue #748)";
-    println!("SAID{said}");
     assert_eq!(said.matches(warning).count(), 1, "{said}");
 }
 
