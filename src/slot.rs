@@ -372,12 +372,41 @@ impl Registry {
 
 static GLOBAL: LazyLock<Arc<Registry>> = LazyLock::new(Arc::default);
 
-/// How many threads of this process are waiting for a slot now, for Ctrl-C's message.
-static WAITING: AtomicUsize = AtomicUsize::new(0);
+/// The slot waits of this process now, for Ctrl-C's message (issue 785): one lock holds the
+/// count and the review commands, so the handler never sees a review wait half registered.
+static WAITS: Mutex<Waits> = Mutex::new(Waits {
+    ordinary: 0,
+    reviews: Vec::new(),
+});
 
-/// The resume commands of the review waits in progress (issue 785): their tasks exist, so Ctrl-C
-/// says how to go on with them instead of that nothing was created. Each is in `WAITING` too.
-static RESUMES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+struct Waits {
+    /// Waits for a slot whose task doesn't exist yet: Ctrl-C ends them with nothing created.
+    ordinary: usize,
+    /// The resume commands of the review waits: their tasks exist, so Ctrl-C says how to go on.
+    reviews: Vec<String>,
+}
+
+fn waits() -> std::sync::MutexGuard<'static, Waits> {
+    WAITS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What Ctrl-C says about the waits in progress, from one look at them.
+fn interrupt_messages() -> Vec<String> {
+    let waits = waits();
+    let mut lines: Vec<String> = waits
+        .reviews
+        .iter()
+        .map(|resume| {
+            format!(
+                "stopped while waiting for a review slot; the task is saved, continue it with `{resume}`"
+            )
+        })
+        .collect();
+    if waits.ordinary > 0 {
+        lines.push("stopped while waiting for a slot; nothing was created".to_owned());
+    }
+    lines
+}
 
 /// Removes this process's slot and ticket files (the real gates'): what Ctrl-C does before the
 /// process exits, here or in `task loop`'s own handler.
@@ -879,12 +908,10 @@ struct Waiting(Option<String>);
 
 impl Waiting {
     fn start(resume: Option<&str>) -> Self {
-        WAITING.fetch_add(1, Ordering::SeqCst);
-        if let Some(resume) = resume {
-            RESUMES
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(resume.to_owned());
+        let mut waits = waits();
+        match resume {
+            Some(resume) => waits.reviews.push(resume.to_owned()),
+            None => waits.ordinary += 1,
         }
         Waiting(resume.map(str::to_owned))
     }
@@ -892,12 +919,14 @@ impl Waiting {
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        WAITING.fetch_sub(1, Ordering::SeqCst);
-        if let Some(resume) = &self.0 {
-            let mut resumes = RESUMES.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(at) = resumes.iter().position(|r| r == resume) {
-                resumes.remove(at);
+        let mut waits = waits();
+        match &self.0 {
+            Some(resume) => {
+                if let Some(at) = waits.reviews.iter().position(|r| r == resume) {
+                    waits.reviews.remove(at);
+                }
             }
+            None => waits.ordinary -= 1,
         }
     }
 }
@@ -909,14 +938,8 @@ fn catch_ctrl_c() {
     INSTALL.call_once(|| {
         let _ = ctrlc::set_handler(|| {
             release_all();
-            let resumes = RESUMES.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            for resume in &resumes {
-                crate::screen::eprintln(&format!(
-                    "stopped while waiting for a review slot; the task is saved, continue it with `{resume}`"
-                ));
-            }
-            if WAITING.load(Ordering::SeqCst) > resumes.len() {
-                crate::screen::eprintln("stopped while waiting for a slot; nothing was created");
+            for line in interrupt_messages() {
+                crate::screen::eprintln(&line);
             }
             std::process::exit(130);
         });
@@ -1079,4 +1102,22 @@ pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
         line.push_str(&format!("; waiting: {}", waiting.join(", ")));
     }
     line
+}
+
+#[cfg(test)]
+mod ctrl_c_tests {
+    use super::*;
+
+    /// Issue 785, review M-1: a registered review wait is only ever a saved task, never a wait
+    /// with nothing created, and leaves nothing behind when it ends.
+    #[test]
+    fn a_registered_review_wait_is_never_counted_as_an_ordinary_one() {
+        let resume = "sbxm task resume --issue 785001";
+        let waiting = Waiting::start(Some(resume));
+        let lines = interrupt_messages();
+        assert!(lines.iter().any(|l| l.contains(resume)), "{lines:?}");
+        assert_eq!(waits().reviews.iter().filter(|r| *r == resume).count(), 1);
+        drop(waiting);
+        assert!(!waits().reviews.iter().any(|r| r == resume));
+    }
 }

@@ -78,6 +78,7 @@ fn sigint_self() {
         .unwrap();
     assert!(status.success());
     std::thread::sleep(std::time::Duration::from_secs(10));
+    panic!("the handler did not end the process within ten seconds of SIGINT");
 }
 
 /// A gate with the real Ctrl-C handler; `on_poll` runs at each wait, given how many came before.
