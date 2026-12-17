@@ -89,6 +89,7 @@ mod review_slot_callers;
 mod review_slot_commands;
 mod review_slot_config;
 mod review_slot_loop;
+mod review_slot_pr;
 mod review_slot_status;
 mod rm;
 mod run_checks;

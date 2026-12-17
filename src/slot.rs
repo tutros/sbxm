@@ -615,6 +615,9 @@ fn take_in(
     Ok(Slot(Some(owned)))
 }
 
+/// The state of each slot that has a file, by its number.
+type States = std::collections::BTreeMap<u32, State>;
+
 /// What one slot file says now.
 enum State {
     Free,
@@ -672,12 +675,43 @@ impl Slots<'_> {
         })
     }
 
-    /// Every slot's state; a slot still unreadable with the very text `unreadable` held for it
-    /// at the last look is left by a command that died writing it, and counts as stale.
-    fn states(&self, unreadable: &mut HashMap<u32, String>) -> Result<Vec<State>> {
-        let mut states = Vec::new();
-        for k in 1..=self.count {
+    /// The numbers of the slot files in the folder that belong to this pool (1 to its count),
+    /// found by listing the folder, so a pool of any size costs what is in it, never its count.
+    fn existing(&self) -> Result<Vec<u32>> {
+        let entries = match fs::read_dir(self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => {
+                return Err(e).with_context(|| format!("cannot read {}", self.dir.display()));
+            }
+        };
+        let mut found = Vec::new();
+        for entry in entries {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            if let Some(k) = name
+                .strip_prefix("slot-")
+                .and_then(|rest| rest.strip_suffix(".json"))
+                .filter(|digits| digits.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|digits| digits.parse::<u32>().ok())
+                && (1..=self.count).contains(&k)
+            {
+                found.push(k);
+            }
+        }
+        found.sort_unstable();
+        Ok(found)
+    }
+
+    /// The state of every slot that has a file; a slot with none is free. A slot still unreadable
+    /// with the very text `unreadable` held for it at the last look is left by a command that
+    /// died writing it, and counts as stale.
+    fn states(&self, unreadable: &mut HashMap<u32, String>) -> Result<States> {
+        let mut states = States::new();
+        let found = self.existing()?;
+        unreadable.retain(|k, _| found.contains(k));
+        for k in found {
             let state = match self.state(k)? {
+                State::Free => continue,
                 State::Unreadable(text) if unreadable.get(&k) == Some(&text) => {
                     State::Stale(dead_unreadable(&self.path(k)), text)
                 }
@@ -690,9 +724,15 @@ impl Slots<'_> {
                     state
                 }
             };
-            states.push(state);
+            states.insert(k, state);
         }
         Ok(states)
+    }
+
+    /// How many slots are free in `states`.
+    fn free(&self, states: &States) -> u64 {
+        let used = states.values().filter(|s| !s.is_free()).count() as u64;
+        u64::from(self.count).saturating_sub(used)
     }
 
     /// Tries to take slot `k`, taking over a stale holder (one line on `warn`); `None` when
@@ -719,9 +759,11 @@ impl Slots<'_> {
         }
     }
 
-    /// Takes the first free slot of `states`, if any.
-    fn take_free(&self, states: &[State], warn: &mut dyn Write) -> Result<Option<Owned>> {
-        for (k, state) in (1..).zip(states) {
+    /// Takes the first free slot of `states`, if any: one with no file is free, so the walk
+    /// from slot 1 ends within the number of files in the folder.
+    fn take_free(&self, states: &States, warn: &mut dyn Write) -> Result<Option<Owned>> {
+        for k in 1..=self.count {
+            let state = states.get(&k).unwrap_or(&State::Free);
             if state.is_free()
                 && let Some(owned) = self.try_take(k, state, warn)?
             {
@@ -735,12 +777,11 @@ impl Slots<'_> {
     /// before this one (`ahead`) leave one free for it, so they keep their turn (decision 304).
     fn take_admitted(
         &self,
-        states: &[State],
+        states: &States,
         ahead: &[Holder],
         warn: &mut dyn Write,
     ) -> Result<Option<Owned>> {
-        let free = states.iter().filter(|s| s.is_free()).count();
-        if ahead.len() < free {
+        if (ahead.len() as u64) < self.free(states) {
             return self.take_free(states, warn);
         }
         Ok(None)
@@ -860,9 +901,9 @@ fn dead_unreadable(path: &Path) -> Holder {
 }
 
 /// What keeps a command from a slot: the first live holder, else the first command in line.
-fn blocker(states: &[State], ahead: &[Holder]) -> Option<String> {
+fn blocker(states: &States, ahead: &[Holder]) -> Option<String> {
     states
-        .iter()
+        .values()
         .find_map(|state| match state {
             State::Held(holder) => Some(format!("held by {}", holder.describe())),
             _ => None,
@@ -952,9 +993,12 @@ fn status_line_in(pool: Pool, count: u32, gate: &Gate) -> String {
         me: "",
         resume: None,
     };
-    let holders: Vec<String> = (1..=count)
-        .filter_map(|k| match slots.state(k) {
-            Ok(State::Held(holder)) => Some(holder.describe()),
+    let holders: Vec<String> = slots
+        .states(&mut HashMap::new())
+        .unwrap_or_default()
+        .values()
+        .filter_map(|state| match state {
+            State::Held(holder) => Some(holder.describe()),
             _ => None,
         })
         .collect();
@@ -993,8 +1037,11 @@ pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
             me: "",
             resume: None,
         };
-        let held = (1..=count)
-            .filter(|&k| matches!(slots.state(k), Ok(State::Held(_))))
+        let held = slots
+            .states(&mut HashMap::new())
+            .unwrap_or_default()
+            .values()
+            .filter(|state| matches!(state, State::Held(_)))
             .count();
         used.push(format!("{} {held} of {count}", provider.name()));
         let tickets = live_tickets(&dir.join(QUEUE), None, &*gate.probe, false).unwrap_or_default();

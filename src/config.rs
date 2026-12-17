@@ -139,10 +139,6 @@ pub struct ReviewSlots {
     pub anthropic: i64,
 }
 
-/// The most slots one provider may be given (issue 757): every look at a pool reads each of its
-/// slot files, so the count stays small.
-pub const MAX_REVIEW_SLOTS: i64 = 1000;
-
 impl ReviewSlots {
     /// The count for `provider`; at least 1, as [`GlobalConfig::load`] refuses less.
     pub fn get(&self, provider: crate::slot::Provider) -> u32 {
@@ -152,10 +148,9 @@ impl ReviewSlots {
             Provider::Google => self.google,
             Provider::Anthropic => self.anthropic,
         };
-        // Validated by [`GlobalConfig::load`]; the default's own count for a value never read.
-        u32::try_from(count)
-            .unwrap_or(1)
-            .clamp(1, MAX_REVIEW_SLOTS as u32)
+        // [`GlobalConfig::load`] refused a count outside 1 to `u32::MAX`; only a value built by
+        // hand can be outside it, and gets the default's one.
+        u32::try_from(count).ok().filter(|&n| n > 0).unwrap_or(1)
     }
 }
 
@@ -236,10 +231,11 @@ impl GlobalConfig {
             ("google", review.google),
             ("anthropic", review.anthropic),
         ] {
-            if !(1..=MAX_REVIEW_SLOTS).contains(&count) {
+            if !(1..=i64::from(u32::MAX)).contains(&count) {
                 bail!(
-                    "{key} = {count} in [resources.review_slots] of {} is out of range; set a number from 1 to {MAX_REVIEW_SLOTS}, or delete the line for the default",
-                    path.display()
+                    "{key} = {count} in [resources.review_slots] of {} is out of range; set a number from 1 to {}, or delete the line for the default",
+                    path.display(),
+                    u32::MAX
                 );
             }
         }

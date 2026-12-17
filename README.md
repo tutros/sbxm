@@ -368,7 +368,7 @@ google = 1                 # antigravity reviewers
 anthropic = 3              # claude (and pi) reviewers (a large subscription)
 ```
 
-A change of subscription, credits or budget is an edit of the number. `0`, a negative number, a number above 1000 and
+A change of subscription, credits or budget is an edit of the number. `0`, a negative number, a number above 4294967295 and
 any other key are refused when the config is read, naming the key. Not part of any config hash.
 
 - **What counts:** a reviewer run, against the provider of its reviewer harness (claude and pi: `anthropic`, codex:

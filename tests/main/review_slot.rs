@@ -418,9 +418,9 @@ fn a_gate_stopped_by_a_file_asks_for_the_stop_once_the_file_exists() {
 }
 
 #[test]
-fn an_empty_pool_at_the_largest_count_reports_none_used_and_admits_a_review() {
+fn an_empty_pool_at_the_counters_maximum_reports_none_used_and_admits_a_review() {
     let env = Env::new();
-    let max = sbxm::config::MAX_REVIEW_SLOTS;
+    let max = u32::MAX;
     let config = config(
         &env,
         &format!("[resources.review_slots]\nanthropic = {max}"),
@@ -435,4 +435,28 @@ fn an_empty_pool_at_the_largest_count_reports_none_used_and_admits_a_review() {
         held.path(),
         Some(slot_file(&dir(&env, "anthropic"), 1).as_path())
     );
+}
+
+#[test]
+fn a_pool_at_the_counters_maximum_with_slots_held_takes_the_first_free_index() {
+    let env = Env::new();
+    let max = u32::MAX;
+    let config = config(
+        &env,
+        &format!("[resources.review_slots]\nanthropic = {max}"),
+    );
+    let anthropic = dir(&env, "anthropic");
+    write(&slot_file(&anthropic, 1), &holder(A, 2000, "issue-1"));
+    write(&slot_file(&anthropic, 2), &holder(B, 3000, "issue-2"));
+    // A file outside the pool's range is no slot of it.
+    write(&slot_file(&anthropic, 0), &holder(C, 4000, "issue-3"));
+    let (gate, _) = gate(&env, vec![(A, 2000), (B, 3000), (C, 4000)], |_| {
+        panic!("slots are free")
+    });
+    assert_eq!(
+        slot::review_status_line(&config.resources.review_slots, &gate),
+        format!("review slots: openai 0 of 1, google 0 of 1, anthropic 2 of {max}")
+    );
+    let held = take(&config, &gate, Harness::Claude).unwrap();
+    assert_eq!(held.path(), Some(slot_file(&anthropic, 3).as_path()));
 }

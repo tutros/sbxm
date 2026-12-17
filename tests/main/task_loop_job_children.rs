@@ -1632,6 +1632,51 @@ mod one_at_a_time {
     }
 }
 
+// --- a stop while a queued review waits for a provider's slot (issue 757) ---
+
+mod review_slot_stop {
+    use sbxm::backend::Location;
+    use sbxm::task::jobs;
+    use sbxm::task::outcome::Kind;
+
+    use super::play::*;
+
+    fn result(f: &Fixture, name: &str) -> serde_json::Value {
+        let text = std::fs::read_to_string(jobs::done_dir(&f.base()).join(name)).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    fn queued_review(kind: Kind) -> (serde_json::Value, String) {
+        let f = fixture(Some(2));
+        loop_pr(&f.base(), 50, 150, Location::Cloud);
+        f.queue("review-150.json", r#"{"kind": "review", "pr": 150}"#, 1);
+        let gh = github(&[]).with_pr(pr(150));
+        let play = Play::new(&f.base()).job("review 150", 0, kind);
+
+        let run = run_loop(&f, &play, &gh, &never, &[]);
+
+        run.result.unwrap();
+        (result(&f, "review-150.json"), run.out)
+    }
+
+    #[test]
+    fn a_review_child_stopped_in_its_slot_wait_is_stopped_not_failed() {
+        let (result, out) = queued_review(Kind::Stopped);
+        assert_eq!(result["outcome"], "stopped", "{result} {out}");
+        assert!(out.contains("job review #150: stopped"), "{out}");
+        assert_eq!(
+            result["next"], "sbxm task review --pr 150 --repo o/r --force",
+            "{result}"
+        );
+    }
+
+    #[test]
+    fn a_review_child_that_fails_otherwise_is_still_failed() {
+        let (result, out) = queued_review(Kind::Failed);
+        assert_eq!(result["outcome"], "failed", "{result} {out}");
+    }
+}
+
 // --- review of issue 633 ---
 
 mod review {

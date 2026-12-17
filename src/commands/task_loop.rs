@@ -6096,7 +6096,7 @@ impl Steps for TaskSteps<'_> {
             &template_build::Options {
                 profile: profile.to_owned(),
                 harness,
-                disk: self.job_disk(),
+                disk: self.disk.clone(),
                 now: None,
                 warm: warm.map(Path::to_path_buf),
             },
