@@ -33,6 +33,13 @@ pub fn run(
                 others.join("` or `--harness ")
             );
         }
+        // `new` refuses a reserved name, so it isn't advised.
+        if project::check_not_reserved(name).is_err() {
+            bail!(
+                "no sbxm {}sandbox for project '{name}'",
+                harness_label(harness)
+            );
+        }
         bail!(
             "no sbxm {}sandbox for project '{name}'; create one with `sbxm new {name}{}`",
             harness_label(harness),

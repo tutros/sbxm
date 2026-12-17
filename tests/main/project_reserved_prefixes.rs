@@ -83,7 +83,7 @@ fn new_refuses_each_reserved_prefix_before_any_sbx_call() {
         ("template-y", "template-"),
     ] {
         let env = Env::new();
-        let backend = FakeBackend::default();
+        let backend = FakeBackend::default().failing_list();
 
         let err = env.run(name, &backend).unwrap_err();
 
@@ -111,7 +111,7 @@ fn only_the_exact_prefix_is_reserved() {
 #[test]
 fn open_refuses_a_reserved_prefix_before_any_sbx_call() {
     let env = Env::new();
-    let backend = FakeBackend::default();
+    let backend = FakeBackend::default().failing_list();
     let options = OpenOptions {
         rebuild: false,
         harness: Harness::Claude,
@@ -186,4 +186,66 @@ fn spec_ids_of_files_with_a_reserved_prefix_still_work() {
         let (id, _) = spec_id_for_canonical(&path).unwrap();
         assert!(id.starts_with(start), "{id}");
     }
+}
+
+// ---- Review of issue 770, round 1 ----
+
+#[test]
+fn a_running_project_named_by_a_bare_reserved_word_is_listed_as_running() {
+    for name in ["task", "run", "ready", "template"] {
+        let env = Env::new();
+        env.run(name, &FakeBackend::default()).unwrap();
+        let sandbox = format!("sbxm-{name}-claude");
+        let backend = FakeBackend::with_sandboxes(vec![running(&sandbox)]);
+
+        let entries = list::entries(&env.config_dir(), &backend).unwrap();
+
+        assert_eq!(entries.len(), 1, "{name}");
+        assert_eq!(entries[0].project, name);
+        assert_eq!(entries[0].problem, None, "{name}");
+        assert!(
+            list::render_json(&entries).contains(r#""status": "running""#),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_old_project_with_a_reserved_prefix_is_not_listed_with_or_without_its_sandbox() {
+    for present in [true, false] {
+        let env = old_project("task-legacy");
+        // The state names `sbxm-demo-claude`; make it name the legacy sandbox as the old binary did.
+        let state = env.base_dir().join(".sbxm/task-legacy/state.json");
+        let text = std::fs::read_to_string(&state).unwrap();
+        std::fs::write(
+            &state,
+            text.replace("sbxm-demo-claude", "sbxm-task-legacy-claude"),
+        )
+        .unwrap();
+        let sandboxes = if present {
+            vec![running("sbxm-task-legacy-claude")]
+        } else {
+            vec![]
+        };
+
+        let entries =
+            list::entries(&env.config_dir(), &FakeBackend::with_sandboxes(sandboxes)).unwrap();
+
+        assert!(entries.is_empty(), "present={present}: {entries:?}");
+    }
+}
+
+#[test]
+fn stop_of_an_unknown_reserved_name_does_not_suggest_new() {
+    let env = Env::new();
+    let backend = FakeBackend::default();
+
+    let err = stop::run(&env.config_dir(), "task-unseen", Harness::Claude, &backend).unwrap_err();
+
+    let message = format!("{err:#}");
+    assert!(
+        message.contains("no sbxm sandbox for project 'task-unseen'"),
+        "{message}"
+    );
+    assert!(!message.contains("sbxm new"), "{message}");
 }

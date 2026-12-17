@@ -40,14 +40,19 @@ pub const RESERVED_WORDS: [&str; 4] = ["run", "task", "ready", "template"];
 /// would be named like one of sbxm's own. Separate from [`validate_name`], which spec task ids
 /// also pass; only the commands that create a project's sandbox ask it.
 pub fn check_not_reserved(name: &str) -> Result<()> {
-    for word in RESERVED_WORDS {
-        if name.starts_with(&format!("{word}-")) {
-            bail!(
-                "project names can't start with `{word}-`: sbxm uses `sbxm-{word}-` for its own sandboxes"
-            );
-        }
+    if let Some(word) = reserved_word(name) {
+        bail!(
+            "project names can't start with `{word}-`: sbxm uses `sbxm-{word}-` for its own sandboxes"
+        );
     }
     Ok(())
+}
+
+/// The [`RESERVED_WORDS`] word `name` starts with, followed by `-`.
+fn reserved_word(name: &str) -> Option<&'static str> {
+    RESERVED_WORDS
+        .into_iter()
+        .find(|word| name.strip_prefix(word).is_some_and(|r| r.starts_with('-')))
 }
 
 /// `con`, `prn`, `aux`, `nul`, `com0`–`com9`, `lpt0`–`lpt9`. Names are already
@@ -75,15 +80,8 @@ pub fn sandbox_name(project: &str, harness: &str) -> String {
 /// contain no `-`, so the last `-` separates them. `None` for other names, and for sbxm's own
 /// sandboxes that are no project's ([`RESERVED_WORDS`]).
 pub fn parse_sandbox_name(name: &str) -> Option<(String, String)> {
-    let rest = name.strip_prefix("sbxm-")?;
-    if RESERVED_WORDS
-        .iter()
-        .any(|word| rest.strip_prefix(word).is_some_and(|r| r.starts_with('-')))
-    {
-        return None;
-    }
-    let (project, harness) = rest.rsplit_once('-')?;
-    if harness.is_empty() || validate_name(project).is_err() {
+    let (project, harness) = name.strip_prefix("sbxm-")?.rsplit_once('-')?;
+    if harness.is_empty() || validate_name(project).is_err() || reserved_word(project).is_some() {
         return None;
     }
     Some((project.to_owned(), harness.to_owned()))

@@ -51,6 +51,10 @@ pub fn entries(config_dir: &Path, backend: &dyn SandboxBackend) -> Result<Vec<En
     let config = GlobalConfig::load(config_dir)?;
     let mut known = Vec::new();
     for (project, state) in state::load_all(&config.base_dir)? {
+        // A project an old sbxm made under a name `new` now refuses: `open` would refuse it too.
+        if project::check_not_reserved(&project).is_err() {
+            continue;
+        }
         for (harness, sandbox) in state.sandboxes {
             let status = config_status(&config, &project, &harness, &sandbox);
             let profile = sandbox.profile;
@@ -215,6 +219,14 @@ fn note(entry: &Entry) -> String {
             format!(
                 "its profile or sandbox.toml doesn't load; keep it, sbxm can't recreate it: {}",
                 entry.cannot_recreate.as_deref().unwrap_or_default()
+            )
+        }
+        // `open` checks an Antigravity sandbox's credentials before it loads the profile (decision
+        // 284), so it would show a credential error instead.
+        (None, Some(ConfigStatus::Unknown)) if entry.harness == Harness::Antigravity.as_str() => {
+            format!(
+                "its profile or sandbox.toml doesn't load; `sbxm config show {} --harness antigravity` shows why",
+                entry.project
             )
         }
         (None, Some(ConfigStatus::Unknown)) => {
