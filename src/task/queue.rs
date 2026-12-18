@@ -232,7 +232,7 @@ pub struct LoopPr {
 }
 
 /// Every PR a loop opened for `repo` that a task record under `base_dir` names (review M-3), an
-/// issue task's or a queued spec job's (issue 524): a task finished by hand, a PR task, another
+/// issue task's or a queued spec job's (issue 524): a task neither started nor claimed by a loop (decision 373), a PR task, another
 /// repo's task, or a task folder that is not sbxm's own
 /// doesn't count. In the order [`record::task_folders`] lists the tasks.
 pub fn loop_prs(base_dir: &Path, repo: &str) -> Result<Vec<LoopPr>> {
