@@ -372,8 +372,59 @@ impl Registry {
 
 static GLOBAL: LazyLock<Arc<Registry>> = LazyLock::new(Arc::default);
 
-/// How many threads of this process are waiting for a slot now, for Ctrl-C's message.
-static WAITING: AtomicUsize = AtomicUsize::new(0);
+/// The slot waits of this process now, for Ctrl-C's message (issue 785): one lock holds the
+/// count and the review commands, so the handler never sees a review wait half registered.
+static WAITS: Mutex<Waits> = Mutex::new(Waits {
+    ordinary: 0,
+    reviews: Vec::new(),
+});
+
+struct Waits {
+    /// Waits for a slot whose task doesn't exist yet: Ctrl-C ends them with nothing created.
+    ordinary: usize,
+    /// The resume commands of the review waits: their tasks exist, so Ctrl-C says how to go on.
+    reviews: Vec<String>,
+}
+
+fn waits() -> std::sync::MutexGuard<'static, Waits> {
+    WAITS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Test only: runs while a wait is being registered (the lock held), for the review wait whose
+/// resume command it was set for, so a test can read the waits from another thread mid-way.
+#[cfg(test)]
+type RegisterHook = Option<(String, Box<dyn Fn() + Send>)>;
+
+#[cfg(test)]
+static REGISTER_HOOK: Mutex<RegisterHook> = Mutex::new(None);
+
+#[cfg(test)]
+fn register_hook(resume: Option<&str>) {
+    let hook = REGISTER_HOOK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((only, hook)) = hook.as_ref()
+        && Some(only.as_str()) == resume
+    {
+        hook();
+    }
+}
+
+/// What Ctrl-C says about the waits in progress, from one look at them.
+fn interrupt_messages() -> Vec<String> {
+    let waits = waits();
+    let mut lines: Vec<String> = waits
+        .reviews
+        .iter()
+        .map(|resume| {
+            format!(
+                "stopped while waiting for a review slot; the task is saved, continue it with `{resume}`"
+            )
+        })
+        .collect();
+    if waits.ordinary > 0 {
+        lines.push("stopped while waiting for a slot; nothing was created".to_owned());
+    }
+    lines
+}
 
 /// Removes this process's slot and ticket files (the real gates'): what Ctrl-C does before the
 /// process exits, here or in `task loop`'s own handler.
@@ -833,7 +884,7 @@ impl Slots<'_> {
         let name = ticket_name();
         let ticket = Owned::create(&queue.join(&name), self.me, &self.gate.registry)
             .with_context(|| format!("cannot write a ticket in {}", queue.display()))?;
-        let _waiting = Waiting::start();
+        let _waiting = Waiting::start(self.resume);
         let mut unreadable = HashMap::new();
         let mut shown: Option<String> = None;
         let mut waited = false;
@@ -869,19 +920,34 @@ impl Slots<'_> {
     }
 }
 
-/// Counts this thread as waiting while it lives.
-struct Waiting;
+/// Counts this thread as waiting while it lives, and a review's wait keeps its resume command
+/// for Ctrl-C's message.
+struct Waiting(Option<String>);
 
 impl Waiting {
-    fn start() -> Self {
-        WAITING.fetch_add(1, Ordering::SeqCst);
-        Waiting
+    fn start(resume: Option<&str>) -> Self {
+        let mut waits = waits();
+        #[cfg(test)]
+        register_hook(resume);
+        match resume {
+            Some(resume) => waits.reviews.push(resume.to_owned()),
+            None => waits.ordinary += 1,
+        }
+        Waiting(resume.map(str::to_owned))
     }
 }
 
 impl Drop for Waiting {
     fn drop(&mut self) {
-        WAITING.fetch_sub(1, Ordering::SeqCst);
+        let mut waits = waits();
+        match &self.0 {
+            Some(resume) => {
+                if let Some(at) = waits.reviews.iter().position(|r| r == resume) {
+                    waits.reviews.remove(at);
+                }
+            }
+            None => waits.ordinary -= 1,
+        }
     }
 }
 
@@ -892,8 +958,8 @@ fn catch_ctrl_c() {
     INSTALL.call_once(|| {
         let _ = ctrlc::set_handler(|| {
             release_all();
-            if WAITING.load(Ordering::SeqCst) > 0 {
-                crate::screen::eprintln("stopped while waiting for a slot; nothing was created");
+            for line in interrupt_messages() {
+                crate::screen::eprintln(&line);
             }
             std::process::exit(130);
         });
@@ -1056,4 +1122,43 @@ pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
         line.push_str(&format!("; waiting: {}", waiting.join(", ")));
     }
     line
+}
+
+#[cfg(test)]
+mod ctrl_c_tests {
+    use super::*;
+
+    /// Issue 785, review M-1 and S-2: Ctrl-C's read, made by another thread while a review wait
+    /// registers (after a sandbox wait ended), sees the saved task and never a wait with nothing
+    /// created; once the wait ends it sees no wait.
+    #[test]
+    fn a_review_wait_registering_is_never_seen_as_an_ordinary_one() {
+        let resume = "sbxm task resume --issue 785001";
+        drop(Waiting::start(None));
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&seen);
+        *REGISTER_HOOK.lock().unwrap() = Some((
+            resume.to_owned(),
+            Box::new(move || {
+                let log = Arc::clone(&log);
+                let reader = std::thread::spawn(move || {
+                    log.lock().unwrap().extend(interrupt_messages());
+                });
+                // Time for the reader to look, were the lock not held.
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                std::mem::forget(reader);
+            }),
+        ));
+        let waiting = Waiting::start(Some(resume));
+        *REGISTER_HOOK.lock().unwrap() = None;
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let lines = seen.lock().unwrap().clone();
+        assert!(lines.iter().any(|l| l.contains(resume)), "{lines:?}");
+        assert!(
+            !lines.iter().any(|l| l.contains("nothing was created")),
+            "{lines:?}"
+        );
+        drop(waiting);
+        assert!(!interrupt_messages().iter().any(|l| l.contains(resume)));
+    }
 }

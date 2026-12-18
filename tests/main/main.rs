@@ -89,6 +89,8 @@ mod review_slot;
 mod review_slot_callers;
 mod review_slot_commands;
 mod review_slot_config;
+#[cfg(unix)]
+mod review_slot_ctrl_c;
 mod review_slot_loop;
 mod review_slot_pr;
 mod review_slot_status;
