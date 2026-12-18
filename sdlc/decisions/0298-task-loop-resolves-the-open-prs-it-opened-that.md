@@ -1,4 +1,4 @@
-298. **`task loop` resolves the open PRs it opened that conflict with `main` (2026-11-05, the user's answers on issue
+298. **`task loop` resolves the open PRs it opened (what counts as opened by the loop: [373]) that conflict with `main` (2026-11-05, the user's answers on issue
 #432; uses [266], [280], [292], [293]):** each merge to `main` could leave other open PRs conflicting, and each then
 needed a hand merge (#404: 5 on 2026-11-03). (1) Conflicting only: a PR is resolved when GitHub reports `mergeable`
 `CONFLICTING` or `mergeStateStatus` `DIRTY`; a PR only `BEHIND` still merges (no branch protection on `main`), so it

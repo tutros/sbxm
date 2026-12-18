@@ -774,7 +774,11 @@ impl Record {
             notes: Vec::new(),
             sandboxes: Vec::new(),
             creating: None,
-            hooks: Value::Object(serde_json::Map::new()),
+            hooks: if run_by_loop() {
+                serde_json::json!({ crate::task::queue::LOOP_STARTED_HOOK: true })
+            } else {
+                Value::Object(serde_json::Map::new())
+            },
             sbxm_version: env!("CARGO_PKG_VERSION").to_owned(),
             config_hash: task.config_hash.to_owned(),
         }
