@@ -12,9 +12,10 @@ use common::task_fixture::{
 };
 use sbxm::backend::{FakeBackend, Location};
 use sbxm::github::fake::FakeGitHub;
-use sbxm::task::pipeline::{self, TaskEnv};
-use sbxm::task::queue::{LOOP_HOOK, LOOP_STARTED_HOOK, loop_prs};
-use sbxm::task::record::{self, ProcessProbe, Record, Stage, Status};
+use sbxm::task::finish::finish;
+use sbxm::task::pipeline::{self, Prepared, TaskEnv};
+use sbxm::task::queue::{LOOP_HOOK, LOOP_STARTED_HOOK, loop_prs, pr_number};
+use sbxm::task::record::{self, Process, ProcessProbe, Record, Stage, Status};
 use sbxm::task::resume;
 use serde_json::Value;
 
@@ -72,8 +73,17 @@ fn a_loop_started_issue_task_resumed_by_hand_keeps_the_mark_and_its_pr_counts() 
         pipeline::prepare(&ctx(&f, &source, &backend, &github), &issue_text(41)).unwrap()
     };
     assert!(started(&saved(&f, "issue-41")), "marked when first written");
+    // Left as a killed loop child leaves it: owned by child 88 of loop 77, both gone, saved to
+    // disk and read back, as a later hand command reads it.
     prepared.record.status = Status::Failed;
+    prepared.record.process = Some(Process::new(88, 5));
+    prepared.record.loop_owner = Some(Process::new(77, 5));
     record::write(&prepared.meta, &prepared.record).unwrap();
+    let saved_owner = saved(&f, "issue-41");
+    assert_eq!(saved_owner.loop_owner, Some(Process::new(77, 5)));
+    assert!(started(&saved_owner), "{:?}", saved_owner.hooks);
+    drop(prepared);
+    let mut prepared = Prepared::open(&f.env.base_dir(), "issue-41").unwrap();
 
     // The hand command: outside the loop's step, it takes the task over (`Record::take`).
     assert!(!record::run_by_loop());
@@ -99,13 +109,15 @@ fn a_loop_started_issue_task_resumed_by_hand_keeps_the_mark_and_its_pr_counts() 
     assert!(started(&rec), "{:?}", rec.hooks);
     assert!(rec.hooks.get(LOOP_HOOK).is_none(), "{:?}", rec.hooks);
     assert_eq!(rec.loop_owner, None, "taken by hand");
-    // Finished by hand: the PR is still the loop's.
-    rec.stage = Stage::Finished;
-    rec.pr = Some("https://github.com/o/r/pull/50".into());
-    record::write(&record::task_dir(&f.env.base_dir(), "issue-41"), &rec).unwrap();
+    // Finished by hand through the real finish: the PR is still the loop's.
+    let done = finish(&f.env.base_dir(), "issue-41", &FakeGitHub::default(), &Gone).unwrap();
+    rec = saved(&f, "issue-41");
+    assert_eq!(rec.stage, Stage::Finished);
+    assert!(started(&rec), "{:?}", rec.hooks);
+    assert!(rec.hooks.get(LOOP_HOOK).is_none(), "{:?}", rec.hooks);
     let prs = loop_prs(&f.env.base_dir(), "o/r").unwrap();
     assert_eq!(prs.len(), 1, "{prs:?}");
-    assert_eq!(prs[0].number, Some(50));
+    assert_eq!(prs[0].number, pr_number(&done.url));
 }
 
 /// Case 2: a queued spec job run in the loop's own process (`cloud_slots` unset) is marked.
