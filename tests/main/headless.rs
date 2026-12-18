@@ -355,11 +355,13 @@ fn high_effort_changes_nothing_for_claude() {
 }
 
 /// A cloud exec of a command that ignores TERM (S14 Q3, `sbx` 0.46.0): `timeout -v`'s TERM and
-/// KILL lines, then the cloud's stream error, exit 1. The error line is S14's captured text; the
-/// two `timeout` lines are coreutils' own wording, as above.
+/// KILL lines, then the cloud's stream error, exit 1. The error line is S14's captured text (from
+/// 0.46, unverified on 0.55, decision 362(5)); the two `timeout` lines are coreutils' own wording,
+/// as above.
 const CLOUD_STREAM_ERROR_AFTER_TIMEOUT: &str =
     include_str!("../../src/backend/fixtures/sbx-cloud-exec-stream-error-after-timeout.txt");
-/// The same stream error with no `timeout` line before it: the cloud stopped answering.
+/// The same stream error with no `timeout` line before it: the cloud stopped answering. The text
+/// is S14's capture from 0.46, unverified on 0.55 (decision 362(5)).
 const CLOUD_STREAM_ERROR: &str =
     include_str!("../../src/backend/fixtures/sbx-cloud-exec-stream-error.txt");
 

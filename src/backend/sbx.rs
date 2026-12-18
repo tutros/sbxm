@@ -1026,8 +1026,8 @@ fn cloud_policy_deny_args<'a>(sandbox: &'a str, host: &'a str) -> [&'a str; 6] {
 }
 
 /// The `allow_networks` of `sbx --cloud policy ls <sandbox> --json` (`sbx-cloud-policy-ls.json`,
-/// the 0.55.2 shape; 0.46's `allowNetworks` is gone); a missing or mistyped field is an error, so
-/// the strict check fails closed.
+/// the 0.55.2 shape, re-checked on 0.55.2, #769; 0.46's `allowNetworks` is gone); a missing or
+/// mistyped field is an error, so the strict check fails closed.
 fn parse_cloud_policy_ls(json: &str) -> Result<Vec<String>> {
     #[derive(Deserialize)]
     struct Ls {
@@ -1052,9 +1052,9 @@ fn parse_ls_detailed(json: &str) -> Result<Vec<SandboxDetail>> {
 }
 
 /// A local create mounts the workspace and names the skills store; a cloud create has neither (S14
-/// Q1; `--skills` is refused with `--cloud`, `sbx-cloud-create-skills-refused.txt`) and no
-/// template (decision 254), and always a TTL, deleting the sandbox when it runs out (decisions
-/// 259, 263).
+/// Q1; `--skills` is refused with `--cloud`, `sbx-cloud-create-skills-refused.txt`, re-checked on
+/// 0.55.2, #769) and no template (decision 254), and always a TTL, deleting the sandbox when it
+/// runs out (decisions 259, 263).
 fn create_args(spec: &CreateSpec, location: Location) -> Result<Vec<OsString>> {
     let mut args: Vec<OsString> = vec![
         "create".into(),
@@ -2556,7 +2556,7 @@ mod cloud_policy_tests {
     use crate::backend::Location;
 
     /// `sbx --cloud policy ls <name> --json`: the 0.46 capture's host in the account capture's
-    /// 0.55.2 shape; a sandbox's own list is not captured on 0.55.2 yet (milestone 6 slice 4).
+    /// 0.55.2 shape; it matches a per-sandbox capture on 0.55.2 (2026-12-18, #769).
     const CLOUD_POLICY_LS: &str = include_str!("fixtures/sbx-cloud-policy-ls.json");
     /// `sbx --cloud policy ls --json` (v0.55.2, 2026-12-09), the account default: nothing allowed.
     const CLOUD_POLICY_LS_GLOBAL: &str = include_str!("fixtures/sbx-cloud-policy-ls-global.json");

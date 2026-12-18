@@ -65,3 +65,16 @@ output is in `src/backend/fixtures/sbx-cloud-*`, unchanged.
   unavailable; retry the delete"); slice 3's fixture uses that text until a real one turns up.
 
 Spend: not measured; a small sandbox for about 4 minutes and a medium one for under a minute (**inferred**: cents).
+
+## Re-checked on 0.55.2 (2026-12-18, #769)
+
+Taken by hand on the host with `sbx` v0.55.2 (`08e84cf2`), `--cloud`. Each output is byte-identical to the fixture
+already in the repo, so no fixture file changed:
+
+1. `sbx --cloud create --name <name> --ttl 1h --on-timeout delete --cpus 2 --memory 4g --allow-network postman-echo.com --skills off shell`:
+   exit 1, nothing created; unchanged `sbx-cloud-create-skills-refused.txt`.
+2. The same without `--skills`, with `--cpus 3 --memory 5g`: exit 1, nothing created (`sbx --cloud ls --json` gave
+   `[]`); unchanged `sbx-cloud-create-shape-refused.txt`.
+3. A small `shell` sandbox created with `--allow-network postman-echo.com`, then `sbx --cloud policy ls <name> --json`:
+   `mode` `deny-all`, `allow_networks` `["postman-echo.com"]`, empty `deny_networks` and `http`; unchanged
+   `sbx-cloud-policy-ls.json`. The sandbox was removed after about 2 minutes; `sbx --cloud ls --json` gave `[]`.
