@@ -244,6 +244,7 @@ mod task_loop_review_force;
 mod task_loop_scheduled;
 mod task_loop_should_fix;
 mod task_loop_slot_stop;
+mod task_loop_started_mark;
 mod task_loop_stop_before_phase;
 mod task_loop_takeover_failure;
 mod task_loop_trial;

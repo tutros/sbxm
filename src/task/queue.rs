@@ -27,6 +27,22 @@ pub const PRIORITY_LABEL: &str = "priority:high";
 /// toward the loop's cap of PRs awaiting the user (decision 3).
 pub const LOOP_HOOK: &str = "task_loop";
 
+/// The key in a task record's `hooks` marking a task the loop started (decision 373): written
+/// when the record is created by a command the loop runs, and never removed, so a hand `task
+/// resume` or `task finish` keeps it. Unlike [`LOOP_HOOK`], it does not say the loop claimed the
+/// task for its finish, so `sbxm status` ignores it; the PR predicates accept either.
+pub const LOOP_STARTED_HOOK: &str = "task_loop_started";
+
+/// Whether `rec` carries `key` set to `true`.
+fn marked(rec: &Record, key: &str) -> bool {
+    rec.hooks.get(key) == Some(&serde_json::Value::Bool(true))
+}
+
+/// Whether the loop claimed or started this task (decision 373).
+fn loop_task(rec: &Record) -> bool {
+    marked(rec, LOOP_HOOK) || marked(rec, LOOP_STARTED_HOOK)
+}
+
 /// `<base>/.sbxm/task-loop.lock`: held while a loop runs (`task loop`), and read by `sbxm status`.
 pub fn lock_path(base_dir: &Path) -> std::path::PathBuf {
     base_dir.join(".sbxm").join("task-loop.lock")
@@ -198,11 +214,11 @@ pub enum Outcome {
     Held,
 }
 
-/// Whether this task's PR is one a loop opened: a loop finished it, and it didn't continue an open
+/// Whether this task's PR is one a loop opened: a loop started or finished it (decision 373), and it didn't continue an open
 /// PR (decision 169), whose finish only pushes to it (review M-3, repeat). A continued PR a loop
 /// did open still counts through the record of the task that opened it.
 pub fn opened_by_loop(rec: &Record) -> bool {
-    rec.continues.is_none() && rec.hooks.get(LOOP_HOOK) == Some(&serde_json::Value::Bool(true))
+    rec.continues.is_none() && loop_task(rec)
 }
 
 /// A PR a loop opened, as its task record names it.
@@ -226,9 +242,7 @@ pub fn loop_prs(base_dir: &Path, repo: &str) -> Result<Vec<LoopPr>> {
 /// Every PR a loop finished a task into for `repo`, as [`loop_prs`] finds them but with the PRs a
 /// loop task continued too (issue 530, answer 1(a)): those await the user's merge as well.
 pub fn loop_finished_prs(base_dir: &Path, repo: &str) -> Result<Vec<LoopPr>> {
-    prs_where(base_dir, repo, |rec| {
-        rec.hooks.get(LOOP_HOOK) == Some(&serde_json::Value::Bool(true))
-    })
+    prs_where(base_dir, repo, loop_task)
 }
 
 fn prs_where(base_dir: &Path, repo: &str, keep: fn(&Record) -> bool) -> Result<Vec<LoopPr>> {
