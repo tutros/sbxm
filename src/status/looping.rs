@@ -580,6 +580,41 @@ pub struct OpenPr {
     pub draft: bool,
     /// Whether GitHub's auto-merge is armed on it: one not armed waits on the user's merge.
     pub armed: bool,
+    /// What its head's runs say of a checkout that keeps failing (decision 374).
+    pub checkout: Checkout,
+}
+
+/// Whether a run on a PR's head failed at its checkout on every allowed attempt (decision 374).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checkout {
+    /// None did, or none is known to.
+    No,
+    /// One did: the loop left the PR to the user for that.
+    GaveUp,
+    /// The runs or a job list couldn't be read (the first line of the error), and no run was
+    /// found to have.
+    Unreadable(String),
+}
+
+/// What the runs of the head of PR `number` say of a checkout that keeps failing (decision 374).
+/// A read that fails is kept, unless another run is found to have exhausted its attempts.
+fn checkout_of(github: &dyn GitHubBackend, repo: &str, number: u32) -> Checkout {
+    let runs = github
+        .pr(repo, number)
+        .and_then(|pr| github.commit_runs(repo, &pr.head_oid));
+    let runs = match runs {
+        Ok(runs) => runs,
+        Err(e) => return Checkout::Unreadable(first_line(&e)),
+    };
+    let mut unread = None;
+    for run in &runs {
+        match crate::commands::task_loop::checkout_exhausted(github, repo, run) {
+            Ok(true) => return Checkout::GaveUp,
+            Ok(false) => {}
+            Err(e) => unread = unread.or_else(|| Some(first_line(&e))),
+        }
+    }
+    unread.map_or(Checkout::No, Checkout::Unreadable)
 }
 
 /// Each PR the task records under `base` name for `repo`, read as [`queue::loop_prs`] reads the
@@ -737,6 +772,7 @@ pub fn fetch_checking(
                     risk,
                     draft: state.draft,
                     armed: state.auto_merge,
+                    checkout: checkout_of(github, repo, number),
                 });
             }
         }
@@ -1268,6 +1304,16 @@ fn open_pr_lines(open: &Result<Vec<OpenPr>, String>, lines: &mut Vec<String>) {
                     crate::title::titled(&format!("#{}", pr.number), &pr.title),
                     pr.risk.word()
                 ));
+                match &pr.checkout {
+                    Checkout::No => {}
+                    Checkout::GaveUp => lines.push(format!(
+                        "      {}",
+                        crate::commands::task_loop::CHECKOUT_GAVE_UP
+                    )),
+                    Checkout::Unreadable(why) => {
+                        lines.push(format!("      checkout result unreadable ({why})"));
+                    }
+                }
             }
         }
     }

@@ -210,6 +210,7 @@ mod task_loop_adopt;
 mod task_loop_arm;
 mod task_loop_check;
 mod task_loop_check_fix;
+mod task_loop_checkout;
 mod task_loop_checks;
 mod task_loop_child;
 mod task_loop_child_env;

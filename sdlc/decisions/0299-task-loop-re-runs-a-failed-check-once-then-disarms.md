@@ -24,3 +24,4 @@ same run, but another run's second failure on it gets its own pause; a restarted
 it again. A pause that can't be written stops the loop.
 Polling inside the loop's pass for now; a push-based event bus is the direction once more than one machine or several
 cloud workers run at once, or polling delay costs real time (the user, 2026-11-06).
+A failure at a job's checkout step is not this path: see [374].

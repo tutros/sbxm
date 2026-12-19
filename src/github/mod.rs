@@ -219,6 +219,34 @@ pub struct JobLog {
     pub log: String,
 }
 
+/// One failed job of a workflow run and the steps that failed in it (decision 374).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedJob {
+    /// The job's name.
+    pub job: String,
+    /// The names of the steps marked failed, as GitHub shows them (`Run actions/checkout@v4`);
+    /// empty when no step is marked failed (a job that was lost or cancelled).
+    pub steps: Vec<String>,
+}
+
+impl FailedJob {
+    /// Whether the job failed in its checkout step and nowhere else: at least one step failed
+    /// and each is the `actions/checkout` action, at any version (`Run actions/checkout@v4`). A
+    /// step that only mentions checkout in its name, such as a test, doesn't count.
+    pub fn failed_at_checkout(&self) -> bool {
+        !self.steps.is_empty() && self.steps.iter().all(|s| is_checkout_step(s))
+    }
+}
+
+/// Whether a step's name is the checkout action's: `Run actions/checkout@<ref>` as GitHub names
+/// a step without a `name:`, or the bare `actions/checkout@<ref>`.
+fn is_checkout_step(name: &str) -> bool {
+    let name = name.trim();
+    let name = name.strip_prefix("Run ").unwrap_or(name);
+    name.strip_prefix("actions/checkout@")
+        .is_some_and(|r| !r.is_empty() && !r.contains(char::is_whitespace))
+}
+
 /// A merged pull request and when it merged, as `gh pr list --state merged --json
 /// number,mergedAt` lists it (issue 714).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,6 +331,9 @@ pub trait GitHubBackend: Send + Sync {
     /// of `gh run view <id> --log-failed`; a failed job that printed none has an empty log (issue
     /// 448).
     fn run_failed_log(&self, repo: &str, id: u64) -> Result<Vec<JobLog>>;
+    /// The failed jobs of run `id` at its latest attempt, each with the step it failed in (`gh
+    /// run view <id> --json jobs`), in the run's order (decision 374).
+    fn run_failed_steps(&self, repo: &str, id: u64) -> Result<Vec<FailedJob>>;
     /// The merge commit of PR `number` once GitHub merged it, a full commit id; `None` while it
     /// isn't merged (issue 442).
     fn pr_merge_commit(&self, repo: &str, number: u32) -> Result<Option<String>>;

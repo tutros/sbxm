@@ -26,3 +26,4 @@ prompt. (3) **By hand too:** `sbxm task fix --pr N --check-run <run-id>`, the lo
 With `--check-run` the worker's input is the log alone, not a review's must-fix findings (no review is read). Refused
 before anything is created when the run isn't listed among the runs of the PR's current head (`commit_runs`, so a
 run of an older head or of another repo), passed, or is still going, each naming what to pass.
+A failure at a job's checkout step never starts a log-fix: see [374].
