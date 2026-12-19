@@ -5,9 +5,9 @@ use std::sync::Mutex;
 use anyhow::{Result, anyhow};
 
 use super::{
-    CommitStatus, GitHubBackend, Issue, IssueRequest, IssueText, JobLog, LabelEvent, ListedPr,
-    Mergeable, MergedPr, PostedStatus, PrComment, PrFiles, PrInfo, PrMergeState, PrRequest,
-    PrState, RunStatus, WorkflowRun,
+    CommitStatus, FailedJob, GitHubBackend, Issue, IssueRequest, IssueText, JobLog, LabelEvent,
+    ListedPr, Mergeable, MergedPr, PostedStatus, PrComment, PrFiles, PrInfo, PrMergeState,
+    PrRequest, PrState, RunStatus, WorkflowRun,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +53,7 @@ pub enum GhCall {
     RunRerunFailed(String, u64),
     /// Repo, run id.
     RunFailedLog(String, u64),
+    RunFailedSteps(String, u64),
     PrMergeCommit(String, u32),
     PrFiles(String, u32),
     PrLabels(String, u32),
@@ -124,6 +125,8 @@ pub struct FakeGitHub {
     runs: Mutex<Vec<(String, Vec<WorkflowRun>)>>,
     /// What `run_failed_log` answers, by run; no failed jobs for a run not scripted.
     run_logs: Mutex<Vec<(u64, Vec<JobLog>)>>,
+    run_steps: Mutex<Vec<(u64, Vec<FailedJob>)>>,
+    run_steps_failure: Option<String>,
     /// What `pr_merge_commit` answers, by PR; not merged when not scripted.
     merge_commits: Mutex<Vec<(u32, String)>>,
     /// What `pr_files` answers, by PR; an error for a PR not scripted.
@@ -446,6 +449,24 @@ impl FakeGitHub {
 
     pub fn with_runs(self, sha: &str, runs: Vec<WorkflowRun>) -> Self {
         self.set_runs(sha, runs);
+        self
+    }
+
+    /// What `run_failed_steps` answers for run `id` from now on (none scripted: no failed job).
+    pub fn set_run_steps(&self, id: u64, jobs: Vec<FailedJob>) {
+        let mut all = self.run_steps.lock().unwrap();
+        all.retain(|(i, _)| *i != id);
+        all.push((id, jobs));
+    }
+
+    pub fn with_run_steps(self, id: u64, jobs: Vec<FailedJob>) -> Self {
+        self.set_run_steps(id, jobs);
+        self
+    }
+
+    /// Makes every `run_failed_steps` fail with `message`.
+    pub fn with_run_steps_failure(mut self, message: &str) -> Self {
+        self.run_steps_failure = Some(message.to_owned());
         self
     }
 
@@ -998,6 +1019,21 @@ impl GitHubBackend for FakeGitHub {
             }
         }
         Ok(())
+    }
+
+    fn run_failed_steps(&self, repo: &str, id: u64) -> Result<Vec<FailedJob>> {
+        self.record(GhCall::RunFailedSteps(repo.to_owned(), id))?;
+        if let Some(message) = &self.run_steps_failure {
+            return Err(anyhow!("{message}"));
+        }
+        Ok(self
+            .run_steps
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(i, _)| *i == id)
+            .map(|(_, jobs)| jobs.clone())
+            .unwrap_or_default())
     }
 
     fn run_failed_log(&self, repo: &str, id: u64) -> Result<Vec<JobLog>> {

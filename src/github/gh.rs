@@ -9,9 +9,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 
 use super::{
-    CommitStatus, GitHubBackend, Issue, IssueRequest, IssueText, JobLog, LabelEvent, ListedPr,
-    Mergeable, MergedPr, PostedStatus, PrComment, PrFile, PrFiles, PrInfo, PrMergeState, PrRequest,
-    PrState, RunStatus, WorkflowRun,
+    CommitStatus, FailedJob, GitHubBackend, Issue, IssueRequest, IssueText, JobLog, LabelEvent,
+    ListedPr, Mergeable, MergedPr, PostedStatus, PrComment, PrFile, PrFiles, PrInfo, PrMergeState,
+    PrRequest, PrState, RunStatus, WorkflowRun,
 };
 
 /// Runs `gh` with arguments and optional stdin, returning stdout.
@@ -356,6 +356,17 @@ struct RawJobs {
 
 #[derive(Deserialize)]
 struct RawJob {
+    name: String,
+    #[serde(default)]
+    status: Option<String>,
+    #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
+    steps: Vec<RawStep>,
+}
+
+#[derive(Deserialize)]
+struct RawStep {
     name: String,
     #[serde(default)]
     status: Option<String>,
@@ -1027,6 +1038,31 @@ impl GitHubBackend for GhBackend {
             None,
         )?;
         Ok(())
+    }
+
+    fn run_failed_steps(&self, repo: &str, id: u64) -> Result<Vec<FailedJob>> {
+        let id = id.to_string();
+        let raw: RawJobs = self.json(&strings(&[
+            "run", "view", &id, "--repo", repo, "--json", "jobs",
+        ]))?;
+        Ok(raw
+            .jobs
+            .into_iter()
+            .filter(|j| {
+                run_status(j.status.as_deref(), j.conclusion.as_deref()) == RunStatus::Failed
+            })
+            .map(|j| FailedJob {
+                job: j.name,
+                step: j
+                    .steps
+                    .into_iter()
+                    .find(|s| {
+                        run_status(s.status.as_deref(), s.conclusion.as_deref())
+                            == RunStatus::Failed
+                    })
+                    .map(|s| s.name),
+            })
+            .collect())
     }
 
     fn run_failed_log(&self, repo: &str, id: u64) -> Result<Vec<JobLog>> {

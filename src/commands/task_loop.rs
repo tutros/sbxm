@@ -40,7 +40,7 @@ use super::{
 use crate::backend::{Location, SandboxBackend};
 use crate::config::{GlobalConfig, Placement};
 use crate::disk;
-use crate::github::{GitHubBackend, Issue, Mergeable, PrState, RunStatus, WorkflowRun};
+use crate::github::{FailedJob, GitHubBackend, Issue, Mergeable, PrState, RunStatus, WorkflowRun};
 use crate::harness::Harness;
 use crate::notify::{self, Notification, Notifier, Shown};
 use crate::run::results::format_timestamp;
@@ -864,6 +864,9 @@ struct Loop<'a> {
     watched: Vec<Watched>,
     /// The runs whose failed jobs this run re-ran, so a lagging answer isn't re-run twice.
     reruns: HashSet<u64>,
+    /// When each run that failed at its checkout was last re-run, or first seen failed after an
+    /// earlier attempt (decision 374): the next re-run is 30 minutes later at the earliest.
+    checkout_reruns: HashMap<u64, u64>,
     /// The (PR, run) second failures already acted on: said once.
     failed_twice: HashSet<(u32, u64)>,
     /// The PRs a log-fix was tried for in this run (decision 300), whether or not it got as far
@@ -3448,14 +3451,44 @@ impl Loop<'_> {
             }
         };
         let mut failed = Vec::new();
+        let mut checkout_gave_up = Vec::new();
         let listed = !runs.is_empty();
         let mut over = listed;
         for run in runs {
             match run.status {
                 RunStatus::Passed => {}
                 RunStatus::Going => over = false,
-                RunStatus::Failed if run.attempt > 1 => failed.push(run),
                 RunStatus::Failed => {
+                    // A failure at the checkout step is a runner fault (decision 374).
+                    match self.github.run_failed_steps(&self.repo, run.id) {
+                        Ok(jobs) if checkout_only(&jobs) => {
+                            if !self.rerun_checkout(&run, what, out, warn)? {
+                                over = false;
+                            }
+                            if run.attempt >= CHECKOUT_ATTEMPTS {
+                                checkout_gave_up.push(run);
+                            }
+                            continue;
+                        }
+                        Ok(_) => {}
+                        Err(e) => {
+                            // Never a fix on a guess: read again at the next pass.
+                            over = false;
+                            self.warn_once(
+                                warn,
+                                format!(
+                                    "the failed jobs of {what}'s run {} can't be read ({e:#}); \
+                                     they are read again at the next pass",
+                                    run.url
+                                ),
+                            )?;
+                            continue;
+                        }
+                    }
+                    if run.attempt > 1 {
+                        failed.push(run);
+                        continue;
+                    }
                     over = false;
                     if self.reruns.contains(&run.id) {
                         continue;
@@ -3483,9 +3516,61 @@ impl Loop<'_> {
         }
         Ok(Some(RunsRead {
             failed,
+            checkout_gave_up,
             over,
             listed,
         }))
+    }
+
+    /// Re-runs the failed jobs of `run`, which failed at its checkout step only (decision 374),
+    /// at most once every [`CHECKOUT_SPACING`] seconds and up to [`CHECKOUT_ATTEMPTS`] attempts
+    /// in all. A run first seen after its first attempt (a restarted loop) waits that spacing
+    /// from now, as the last re-run's time isn't known. Returns whether the run is over for now:
+    /// `false` while a re-run is made or waited for.
+    fn rerun_checkout(
+        &mut self,
+        run: &WorkflowRun,
+        what: &str,
+        out: &mut dyn Write,
+        warn: &mut dyn Write,
+    ) -> Result<bool> {
+        if run.attempt >= CHECKOUT_ATTEMPTS {
+            return Ok(true);
+        }
+        let now = self.now();
+        let last = match self.checkout_reruns.get(&run.id) {
+            Some(last) => Some(*last),
+            None if run.attempt > 1 => {
+                self.checkout_reruns.insert(run.id, now);
+                Some(now)
+            }
+            None => None,
+        };
+        if last.is_some_and(|last| now < last + CHECKOUT_SPACING) {
+            return Ok(false);
+        }
+        match self.github.run_rerun_failed(&self.repo, run.id) {
+            Ok(()) => {
+                self.checkout_reruns.insert(run.id, now);
+                writeln!(
+                    out,
+                    "{what}: {} failed at its checkout step ({}), a runner fault; its failed \
+                     jobs are re-run (attempt {} of {CHECKOUT_ATTEMPTS})",
+                    run.workflow,
+                    run.url,
+                    run.attempt + 1
+                )?;
+            }
+            Err(e) => self.warn_once(
+                warn,
+                format!(
+                    "the failed jobs of {what}'s run {} could not be re-run ({e:#}); tried again \
+                     at the next pass",
+                    run.url
+                ),
+            )?,
+        }
+        Ok(false)
     }
 
     /// `main`'s side of the pass (decision 299, answer 4): the merge commits of the PRs this run
@@ -3543,6 +3628,16 @@ impl Loop<'_> {
             };
             for run in &read.failed {
                 self.pause(&commit, pr, run, out, warn)?;
+            }
+            // A checkout that keeps failing is no break of `main` (decision 374): said, no pause.
+            for run in &read.checkout_gave_up {
+                self.say_once(
+                    out,
+                    format!(
+                        "{what}: {} ({}): {CHECKOUT_GAVE_UP}; the loop is not paused",
+                        run.workflow, run.url
+                    ),
+                )?;
             }
             let acted = read
                 .failed
@@ -3721,6 +3816,7 @@ impl Loop<'_> {
             let Some(read) = self.read_runs(&head, &what, out, warn)? else {
                 continue;
             };
+            self.checkout_gave_up_pr(number, &head, armed, &read.checkout_gave_up, out, warn)?;
             // Each second failure once (review M-3): one already said doesn't hide a newer one.
             let new: Vec<WorkflowRun> = read
                 .failed
@@ -3840,6 +3936,70 @@ impl Loop<'_> {
                 };
                 self.log_row(&row, false, warn)?;
             }
+        }
+        Ok(())
+    }
+
+    /// A run of PR `number` that failed at its checkout on every allowed attempt (decision 374):
+    /// no log-fix, the PR disarmed if armed and left to the user, said once with a log row.
+    fn checkout_gave_up_pr(
+        &mut self,
+        number: u32,
+        head: &str,
+        armed: bool,
+        runs: &[WorkflowRun],
+        out: &mut dyn Write,
+        warn: &mut dyn Write,
+    ) -> Result<()> {
+        let mut armed = armed;
+        for run in runs {
+            if self.failed_twice.contains(&(number, run.id)) {
+                continue;
+            }
+            self.ci_left.insert((number, head.to_owned()));
+            if armed && let Err(e) = self.disarm(number, warn) {
+                self.warn_once(
+                    warn,
+                    format!(
+                        "auto-merge could not be disarmed on {pr_named}, whose {} keeps \
+                             failing at its checkout ({e:#}); tried again at the next pass",
+                        run.workflow,
+                        pr_named = self.pr_named(number)
+                    ),
+                )?;
+                return Ok(());
+            }
+            self.failed_twice.insert((number, run.id));
+            writeln!(
+                out,
+                "{pr_named} awaits you: its {} ({}): {CHECKOUT_GAVE_UP}{}",
+                run.workflow,
+                run.url,
+                if armed { "; auto-merge disarmed" } else { "" },
+                pr_named = self.pr_named(number)
+            )?;
+            let row = Row {
+                issue: number,
+                title: self.pr_row(number, format!("checks: {CHECKOUT_GAVE_UP}")),
+                size: None,
+                slot: None,
+                started: self.now(),
+                ready: None,
+                worker_s: None,
+                reviewer_s: None,
+                rounds: None,
+                must_fix: Vec::new(),
+                outcome: if armed {
+                    "auto-merge disarmed; awaits you"
+                } else {
+                    "awaits you"
+                }
+                .to_owned(),
+                stops: Vec::new(),
+                idle_before: None,
+            };
+            self.log_row(&row, false, warn)?;
+            armed = false;
         }
         Ok(())
     }
@@ -4051,10 +4211,28 @@ struct Watched {
 /// goes on watching (the user's answer on issue 442, 2026-11-05).
 const NO_RUNS_AFTER: u64 = 60 * 60;
 
+/// How many attempts a run that fails at its checkout gets in all (decision 374).
+const CHECKOUT_ATTEMPTS: u32 = 4;
+
+/// The least time between two re-runs of a run that failed at its checkout, in seconds.
+const CHECKOUT_SPACING: u64 = 30 * 60;
+
+/// Said once, in the log and in the PR's row, when a checkout failure outlasts its attempts.
+const CHECKOUT_GAVE_UP: &str = "checkout keeps failing: GitHub may be down";
+
+/// Whether every failed job of a run failed at its checkout step, so the run is a runner fault
+/// (decision 374). No failed job listed isn't one.
+fn checkout_only(jobs: &[FailedJob]) -> bool {
+    !jobs.is_empty() && jobs.iter().all(FailedJob::failed_at_checkout)
+}
+
 /// What one read of a commit's runs found.
 struct RunsRead {
     /// The runs that failed again after a re-run.
     failed: Vec<WorkflowRun>,
+    /// The runs that failed at their checkout on the last attempt (decision 374): never a fix
+    /// task, never a pause.
+    checkout_gave_up: Vec<WorkflowRun>,
     /// At least one run listed, none going and none just re-run. A commit with no runs listed
     /// isn't over: GitHub lists them some time after the push (review M-2), so its watch goes on.
     over: bool,
@@ -4559,6 +4737,7 @@ fn run_loop(
         armed: HashSet::new(),
         watched: Vec::new(),
         reruns: HashSet::new(),
+        checkout_reruns: HashMap::new(),
         failed_twice: HashSet::new(),
         log_fixed: HashSet::new(),
         disarmed_for_log_fix: HashSet::new(),

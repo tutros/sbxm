@@ -219,6 +219,25 @@ pub struct JobLog {
     pub log: String,
 }
 
+/// One failed job of a workflow run and the step it failed in (decision 374).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedJob {
+    /// The job's name.
+    pub job: String,
+    /// The name of the first step that failed, as GitHub shows it (`Run actions/checkout@v4`);
+    /// `None` when no step is marked failed (a job that was lost or cancelled).
+    pub step: Option<String>,
+}
+
+impl FailedJob {
+    /// Whether the job failed in its checkout step (`actions/checkout`).
+    pub fn failed_at_checkout(&self) -> bool {
+        self.step
+            .as_deref()
+            .is_some_and(|s| s.to_ascii_lowercase().contains("checkout"))
+    }
+}
+
 /// A merged pull request and when it merged, as `gh pr list --state merged --json
 /// number,mergedAt` lists it (issue 714).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,6 +322,9 @@ pub trait GitHubBackend: Send + Sync {
     /// of `gh run view <id> --log-failed`; a failed job that printed none has an empty log (issue
     /// 448).
     fn run_failed_log(&self, repo: &str, id: u64) -> Result<Vec<JobLog>>;
+    /// The failed jobs of run `id` at its latest attempt, each with the step it failed in (`gh
+    /// run view <id> --json jobs`), in the run's order (decision 374).
+    fn run_failed_steps(&self, repo: &str, id: u64) -> Result<Vec<FailedJob>>;
     /// The merge commit of PR `number` once GitHub merged it, a full commit id; `None` while it
     /// isn't merged (issue 442).
     fn pr_merge_commit(&self, repo: &str, number: u32) -> Result<Option<String>>;
