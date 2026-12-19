@@ -870,9 +870,13 @@ struct Loop<'a> {
     /// The runs whose exhausted checkout failure was reported on `main` (decision 374): once per
     /// run, whatever commit or watch entry found it.
     checkout_reported: HashSet<u64>,
-    /// The (PR, run) exhausted checkout failures whose PR is still to be disarmed: a disarm that
-    /// failed is tried again at the next pass, the report already made.
-    checkout_disarm_pending: HashSet<(u32, u64)>,
+    /// The (PR, run) exhausted checkout failures reported on the PR (decision 374), once each.
+    /// Apart from [`failed_twice`](Self::failed_twice): a run reported here that later fails in
+    /// its tests still takes the ordinary path.
+    checkout_pr_reported: HashSet<(u32, u64)>,
+    /// The PRs whose disarm for an exhausted checkout failed: tried again at the next pass for as
+    /// long as any exhausted checkout run is on the PR's head, whichever run it is.
+    checkout_disarm_pending: HashSet<u32>,
     /// The (PR, run) second failures already acted on: said once.
     failed_twice: HashSet<(u32, u64)>,
     /// The PRs a log-fix was tried for in this run (decision 300), whether or not it got as far
@@ -3960,9 +3964,9 @@ impl Loop<'_> {
     }
 
     /// The runs of PR `number` that failed at their checkout on every allowed attempt (decision
-    /// 374): no log-fix, the PR disarmed if armed (once for all of them, and tried again at the
-    /// next pass when it failed, the report made only once) and left to the user, said once per
-    /// run with a log row.
+    /// 374): no log-fix, the PR disarmed if armed and left to the user, each run said once with a
+    /// log row. The disarm is made once for the PR whenever a run is new or an earlier disarm
+    /// failed, and tried again at the next pass while any such run is still on the head.
     fn checkout_gave_up_pr(
         &mut self,
         number: u32,
@@ -3973,41 +3977,40 @@ impl Loop<'_> {
         warn: &mut dyn Write,
     ) -> Result<CheckoutDisarm> {
         let mut result = CheckoutDisarm::default();
-        for run in runs {
-            let key = (number, run.id);
-            let reported = self.failed_twice.contains(&key);
-            if reported && !self.checkout_disarm_pending.contains(&key) {
-                continue;
-            }
-            self.ci_left.insert((number, head.to_owned()));
-            if !armed || result.disarmed {
-                // Disarmed by the user, or by this pass already.
-                self.checkout_disarm_pending.remove(&key);
-            } else if !result.failed {
-                match self.disarm(number, warn) {
-                    Ok(()) => {
-                        result.disarmed = true;
-                        self.checkout_disarm_pending.remove(&key);
-                    }
-                    Err(e) => {
-                        result.failed = true;
-                        self.checkout_disarm_pending.insert(key);
-                        self.warn_once(
-                            warn,
-                            format!(
-                                "auto-merge could not be disarmed on {pr_named}, whose {} keeps \
-                                 failing at its checkout ({e:#}); tried again at the next pass",
-                                run.workflow,
-                                pr_named = self.pr_named(number)
-                            ),
-                        )?;
-                    }
+        if runs.is_empty() {
+            self.checkout_disarm_pending.remove(&number);
+            return Ok(result);
+        }
+        self.ci_left.insert((number, head.to_owned()));
+        let new: Vec<&WorkflowRun> = runs
+            .iter()
+            .filter(|run| !self.checkout_pr_reported.contains(&(number, run.id)))
+            .collect();
+        if !armed {
+            self.checkout_disarm_pending.remove(&number);
+        } else if !new.is_empty() || self.checkout_disarm_pending.contains(&number) {
+            match self.disarm(number, warn) {
+                Ok(()) => {
+                    result.disarmed = true;
+                    self.checkout_disarm_pending.remove(&number);
+                }
+                Err(e) => {
+                    result.failed = true;
+                    self.checkout_disarm_pending.insert(number);
+                    self.warn_once(
+                        warn,
+                        format!(
+                            "auto-merge could not be disarmed on {pr_named}, whose {} keeps \
+                             failing at its checkout ({e:#}); tried again at the next pass",
+                            runs[0].workflow,
+                            pr_named = self.pr_named(number)
+                        ),
+                    )?;
                 }
             }
-            if reported {
-                continue;
-            }
-            self.failed_twice.insert(key);
+        }
+        for run in new {
+            self.checkout_pr_reported.insert((number, run.id));
             let disarmed = if result.disarmed {
                 "; auto-merge disarmed"
             } else if result.failed {
@@ -4270,13 +4273,16 @@ struct CheckoutDisarm {
 }
 
 /// Whether `run` failed at its checkout on the last allowed attempt (decision 374): what the
-/// loop gives up on and `status` says. A job list that can't be read says no.
-pub fn checkout_exhausted(github: &dyn GitHubBackend, repo: &str, run: &WorkflowRun) -> bool {
-    run.status == RunStatus::Failed
-        && run.attempt >= CHECKOUT_ATTEMPTS
-        && github
-            .run_failed_steps(repo, run.id)
-            .is_ok_and(|jobs| checkout_only(&jobs))
+/// loop gives up on and `status` says. `Err` when its job list can't be read.
+pub fn checkout_exhausted(
+    github: &dyn GitHubBackend,
+    repo: &str,
+    run: &WorkflowRun,
+) -> Result<bool> {
+    if run.status != RunStatus::Failed || run.attempt < CHECKOUT_ATTEMPTS {
+        return Ok(false);
+    }
+    Ok(checkout_only(&github.run_failed_steps(repo, run.id)?))
 }
 
 /// Said once, in the log and in the PR's row, when a checkout failure outlasts its attempts.
@@ -4801,6 +4807,7 @@ fn run_loop(
         reruns: HashSet::new(),
         checkout_reruns: HashMap::new(),
         checkout_reported: HashSet::new(),
+        checkout_pr_reported: HashSet::new(),
         checkout_disarm_pending: HashSet::new(),
         failed_twice: HashSet::new(),
         log_fixed: HashSet::new(),

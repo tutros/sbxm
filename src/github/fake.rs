@@ -92,6 +92,8 @@ pub struct FakeGitHub {
     /// What `branch_head` answers, by branch.
     branch_heads: Mutex<Vec<(String, String)>>,
     disarm_failure: Option<String>,
+    /// How many of the first `pr_disarm_auto_merge` calls fail, with the message.
+    disarm_failures_first: Mutex<(u32, String)>,
     /// What `open_pr_for` searches: repo, PR, state. `pr_create` adds the PRs it opens.
     listed: Mutex<Vec<(String, ListedPr, PrState)>>,
     lookups: Mutex<usize>,
@@ -310,6 +312,12 @@ impl FakeGitHub {
 
     pub fn with_branch_head(self, branch: &str, head: &str) -> Self {
         self.set_branch_head(branch, head);
+        self
+    }
+
+    /// Only the first `pr_disarm_auto_merge` call fails (and is still recorded); later ones work.
+    pub fn failing_first_disarm(self, message: &str) -> Self {
+        *self.disarm_failures_first.lock().unwrap() = (1, message.to_owned());
         self
     }
 
@@ -708,6 +716,13 @@ impl GitHubBackend for FakeGitHub {
         self.record(GhCall::PrDisarmAutoMerge(repo.to_owned(), number))?;
         if let Some(message) = &self.disarm_failure {
             return Err(anyhow!("{message}"));
+        }
+        {
+            let mut first = self.disarm_failures_first.lock().unwrap();
+            if first.0 > 0 {
+                first.0 -= 1;
+                return Err(anyhow!("{}", first.1));
+            }
         }
         self.auto_merge.lock().unwrap().retain(|n| *n != number);
         Ok(())

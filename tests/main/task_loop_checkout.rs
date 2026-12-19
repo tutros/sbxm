@@ -793,8 +793,8 @@ fn a_restarted_loop_at_attempt_three_waits_half_an_hour_then_re_runs_once_and_gi
     no_log_fix(&script);
     assert_eq!(reruns(&gh), [7], "{}", ran.out);
     let counts = counts.borrow();
-    let first = counts.iter().position(|&n| n == 1).expect("a re-run");
-    assert!(first >= 2, "re-run too soon: {counts:?}");
+    // Ten-minute tasks: no re-run before 30 minutes after the first sighting, one at 30.
+    assert_eq!(counts[..4], [0, 0, 0, 1], "{counts:?}");
     assert_eq!(ran.out.matches(GAVE_UP).count(), 1, "{}", ran.out);
     assert_eq!(gh.commit_runs(REPO, OTHER).unwrap()[0].attempt, 4);
 }
@@ -838,4 +838,77 @@ fn a_failed_disarm_is_retried_with_one_give_up_report() {
     assert_eq!(ran.out.matches(GAVE_UP).count(), 1, "{}", ran.out);
     assert_eq!(f.log_text().matches(GAVE_UP).count(), 1);
     assert!(ran.warn.contains("unavailable"), "{}", ran.warn);
+}
+
+#[test]
+fn a_failed_disarm_is_retried_for_another_exhausted_run_when_the_first_recovered() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3, 4, 5, 6], &[101])
+        .with_auto_merge(101)
+        .failing_first_disarm("unavailable")
+        .with_runs(
+            OTHER,
+            vec![run(7, 4, RunStatus::Failed), run(8, 4, RunStatus::Failed)],
+        )
+        .with_run_steps(7, vec![at_checkout("pester")])
+        .with_run_steps(8, vec![at_checkout("lint")]);
+    let mut script = Script::new(&f.base(), &gh);
+    // Run 7 is re-run by hand and passes; run 8 stays failed.
+    script.after_run = Box::new(|_, gh| {
+        gh.set_runs(
+            OTHER,
+            vec![run(7, 5, RunStatus::Passed), run(8, 4, RunStatus::Failed)],
+        );
+    });
+
+    let ran = run_loop(&f, &script, &gh);
+
+    assert_eq!(disarms(&gh), [101, 101], "{}", ran.out);
+    assert!(!gh.pr_merge_state(REPO, 101).unwrap().auto_merge);
+    assert_eq!(ran.out.matches(GAVE_UP).count(), 2, "{}", ran.out);
+    assert_eq!(f.log_text().matches(GAVE_UP).count(), 2);
+}
+
+#[test]
+fn a_failed_disarm_is_retried_and_a_later_test_failure_gets_the_log_fix() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3, 4, 5, 6], &[101])
+        .with_auto_merge(101)
+        .failing_first_disarm("unavailable")
+        .with_runs(OTHER, vec![run(7, 4, RunStatus::Failed)])
+        .with_run_steps(7, vec![at_checkout("pester")]);
+    let mut script = Script::new(&f.base(), &gh);
+    // A manual attempt 5 fails in the tests.
+    script.after_run = Box::new(|_, gh| {
+        gh.set_runs(OTHER, vec![run(7, 5, RunStatus::Failed)]);
+        gh.set_run_steps(7, vec![at_tests("pester")]);
+    });
+
+    let ran = run_loop(&f, &script, &gh);
+
+    assert!(!gh.pr_merge_state(REPO, 101).unwrap().auto_merge);
+    let calls = script.calls.borrow();
+    assert_eq!(
+        calls.iter().filter(|c| *c == "log-fix 101 7").count(),
+        1,
+        "{calls:?} {}",
+        ran.out
+    );
+}
+
+#[test]
+fn status_says_when_the_job_list_of_a_failed_fourth_attempt_cannot_be_read() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3], &[101])
+        .with_runs(OTHER, vec![run(7, 4, RunStatus::Failed)])
+        .with_run_steps_failure("run jobs unavailable");
+
+    let text = status_text(&f, &gh);
+
+    assert!(text.contains("run jobs unavailable"), "{text}");
+    assert!(!text.contains(GAVE_UP), "{text}");
+    assert!(text.contains("#101"), "{text}");
 }
