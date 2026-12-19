@@ -580,6 +580,22 @@ pub struct OpenPr {
     pub draft: bool,
     /// Whether GitHub's auto-merge is armed on it: one not armed waits on the user's merge.
     pub armed: bool,
+    /// Whether a run on its head failed at its checkout on every allowed attempt (decision 374):
+    /// the loop left the PR to the user for that.
+    pub checkout_gave_up: bool,
+}
+
+/// Whether a run of the head of PR `number` is one the loop gave up on at its checkout (decision
+/// 374). What can't be read says no.
+fn checkout_gave_up(github: &dyn GitHubBackend, repo: &str, number: u32) -> bool {
+    let Ok(pr) = github.pr(repo, number) else {
+        return false;
+    };
+    github
+        .commit_runs(repo, &pr.head_oid)
+        .unwrap_or_default()
+        .iter()
+        .any(|run| crate::commands::task_loop::checkout_exhausted(github, repo, run))
 }
 
 /// Each PR the task records under `base` name for `repo`, read as [`queue::loop_prs`] reads the
@@ -737,6 +753,7 @@ pub fn fetch_checking(
                     risk,
                     draft: state.draft,
                     armed: state.auto_merge,
+                    checkout_gave_up: checkout_gave_up(github, repo, number),
                 });
             }
         }
@@ -1268,6 +1285,12 @@ fn open_pr_lines(open: &Result<Vec<OpenPr>, String>, lines: &mut Vec<String>) {
                     crate::title::titled(&format!("#{}", pr.number), &pr.title),
                     pr.risk.word()
                 ));
+                if pr.checkout_gave_up {
+                    lines.push(format!(
+                        "      {}",
+                        crate::commands::task_loop::CHECKOUT_GAVE_UP
+                    ));
+                }
             }
         }
     }

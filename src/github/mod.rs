@@ -219,23 +219,32 @@ pub struct JobLog {
     pub log: String,
 }
 
-/// One failed job of a workflow run and the step it failed in (decision 374).
+/// One failed job of a workflow run and the steps that failed in it (decision 374).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FailedJob {
     /// The job's name.
     pub job: String,
-    /// The name of the first step that failed, as GitHub shows it (`Run actions/checkout@v4`);
-    /// `None` when no step is marked failed (a job that was lost or cancelled).
-    pub step: Option<String>,
+    /// The names of the steps marked failed, as GitHub shows them (`Run actions/checkout@v4`);
+    /// empty when no step is marked failed (a job that was lost or cancelled).
+    pub steps: Vec<String>,
 }
 
 impl FailedJob {
-    /// Whether the job failed in its checkout step (`actions/checkout`).
+    /// Whether the job failed in its checkout step and nowhere else: at least one step failed
+    /// and each is the `actions/checkout` action, at any version (`Run actions/checkout@v4`). A
+    /// step that only mentions checkout in its name, such as a test, doesn't count.
     pub fn failed_at_checkout(&self) -> bool {
-        self.step
-            .as_deref()
-            .is_some_and(|s| s.to_ascii_lowercase().contains("checkout"))
+        !self.steps.is_empty() && self.steps.iter().all(|s| is_checkout_step(s))
     }
+}
+
+/// Whether a step's name is the checkout action's: `Run actions/checkout@<ref>` as GitHub names
+/// a step without a `name:`, or the bare `actions/checkout@<ref>`.
+fn is_checkout_step(name: &str) -> bool {
+    let name = name.trim();
+    let name = name.strip_prefix("Run ").unwrap_or(name);
+    name.strip_prefix("actions/checkout@")
+        .is_some_and(|r| !r.is_empty() && !r.contains(char::is_whitespace))
 }
 
 /// A merged pull request and when it merged, as `gh pr list --state merged --json

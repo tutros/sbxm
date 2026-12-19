@@ -18,6 +18,7 @@ use sbxm::commands::task_loop::{self, Env, Options, Steps};
 use sbxm::github::fake::{FakeGitHub, GhCall};
 use sbxm::github::gh::{GhBackend, GhRunner};
 use sbxm::github::{FailedJob, GitHubBackend, PrInfo, PrState, RunStatus, WorkflowRun};
+use sbxm::status::looping::{self, Lock, View};
 use sbxm::task::loop_pause::{self, State};
 use sbxm::task::record::{self, Kind, NewTask, Process, Record, ReviewResult, Stage, Status};
 use sbxm::task::risk::Level;
@@ -194,14 +195,14 @@ fn run(id: u64, attempt: u32, status: RunStatus) -> WorkflowRun {
 fn at_checkout(job: &str) -> FailedJob {
     FailedJob {
         job: job.into(),
-        step: Some("Run actions/checkout@v4".into()),
+        steps: vec!["Run actions/checkout@v4".into()],
     }
 }
 
 fn at_tests(job: &str) -> FailedJob {
     FailedJob {
         job: job.into(),
-        step: Some("Run cargo test".into()),
+        steps: vec!["Run cargo test".into()],
     }
 }
 
@@ -582,6 +583,259 @@ fn gh_names_the_step_each_failed_job_failed_in() {
 
     assert_eq!(jobs.len(), 2);
     assert!(jobs[0].failed_at_checkout());
-    assert_eq!(jobs[1].step.as_deref(), Some("Run clippy"));
+    assert_eq!(jobs[1].steps, ["Run clippy"]);
     assert!(!jobs[1].failed_at_checkout());
+}
+
+// --- Review of #792 ---
+
+fn jobs_with(steps: &[&str]) -> Vec<FailedJob> {
+    vec![FailedJob {
+        job: "pester".into(),
+        steps: steps.iter().map(|s| (*s).to_owned()).collect(),
+    }]
+}
+
+#[test]
+fn only_the_checkout_action_at_any_version_counts_as_a_checkout_step() {
+    for (steps, want) in [
+        (&["Run actions/checkout@v4"][..], true),
+        (&["Run actions/checkout@v6"][..], true),
+        (&["actions/checkout@v4"][..], true),
+        (&["Run cargo test task_loop_checkout"][..], false),
+        (&["Checkout the docs"][..], false),
+        (&["Run actions/checkout@v4", "Run cargo test"][..], false),
+        (&[][..], false),
+    ] {
+        let jobs = jobs_with(steps);
+        assert_eq!(jobs[0].failed_at_checkout(), want, "{steps:?}");
+    }
+}
+
+#[test]
+fn gh_reads_every_failed_step_of_a_job() {
+    let json = r#"{"jobs":[{"name":"pester","status":"completed","conclusion":"failure","steps":[
+        {"name":"Run actions/checkout@v4","status":"completed","conclusion":"failure"},
+        {"name":"Run tests","status":"completed","conclusion":"failure"}]}]}"#;
+    let gh = GhBackend::with_runner(Box::new(Scripted(json)));
+
+    let jobs = gh.run_failed_steps(REPO, 7).unwrap();
+
+    assert_eq!(jobs[0].steps, ["Run actions/checkout@v4", "Run tests"]);
+    assert!(!jobs[0].failed_at_checkout());
+}
+
+#[test]
+fn a_test_named_after_checkout_on_mains_tip_still_pauses() {
+    let f = fixture();
+    let gh = github(&[3], &[])
+        .with_runs(MAIN, vec![run(9, 2, RunStatus::Failed)])
+        .with_run_steps(9, jobs_with(&["Run cargo test task_loop_checkout"]));
+    let script = Script::new(&f.base(), &gh);
+
+    run_loop(&f, &script, &gh);
+
+    assert!(matches!(loop_pause::read(&f.base()), State::Set(_)));
+}
+
+#[test]
+fn a_job_failing_at_checkout_and_later_still_gets_the_log_fix() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3], &[101])
+        .with_runs(OTHER, vec![run(8, 2, RunStatus::Failed)])
+        .with_run_steps(8, jobs_with(&["Run actions/checkout@v4", "Run tests"]));
+    let script = Script::new(&f.base(), &gh);
+
+    run_loop(&f, &script, &gh);
+
+    assert!(script.calls.borrow().iter().any(|c| c == "log-fix 101 8"));
+}
+
+#[test]
+fn a_v6_checkout_failure_on_mains_tip_does_not_pause() {
+    let f = fixture();
+    let gh = github(&[3], &[])
+        .with_runs(MAIN, vec![run(9, 2, RunStatus::Failed)])
+        .with_run_steps(9, jobs_with(&["Run actions/checkout@v6"]));
+    let script = Script::new(&f.base(), &gh);
+
+    run_loop(&f, &script, &gh);
+
+    assert!(loop_pause::read(&f.base()) == State::None);
+}
+
+fn status_text(f: &Fixture, gh: &FakeGitHub) -> String {
+    let snapshot = looping::fetch(gh, &Ok(REPO.to_owned()), &f.base());
+    let view = View {
+        cloud_first: false,
+        dead: None,
+        next_check: None,
+        retro_due: None,
+        lock: Lock::Absent,
+        work: None,
+        snapshot: Some(snapshot),
+        pause: State::None,
+        jobs: Default::default(),
+    };
+    looping::render(&view, None)
+}
+
+#[test]
+fn status_shows_the_checkout_give_up_once_for_the_pr() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3], &[101])
+        .with_auto_merge(101)
+        .with_runs(OTHER, vec![run(7, 4, RunStatus::Failed)])
+        .with_run_steps(7, vec![at_checkout("pester")]);
+    let script = Script::new(&f.base(), &gh);
+    run_loop(&f, &script, &gh);
+
+    let text = status_text(&f, &gh);
+
+    assert_eq!(text.matches(GAVE_UP).count(), 1, "{text}");
+}
+
+#[test]
+fn status_shows_no_give_up_for_a_run_still_retrying_or_passing() {
+    for status_and_attempt in [(RunStatus::Failed, 3), (RunStatus::Passed, 4)] {
+        let f = fixture();
+        f.loop_pr(1);
+        let gh = github(&[3], &[101])
+            .with_runs(
+                OTHER,
+                vec![run(7, status_and_attempt.1, status_and_attempt.0)],
+            )
+            .with_run_steps(7, vec![at_checkout("pester")]);
+
+        let text = status_text(&f, &gh);
+
+        assert!(!text.contains(GAVE_UP), "{text}");
+    }
+}
+
+#[test]
+fn a_merge_commit_that_stays_main_s_tip_reports_the_give_up_once_in_the_screen_and_the_log() {
+    let f = fixture();
+    let gh = github(&[1, 2, 3, 4], &[]);
+    let mut script = Script::new(&f.base(), &gh);
+    script.after_run = Box::new(|issue, gh| {
+        if issue == 2 {
+            gh.set_merged(101, MERGE_1);
+            gh.set_branch_head("main", MERGE_1);
+            gh.set_runs(MERGE_1, vec![run(11, 4, RunStatus::Failed)]);
+            gh.set_run_steps(11, vec![at_checkout("pester")]);
+        }
+    });
+
+    let ran = run_loop(&f, &script, &gh);
+
+    assert!(loop_pause::read(&f.base()) == State::None, "{}", ran.out);
+    assert_eq!(ran.out.matches(GAVE_UP).count(), 1, "{}", ran.out);
+    let log = f.log_text();
+    assert_eq!(log.matches(GAVE_UP).count(), 1, "{log}");
+}
+
+#[test]
+fn the_tip_s_give_up_reaches_the_loop_log() {
+    let f = fixture();
+    let gh = github(&[3], &[])
+        .with_runs(MAIN, vec![run(9, 4, RunStatus::Failed)])
+        .with_run_steps(9, vec![at_checkout("pester")]);
+    let script = Script::new(&f.base(), &gh);
+
+    run_loop(&f, &script, &gh);
+
+    assert_eq!(f.log_text().matches(GAVE_UP).count(), 1);
+}
+
+#[test]
+fn a_separate_red_run_keeps_its_pause_without_a_contradicting_message() {
+    let f = fixture();
+    let gh = github(&[3], &[])
+        .with_runs(
+            MAIN,
+            vec![run(9, 4, RunStatus::Failed), run(10, 2, RunStatus::Failed)],
+        )
+        .with_run_steps(9, vec![at_checkout("pester")])
+        .with_run_steps(10, vec![at_tests("pester")]);
+    let script = Script::new(&f.base(), &gh);
+
+    let ran = run_loop(&f, &script, &gh);
+
+    let State::Set(pause) = loop_pause::read(&f.base()) else {
+        panic!("not paused: {}", ran.out);
+    };
+    assert_eq!(pause.run_id, 10);
+    assert!(!ran.out.contains("not paused"), "{}", ran.out);
+}
+
+#[test]
+fn a_restarted_loop_at_attempt_three_waits_half_an_hour_then_re_runs_once_and_gives_up() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3, 4, 5, 6, 7, 8, 9, 10], &[101])
+        .with_runs(OTHER, vec![run(7, 3, RunStatus::Failed)])
+        .with_run_steps(7, vec![at_checkout("pester")]);
+    let counts = RefCell::new(Vec::new());
+    let mut script = Script::new(&f.base(), &gh);
+    script.secs = HALF_HOUR / 3;
+    script.after_run = Box::new(|_, gh| {
+        counts.borrow_mut().push(reruns(gh).len());
+        let mut runs = gh.commit_runs(REPO, OTHER).unwrap();
+        runs[0].status = RunStatus::Failed;
+        gh.set_runs(OTHER, runs);
+    });
+
+    let ran = run_loop(&f, &script, &gh);
+
+    no_log_fix(&script);
+    assert_eq!(reruns(&gh), [7], "{}", ran.out);
+    let counts = counts.borrow();
+    let first = counts.iter().position(|&n| n == 1).expect("a re-run");
+    assert!(first >= 2, "re-run too soon: {counts:?}");
+    assert_eq!(ran.out.matches(GAVE_UP).count(), 1, "{}", ran.out);
+    assert_eq!(gh.commit_runs(REPO, OTHER).unwrap()[0].attempt, 4);
+}
+
+#[test]
+fn two_failing_workflows_disarm_the_pr_once_and_only_the_test_run_gets_a_fix() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3], &[101])
+        .with_auto_merge(101)
+        .with_runs(
+            OTHER,
+            vec![run(7, 4, RunStatus::Failed), run(8, 2, RunStatus::Failed)],
+        )
+        .with_run_steps(7, vec![at_checkout("pester")])
+        .with_run_steps(8, vec![at_tests("pester")]);
+    let script = Script::new(&f.base(), &gh);
+
+    run_loop(&f, &script, &gh);
+
+    assert_eq!(disarms(&gh), [101]);
+    let calls = script.calls.borrow();
+    assert!(calls.iter().any(|c| c == "log-fix 101 8"), "{calls:?}");
+    assert!(!calls.iter().any(|c| c == "log-fix 101 7"), "{calls:?}");
+}
+
+#[test]
+fn a_failed_disarm_is_retried_with_one_give_up_report() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3, 4, 5, 6], &[101])
+        .with_auto_merge(101)
+        .failing_disarm("unavailable")
+        .with_runs(OTHER, vec![run(7, 4, RunStatus::Failed)])
+        .with_run_steps(7, vec![at_checkout("pester")]);
+    let script = Script::new(&f.base(), &gh);
+
+    let ran = run_loop(&f, &script, &gh);
+
+    assert!(disarms(&gh).len() >= 2, "{:?}", disarms(&gh));
+    assert_eq!(ran.out.matches(GAVE_UP).count(), 1, "{}", ran.out);
+    assert_eq!(f.log_text().matches(GAVE_UP).count(), 1);
+    assert!(ran.warn.contains("unavailable"), "{}", ran.warn);
 }

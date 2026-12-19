@@ -1053,14 +1053,15 @@ impl GitHubBackend for GhBackend {
             })
             .map(|j| FailedJob {
                 job: j.name,
-                step: j
+                steps: j
                     .steps
                     .into_iter()
-                    .find(|s| {
+                    .filter(|s| {
                         run_status(s.status.as_deref(), s.conclusion.as_deref())
                             == RunStatus::Failed
                     })
-                    .map(|s| s.name),
+                    .map(|s| s.name)
+                    .collect(),
             })
             .collect())
     }

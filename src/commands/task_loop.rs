@@ -867,6 +867,12 @@ struct Loop<'a> {
     /// When each run that failed at its checkout was last re-run, or first seen failed after an
     /// earlier attempt (decision 374): the next re-run is 30 minutes later at the earliest.
     checkout_reruns: HashMap<u64, u64>,
+    /// The runs whose exhausted checkout failure was reported on `main` (decision 374): once per
+    /// run, whatever commit or watch entry found it.
+    checkout_reported: HashSet<u64>,
+    /// The (PR, run) exhausted checkout failures whose PR is still to be disarmed: a disarm that
+    /// failed is tried again at the next pass, the report already made.
+    checkout_disarm_pending: HashSet<(u32, u64)>,
     /// The (PR, run) second failures already acted on: said once.
     failed_twice: HashSet<(u32, u64)>,
     /// The PRs a log-fix was tried for in this run (decision 300), whether or not it got as far
@@ -3631,13 +3637,19 @@ impl Loop<'_> {
             }
             // A checkout that keeps failing is no break of `main` (decision 374): said, no pause.
             for run in &read.checkout_gave_up {
-                self.say_once(
-                    out,
-                    format!(
-                        "{what}: {} ({}): {CHECKOUT_GAVE_UP}; the loop is not paused",
+                if self.checkout_reported.insert(run.id) {
+                    let text = format!(
+                        "{what}: {} ({}): {CHECKOUT_GAVE_UP}; this run sets no pause",
                         run.workflow, run.url
-                    ),
-                )?;
+                    );
+                    writeln!(out, "{text}")?;
+                    if let Err(e) = queue::append_note(&self.log, &self.repo, &text) {
+                        self.warn_once(
+                            warn,
+                            format!("{e:#}; the loop goes on without that log note"),
+                        )?;
+                    }
+                }
             }
             let acted = read
                 .failed
@@ -3816,7 +3828,8 @@ impl Loop<'_> {
             let Some(read) = self.read_runs(&head, &what, out, warn)? else {
                 continue;
             };
-            self.checkout_gave_up_pr(number, &head, armed, &read.checkout_gave_up, out, warn)?;
+            let checkout =
+                self.checkout_gave_up_pr(number, &head, armed, &read.checkout_gave_up, out, warn)?;
             // Each second failure once (review M-3): one already said doesn't hide a newer one.
             let new: Vec<WorkflowRun> = read
                 .failed
@@ -3830,7 +3843,13 @@ impl Loop<'_> {
             // One log-fix per PR, ever (decision 300): tried before the PR is left to the user.
             let log_fix = !self.log_fixed.contains(&number) && !self.has_log_fix(number);
             if armed {
-                if let Err(e) = self.disarm(number, warn) {
+                // The checkout step above tried the disarm already, once for the PR this pass.
+                if checkout.failed {
+                    continue;
+                }
+                if !checkout.disarmed
+                    && let Err(e) = self.disarm(number, warn)
+                {
                     self.warn_once(
                         warn,
                         format!(
@@ -3940,8 +3959,10 @@ impl Loop<'_> {
         Ok(())
     }
 
-    /// A run of PR `number` that failed at its checkout on every allowed attempt (decision 374):
-    /// no log-fix, the PR disarmed if armed and left to the user, said once with a log row.
+    /// The runs of PR `number` that failed at their checkout on every allowed attempt (decision
+    /// 374): no log-fix, the PR disarmed if armed (once for all of them, and tried again at the
+    /// next pass when it failed, the report made only once) and left to the user, said once per
+    /// run with a log row.
     fn checkout_gave_up_pr(
         &mut self,
         number: u32,
@@ -3950,32 +3971,55 @@ impl Loop<'_> {
         runs: &[WorkflowRun],
         out: &mut dyn Write,
         warn: &mut dyn Write,
-    ) -> Result<()> {
-        let mut armed = armed;
+    ) -> Result<CheckoutDisarm> {
+        let mut result = CheckoutDisarm::default();
         for run in runs {
-            if self.failed_twice.contains(&(number, run.id)) {
+            let key = (number, run.id);
+            let reported = self.failed_twice.contains(&key);
+            if reported && !self.checkout_disarm_pending.contains(&key) {
                 continue;
             }
             self.ci_left.insert((number, head.to_owned()));
-            if armed && let Err(e) = self.disarm(number, warn) {
-                self.warn_once(
-                    warn,
-                    format!(
-                        "auto-merge could not be disarmed on {pr_named}, whose {} keeps \
-                             failing at its checkout ({e:#}); tried again at the next pass",
-                        run.workflow,
-                        pr_named = self.pr_named(number)
-                    ),
-                )?;
-                return Ok(());
+            if !armed || result.disarmed {
+                // Disarmed by the user, or by this pass already.
+                self.checkout_disarm_pending.remove(&key);
+            } else if !result.failed {
+                match self.disarm(number, warn) {
+                    Ok(()) => {
+                        result.disarmed = true;
+                        self.checkout_disarm_pending.remove(&key);
+                    }
+                    Err(e) => {
+                        result.failed = true;
+                        self.checkout_disarm_pending.insert(key);
+                        self.warn_once(
+                            warn,
+                            format!(
+                                "auto-merge could not be disarmed on {pr_named}, whose {} keeps \
+                                 failing at its checkout ({e:#}); tried again at the next pass",
+                                run.workflow,
+                                pr_named = self.pr_named(number)
+                            ),
+                        )?;
+                    }
+                }
             }
-            self.failed_twice.insert((number, run.id));
+            if reported {
+                continue;
+            }
+            self.failed_twice.insert(key);
+            let disarmed = if result.disarmed {
+                "; auto-merge disarmed"
+            } else if result.failed {
+                "; auto-merge could not be disarmed yet"
+            } else {
+                ""
+            };
             writeln!(
                 out,
-                "{pr_named} awaits you: its {} ({}): {CHECKOUT_GAVE_UP}{}",
+                "{pr_named} awaits you: its {} ({}): {CHECKOUT_GAVE_UP}{disarmed}",
                 run.workflow,
                 run.url,
-                if armed { "; auto-merge disarmed" } else { "" },
                 pr_named = self.pr_named(number)
             )?;
             let row = Row {
@@ -3989,7 +4033,7 @@ impl Loop<'_> {
                 reviewer_s: None,
                 rounds: None,
                 must_fix: Vec::new(),
-                outcome: if armed {
+                outcome: if result.disarmed {
                     "auto-merge disarmed; awaits you"
                 } else {
                     "awaits you"
@@ -3999,9 +4043,8 @@ impl Loop<'_> {
                 idle_before: None,
             };
             self.log_row(&row, false, warn)?;
-            armed = false;
         }
-        Ok(())
+        Ok(result)
     }
 
     /// Whether PR `number` had its log-fix (decision 300): a fix task of it whose folder holds
@@ -4217,8 +4260,27 @@ const CHECKOUT_ATTEMPTS: u32 = 4;
 /// The least time between two re-runs of a run that failed at its checkout, in seconds.
 const CHECKOUT_SPACING: u64 = 30 * 60;
 
+/// What [`Loop::checkout_gave_up_pr`] did about the PR's auto-merge in this pass.
+#[derive(Default)]
+struct CheckoutDisarm {
+    /// The PR was disarmed.
+    disarmed: bool,
+    /// The disarm failed: the pass leaves the PR to the next one.
+    failed: bool,
+}
+
+/// Whether `run` failed at its checkout on the last allowed attempt (decision 374): what the
+/// loop gives up on and `status` says. A job list that can't be read says no.
+pub fn checkout_exhausted(github: &dyn GitHubBackend, repo: &str, run: &WorkflowRun) -> bool {
+    run.status == RunStatus::Failed
+        && run.attempt >= CHECKOUT_ATTEMPTS
+        && github
+            .run_failed_steps(repo, run.id)
+            .is_ok_and(|jobs| checkout_only(&jobs))
+}
+
 /// Said once, in the log and in the PR's row, when a checkout failure outlasts its attempts.
-const CHECKOUT_GAVE_UP: &str = "checkout keeps failing: GitHub may be down";
+pub const CHECKOUT_GAVE_UP: &str = "checkout keeps failing: GitHub may be down";
 
 /// Whether every failed job of a run failed at its checkout step, so the run is a runner fault
 /// (decision 374). No failed job listed isn't one.
@@ -4738,6 +4800,8 @@ fn run_loop(
         watched: Vec::new(),
         reruns: HashSet::new(),
         checkout_reruns: HashMap::new(),
+        checkout_reported: HashSet::new(),
+        checkout_disarm_pending: HashSet::new(),
         failed_twice: HashSet::new(),
         log_fixed: HashSet::new(),
         disarmed_for_log_fix: HashSet::new(),
