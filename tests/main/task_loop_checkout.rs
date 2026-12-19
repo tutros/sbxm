@@ -912,3 +912,52 @@ fn status_says_when_the_job_list_of_a_failed_fourth_attempt_cannot_be_read() {
     assert!(!text.contains(GAVE_UP), "{text}");
     assert!(text.contains("#101"), "{text}");
 }
+
+#[test]
+fn a_failed_disarm_is_retried_after_one_pass_that_could_not_read_the_job_list() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3, 4, 5, 6], &[101])
+        .with_auto_merge(101)
+        .failing_first_disarm("unavailable")
+        .with_runs(OTHER, vec![run(77, 4, RunStatus::Failed)])
+        .with_run_steps(77, vec![at_checkout("pester")]);
+    let mut script = Script::new(&f.base(), &gh);
+    // The job list can't be read for the pass after the first task only.
+    script.after_run = Box::new(|issue, gh| match issue {
+        3 => gh.set_run_steps_failure(Some("jobs unavailable")),
+        _ => gh.set_run_steps_failure(None),
+    });
+
+    let ran = run_loop(&f, &script, &gh);
+
+    assert_eq!(disarms(&gh), [101, 101], "{}", ran.out);
+    assert!(!gh.pr_merge_state(REPO, 101).unwrap().auto_merge);
+    no_log_fix(&script);
+    assert_eq!(ran.out.matches(GAVE_UP).count(), 1, "{}", ran.out);
+    assert_eq!(f.log_text().matches(GAVE_UP).count(), 1);
+}
+
+#[test]
+fn a_failed_disarm_is_retried_after_a_manual_re_run_seen_going_then_failing_at_checkout() {
+    let f = fixture();
+    f.loop_pr(1);
+    let gh = github(&[3, 4, 5, 6], &[101])
+        .with_auto_merge(101)
+        .failing_first_disarm("unavailable")
+        .with_runs(OTHER, vec![run(77, 4, RunStatus::Failed)])
+        .with_run_steps(77, vec![at_checkout("pester")]);
+    let mut script = Script::new(&f.base(), &gh);
+    script.after_run = Box::new(|issue, gh| match issue {
+        3 => gh.set_runs(OTHER, vec![run(77, 5, RunStatus::Going)]),
+        _ => gh.set_runs(OTHER, vec![run(77, 5, RunStatus::Failed)]),
+    });
+
+    let ran = run_loop(&f, &script, &gh);
+
+    assert_eq!(disarms(&gh), [101, 101], "{}", ran.out);
+    assert!(!gh.pr_merge_state(REPO, 101).unwrap().auto_merge);
+    no_log_fix(&script);
+    assert_eq!(ran.out.matches(GAVE_UP).count(), 1, "{}", ran.out);
+    assert_eq!(f.log_text().matches(GAVE_UP).count(), 1);
+}

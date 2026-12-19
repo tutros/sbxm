@@ -874,9 +874,11 @@ struct Loop<'a> {
     /// Apart from [`failed_twice`](Self::failed_twice): a run reported here that later fails in
     /// its tests still takes the ordinary path.
     checkout_pr_reported: HashSet<(u32, u64)>,
-    /// The PRs whose disarm for an exhausted checkout failed: tried again at the next pass for as
-    /// long as any exhausted checkout run is on the PR's head, whichever run it is.
-    checkout_disarm_pending: HashSet<u32>,
+    /// The PRs whose disarm for an exhausted checkout failed, with the head it was for: tried
+    /// again at a later pass that confirms an exhausted checkout run on that head, whichever run
+    /// it is. Kept across a pass that confirms none (a job list that can't be read, a re-run
+    /// going); dropped only by a successful disarm, a PR seen unarmed or a new head.
+    checkout_disarm_pending: HashMap<u32, String>,
     /// The (PR, run) second failures already acted on: said once.
     failed_twice: HashSet<(u32, u64)>,
     /// The PRs a log-fix was tried for in this run (decision 300), whether or not it got as far
@@ -3977,8 +3979,16 @@ impl Loop<'_> {
         warn: &mut dyn Write,
     ) -> Result<CheckoutDisarm> {
         let mut result = CheckoutDisarm::default();
-        if runs.is_empty() {
+        // The pending disarm ends here, and only here, unless the disarm below ends it.
+        if !armed
+            || self
+                .checkout_disarm_pending
+                .get(&number)
+                .is_some_and(|pending| pending != head)
+        {
             self.checkout_disarm_pending.remove(&number);
+        }
+        if runs.is_empty() {
             return Ok(result);
         }
         self.ci_left.insert((number, head.to_owned()));
@@ -3986,9 +3996,7 @@ impl Loop<'_> {
             .iter()
             .filter(|run| !self.checkout_pr_reported.contains(&(number, run.id)))
             .collect();
-        if !armed {
-            self.checkout_disarm_pending.remove(&number);
-        } else if !new.is_empty() || self.checkout_disarm_pending.contains(&number) {
+        if armed && (!new.is_empty() || self.checkout_disarm_pending.contains_key(&number)) {
             match self.disarm(number, warn) {
                 Ok(()) => {
                     result.disarmed = true;
@@ -3996,7 +4004,7 @@ impl Loop<'_> {
                 }
                 Err(e) => {
                     result.failed = true;
-                    self.checkout_disarm_pending.insert(number);
+                    self.checkout_disarm_pending.insert(number, head.to_owned());
                     self.warn_once(
                         warn,
                         format!(
@@ -4808,7 +4816,7 @@ fn run_loop(
         checkout_reruns: HashMap::new(),
         checkout_reported: HashSet::new(),
         checkout_pr_reported: HashSet::new(),
-        checkout_disarm_pending: HashSet::new(),
+        checkout_disarm_pending: HashMap::new(),
         failed_twice: HashSet::new(),
         log_fixed: HashSet::new(),
         disarmed_for_log_fix: HashSet::new(),

@@ -128,7 +128,7 @@ pub struct FakeGitHub {
     /// What `run_failed_log` answers, by run; no failed jobs for a run not scripted.
     run_logs: Mutex<Vec<(u64, Vec<JobLog>)>>,
     run_steps: Mutex<Vec<(u64, Vec<FailedJob>)>>,
-    run_steps_failure: Option<String>,
+    run_steps_failure: Mutex<Option<String>>,
     /// What `pr_merge_commit` answers, by PR; not merged when not scripted.
     merge_commits: Mutex<Vec<(u32, String)>>,
     /// What `pr_files` answers, by PR; an error for a PR not scripted.
@@ -473,9 +473,14 @@ impl FakeGitHub {
     }
 
     /// Makes every `run_failed_steps` fail with `message`.
-    pub fn with_run_steps_failure(mut self, message: &str) -> Self {
-        self.run_steps_failure = Some(message.to_owned());
+    pub fn with_run_steps_failure(self, message: &str) -> Self {
+        self.set_run_steps_failure(Some(message));
         self
+    }
+
+    /// Starts (`Some`) or ends (`None`) the failure of `run_failed_steps`.
+    pub fn set_run_steps_failure(&self, message: Option<&str>) {
+        *self.run_steps_failure.lock().unwrap() = message.map(str::to_owned);
     }
 
     /// What `run_failed_log` answers for run `id`.
@@ -1038,7 +1043,7 @@ impl GitHubBackend for FakeGitHub {
 
     fn run_failed_steps(&self, repo: &str, id: u64) -> Result<Vec<FailedJob>> {
         self.record(GhCall::RunFailedSteps(repo.to_owned(), id))?;
-        if let Some(message) = &self.run_steps_failure {
+        if let Some(message) = &*self.run_steps_failure.lock().unwrap() {
             return Err(anyhow!("{message}"));
         }
         Ok(self
