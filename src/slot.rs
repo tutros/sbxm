@@ -1137,21 +1137,35 @@ mod ctrl_c_tests {
         drop(Waiting::start(None));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
+        let blocked = Arc::new(Mutex::new(None));
+        let blocked_in = Arc::clone(&blocked);
+        let reader: Arc<Mutex<Option<std::thread::JoinHandle<()>>>> = Arc::default();
+        let reader_in = Arc::clone(&reader);
         *REGISTER_HOOK.lock().unwrap() = Some((
             resume.to_owned(),
             Box::new(move || {
                 let log = Arc::clone(&log);
-                let reader = std::thread::spawn(move || {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let handle = std::thread::spawn(move || {
+                    // The reader's first look at the lock, made while registration holds it.
+                    let wait_blocked =
+                        matches!(WAITS.try_lock(), Err(std::sync::TryLockError::WouldBlock));
+                    tx.send(wait_blocked).unwrap();
                     log.lock().unwrap().extend(interrupt_messages());
                 });
-                // Time for the reader to look, were the lock not held.
-                std::thread::sleep(std::time::Duration::from_millis(200));
-                std::mem::forget(reader);
+                *reader_in.lock().unwrap() = Some(handle);
+                *blocked_in.lock().unwrap() = rx.recv().ok();
             }),
         ));
         let waiting = Waiting::start(Some(resume));
         *REGISTER_HOOK.lock().unwrap() = None;
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        let handle = reader.lock().unwrap().take().expect("the hook ran");
+        handle.join().unwrap();
+        assert_eq!(
+            *blocked.lock().unwrap(),
+            Some(true),
+            "the reader's try_lock must meet the lock registration holds"
+        );
         let lines = seen.lock().unwrap().clone();
         assert!(lines.iter().any(|l| l.contains(resume)), "{lines:?}");
         assert!(
