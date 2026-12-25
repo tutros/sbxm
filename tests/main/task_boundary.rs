@@ -215,13 +215,13 @@ fn tokens(text: &str) -> Vec<(String, usize)> {
                 continue;
             }
             let mut token = c.to_string();
-            // `r#name` is the name `r#` only lets be written.
+            // `r#name` stays one token, so it is never taken for a keyword ([`name_of`] reads it).
             let mut ahead = chars.clone();
             if c == 'r' && ahead.next() == Some('#') && ahead.peek().is_some_and(word) {
                 chars = ahead;
-                token.clear();
+                token.push('#');
             }
-            if token.is_empty() || word(&c) {
+            if word(&c) {
                 while let Some(next) = chars.next_if(word) {
                     token.push(next);
                 }
@@ -232,6 +232,11 @@ fn tokens(text: &str) -> Vec<(String, usize)> {
         }
     }
     tokens
+}
+
+/// The name a token stands for: `r#` only lets it be written.
+fn name_of(token: &str) -> String {
+    token.strip_prefix("r#").unwrap_or(token).to_owned()
 }
 
 fn token(tokens: &[(String, usize)], at: usize) -> Option<&str> {
@@ -264,7 +269,7 @@ fn tree(
         }
         Some(name) => {
             let mut path = prefix.to_vec();
-            path.push(name.to_owned());
+            path.push(name_of(name));
             if token(tokens, at + 1) == Some("::") {
                 return tree(tokens, at + 2, &path, paths);
             }
@@ -319,7 +324,7 @@ fn crate_paths(file: &Path, text: &str) -> Vec<(usize, Vec<String>)> {
             "{" => {
                 depth += 1;
                 if i >= 2 && tokens[i - 2].0 == "mod" {
-                    inline.push((tokens[i - 1].0.clone(), depth));
+                    inline.push((name_of(&tokens[i - 1].0), depth));
                 }
                 None
             }
@@ -333,7 +338,7 @@ fn crate_paths(file: &Path, text: &str) -> Vec<(usize, Vec<String>)> {
             "mod" => {
                 let public = i > 0 && tokens[i - 1].0 == "pub";
                 if !public && token(&tokens, i + 2) == Some(";") {
-                    here.push(tokens[i + 1].0.clone());
+                    here.push(name_of(&tokens[i + 1].0));
                     found.push((*line, here.clone()));
                 }
                 None
@@ -548,6 +553,17 @@ fn task_boundary_resolves_super_from_the_files_module() {
                   use super::status;\n";
     assert_eq!(naming_factory_in(new, inline), [3, 5]);
     assert_eq!(naming_factory_in(&["slot.rs"], "use super::run;\n"), [1]);
+    // A raw name spelled like a keyword is no keyword: `inner` still ends at its brace.
+    let raw = "pub mod inner {\n    pub fn identity(r#use: u8) -> u8 {\n        r#use\n    }\n}\n";
+    assert_eq!(
+        naming_factory_in(new, &format!("{raw}pub use super::task_loop;\n")),
+        [6]
+    );
+    assert!(naming_factory_in(new, &format!("{raw}pub use super::new;\n")).is_empty());
+    assert_eq!(
+        naming_factory_in(&["commands", "mod.rs"], "mod r#run;\n"),
+        [1]
+    );
     assert!(naming_factory_in(&["backend", "sbx.rs"], "use super::run;\n").is_empty());
 }
 
