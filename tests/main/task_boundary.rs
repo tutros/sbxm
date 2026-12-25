@@ -115,7 +115,8 @@ fn offending(
 
 /// The code of each line of `text`. The whole file is read as one, so a comment (`//`, a nested
 /// `/* */`) or a literal (a string, raw string or char, over any number of lines) leaves only its
-/// line breaks; a literal becomes `""` where it starts.
+/// line breaks; a literal becomes `""` where it starts, and a comment a space, so the words
+/// around it stay apart.
 fn code_lines(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut code = String::new();
@@ -123,9 +124,7 @@ fn code_lines(text: &str) -> Vec<String> {
     while i < chars.len() {
         match skipped(&chars, i) {
             Some((end, literal)) => {
-                if literal {
-                    code.push_str("\"\"");
-                }
+                code.push_str(if literal { "\"\"" } else { " " });
                 code.extend(chars[i..end].iter().filter(|c| **c == '\n'));
                 i = end;
             }
@@ -142,7 +141,10 @@ fn code_lines(text: &str) -> Vec<String> {
 /// literal. `None` for anything else (a lifetime's `'` included).
 fn skipped(chars: &[char], at: usize) -> Option<(usize, bool)> {
     let get = |i: usize| chars.get(i).copied();
-    let after_ident = at > 0 && (chars[at - 1].is_alphanumeric() || chars[at - 1] == '_');
+    let in_ident = |i: usize| chars[i].is_alphanumeric() || chars[i] == '_';
+    // The `b` of `br"` and the `c` of `cr"` are part of the raw string's opening.
+    let prefixed = at > 0 && matches!(chars[at - 1], 'b' | 'c') && !(at > 1 && in_ident(at - 2));
+    let after_ident = at > 0 && in_ident(at - 1) && !prefixed;
     let find = |from: usize, close: &dyn Fn(usize) -> bool| {
         (from..chars.len())
             .find(|i| close(*i))
@@ -213,7 +215,13 @@ fn tokens(text: &str) -> Vec<(String, usize)> {
                 continue;
             }
             let mut token = c.to_string();
-            if word(&c) {
+            // `r#name` is the name `r#` only lets be written.
+            let mut ahead = chars.clone();
+            if c == 'r' && ahead.next() == Some('#') && ahead.peek().is_some_and(word) {
+                chars = ahead;
+                token.clear();
+            }
+            if token.is_empty() || word(&c) {
                 while let Some(next) = chars.next_if(word) {
                     token.push(next);
                 }
@@ -596,6 +604,27 @@ fn task_boundary_flags_a_glob_or_alias_of_a_parent_of_factory_modules() {
                    use crate::commands;\nuse crate::commands::new as create;\n\
                    use std::fmt::*;\n";
     assert!(naming_factory_in(new, allowed).is_empty());
+}
+
+/// Review S-1: other spellings of the same code.
+#[test]
+fn task_boundary_reads_comments_raw_names_and_raw_byte_strings_as_rust_does() {
+    for text in [
+        "use/* note */crate::task;\n",
+        "use crate::/* note */task;\n",
+        "pub use crate::r#task as jobs;\n",
+        "let a = br\"x\\\"; use crate::task;\n",
+        "let a = cr\"x\\\"; use crate::task;\n",
+    ] {
+        assert_eq!(naming_task(text), [1], "{text}");
+    }
+    assert_eq!(
+        naming_factory_in(&["slot.rs"], "pub use crate::r#run as jobs;\n"),
+        [1]
+    );
+    let text = "use/* crate::task */std::fs;\nuse crate::r#runner;\n\
+                let a = br#\"a \"quoted\" crate::task::x\"#;\n";
+    assert!(naming_factory_in(&["slot.rs"], text).is_empty());
 }
 
 #[test]
