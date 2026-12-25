@@ -1,18 +1,41 @@
-//! Issue 539: the dependency between `sbxm task` and the sandbox side runs one way, task ->
-//! sandbox. No sandbox-side source file names `crate::task`; what both sides need lives in
-//! `src/shared/`, and the task side (or a top-level command) hands in anything else.
+//! Issues 539 and 800: the dependency between the software factory and the sandbox side runs one
+//! way, factory -> sandbox. No sandbox-side source file names a factory module; what both sides
+//! need lives in `src/shared/` (or `src/backend/`), and `src/main.rs` or the factory side hands
+//! in anything else.
 
 use std::path::{Path, PathBuf};
 
-/// The sandbox side: these folders (every `.rs` file under them) and files, from `src/`.
-const SANDBOX_DIRS: [&str; 4] = ["backend", "run", "eval", "github"];
-const SANDBOX_FILES: [&str; 5] = [
-    "slot.rs",
-    "template.rs",
-    "commands/template_build.rs",
-    "commands/run.rs",
-    "commands/run_review.rs",
-];
+/// The factory's top-level modules under `src/`: a folder or a file each.
+const FACTORY_MODULES: [&str; 7] = ["task", "run", "eval", "github", "status", "title", "notify"];
+/// The factory's commands under `src/commands/`, besides every `task_*` one.
+const FACTORY_COMMANDS: [&str; 5] = ["run", "run_init", "run_review", "run_show", "status"];
+/// The files that name both sides until milestone 7 splits them: not checked.
+const WIRING: [&str; 3] = ["main.rs", "cli.rs", "lib.rs"];
+
+/// Whether the module at `path` (from the crate's root) is the factory's, or inside it.
+fn is_factory<S: AsRef<str>>(path: &[S]) -> bool {
+    let mut parts = path.iter().map(AsRef::as_ref);
+    match parts.next() {
+        Some("commands") => parts
+            .next()
+            .is_some_and(|c| c.starts_with("task_") || FACTORY_COMMANDS.contains(&c)),
+        Some(first) => FACTORY_MODULES.contains(&first),
+        None => false,
+    }
+}
+
+/// The module path of the source file at `file`, from `src/`.
+fn module_of(file: &Path) -> Vec<String> {
+    let mut module: Vec<String> = file
+        .with_extension("")
+        .iter()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    if module.last().is_some_and(|last| last == "mod") {
+        module.pop();
+    }
+    module
+}
 
 fn src() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
@@ -29,20 +52,41 @@ fn rust_files_under(dir: &Path, files: &mut Vec<PathBuf>) {
     }
 }
 
-fn sandbox_side() -> Vec<PathBuf> {
-    let src = src();
+/// Every `.rs` file under `src` that is neither the factory's nor wiring, so a new file is
+/// checked without anyone listing it.
+fn sandbox_side_of(src: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    for dir in SANDBOX_DIRS {
-        rust_files_under(&src.join(dir), &mut files);
-    }
-    for file in SANDBOX_FILES {
-        files.push(
-            file.split('/')
-                .fold(src.clone(), |path, part| path.join(part)),
-        );
-    }
+    rust_files_under(src, &mut files);
+    files.retain(|path| {
+        let file = path.strip_prefix(src).unwrap();
+        !WIRING.iter().any(|w| file == Path::new(w)) && !is_factory(&module_of(file))
+    });
     files.sort();
     files
+}
+
+fn sandbox_side() -> Vec<PathBuf> {
+    sandbox_side_of(&src())
+}
+
+/// `module:line` for each line of `files` (under `src`) that `naming` finds in its code.
+fn offending(
+    src: &Path,
+    files: &[PathBuf],
+    naming: impl Fn(&Path, &str) -> Vec<usize>,
+) -> Vec<String> {
+    files
+        .iter()
+        .flat_map(|path| {
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+            let file = path.strip_prefix(src).unwrap();
+            let shown = module_of(file).join("::");
+            naming(file, &text)
+                .into_iter()
+                .map(move |line| format!("{shown}:{line}"))
+        })
+        .collect()
 }
 
 /// The code of each line of `text`. The whole file is read as one, so a comment (`//`, a nested
@@ -134,122 +178,284 @@ fn block_comment_end(chars: &[char], at: usize) -> usize {
     chars.len()
 }
 
-/// `line` with each run of whitespace made one space, and none around `::`, `{`, `}` and `,`,
-/// so `crate :: task` reads as `crate::task` while `task as tasks` keeps its words apart.
-fn normalized(line: &str) -> String {
-    let spaced = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out = String::new();
-    for part in spaced.split(' ') {
-        let joins = |c: Option<char>| matches!(c, Some(':' | '{' | '}' | ','));
-        if !out.is_empty() && !joins(out.chars().last()) && !joins(part.chars().next()) {
-            out.push(' ');
+/// The names, `::`s and other characters of `text`'s code, each with its line (1-based).
+fn tokens(text: &str) -> Vec<(String, usize)> {
+    let word = |c: &char| c.is_alphanumeric() || *c == '_';
+    let mut tokens = Vec::new();
+    for (i, line) in code_lines(text).iter().enumerate() {
+        let mut chars = line.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c.is_whitespace() {
+                continue;
+            }
+            let mut token = c.to_string();
+            if word(&c) {
+                while let Some(next) = chars.next_if(word) {
+                    token.push(next);
+                }
+            } else if c == ':' && chars.next_if_eq(&':').is_some() {
+                token.push(':');
+            }
+            tokens.push((token, i + 1));
         }
-        out.push_str(part);
     }
-    out
+    tokens
 }
 
-/// Whether `line` has the path `crate::task` itself, not a longer name (`crate::tasks`).
-fn names_task_path(line: &str) -> bool {
-    line.match_indices("crate::task").any(|(at, path)| {
-        line[at + path.len()..]
-            .chars()
-            .next()
-            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
-    })
+fn token(tokens: &[(String, usize)], at: usize) -> Option<&str> {
+    tokens.get(at).map(|(token, _)| token.as_str())
 }
 
-/// Whether `group`, the inside of a `crate::{...}` import, names `task` at its top.
-fn group_names_task(group: &str) -> bool {
+/// Reads the path or `{..}` group at `at` into `paths`, each after `prefix` (`a::{b, c::d}` gives
+/// `a::b` and `a::c::d`); returns the index past it.
+fn tree(
+    tokens: &[(String, usize)],
+    at: usize,
+    prefix: &[String],
+    paths: &mut Vec<Vec<String>>,
+) -> usize {
+    match token(tokens, at) {
+        None => at,
+        Some("{") => {
+            let mut i = at + 1;
+            while !matches!(token(tokens, i), None | Some("}")) {
+                i = tree(tokens, i, prefix, paths);
+                // An `as` alias is left out: the path is what counts.
+                while !matches!(token(tokens, i), None | Some("}" | ",")) {
+                    i += 1;
+                }
+                if token(tokens, i) == Some(",") {
+                    i += 1;
+                }
+            }
+            i + 1
+        }
+        Some(name) => {
+            let mut path = prefix.to_vec();
+            path.push(name.to_owned());
+            if token(tokens, at + 1) == Some("::") {
+                return tree(tokens, at + 2, &path, paths);
+            }
+            paths.push(path);
+            at + 1
+        }
+    }
+}
+
+/// Each path in the code of `file` (from `src/`), as `(line, path from the crate's root)`:
+/// `crate::`, `self::`, `super::` (inline modules counted) and a bare `commands::`, and in
+/// `commands/mod.rs` a bare name of one of its modules.
+fn crate_paths(file: &Path, text: &str) -> Vec<(usize, Vec<String>)> {
+    let tokens = tokens(text);
+    let module = module_of(file);
+    let mut inline: Vec<(String, usize)> = Vec::new();
     let mut depth = 0;
-    let mut item = String::new();
-    let mut items = Vec::new();
-    for c in group.chars() {
-        match c {
-            '{' => depth += 1,
-            '}' => depth -= 1,
-            ',' if depth == 0 => items.push(std::mem::take(&mut item)),
-            _ if depth == 0 => item.push(c),
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let (name, line) = &tokens[i];
+        match name.as_str() {
+            "{" => {
+                depth += 1;
+                if i >= 2 && tokens[i - 2].0 == "mod" {
+                    inline.push((tokens[i - 1].0.clone(), depth));
+                }
+            }
+            "}" => {
+                if inline.last().is_some_and(|(_, at)| *at == depth) {
+                    inline.pop();
+                }
+                depth -= 1;
+            }
+            _ if token(&tokens, i + 1) == Some("::") && (i == 0 || tokens[i - 1].0 != "::") => {
+                let mut paths = Vec::new();
+                i = tree(&tokens, i, &[], &mut paths);
+                let mut here = module.clone();
+                here.extend(inline.iter().map(|(name, _)| name.clone()));
+                for path in paths {
+                    let supers = path.iter().take_while(|part| *part == "super").count();
+                    let resolved = match path[0].as_str() {
+                        "crate" => path[1..].to_vec(),
+                        "commands" => path,
+                        "self" => [here.as_slice(), &path[1..]].concat(),
+                        "super" => {
+                            let kept = here.len().saturating_sub(supers);
+                            [&here[..kept], &path[supers..]].concat()
+                        }
+                        _ if here == ["commands"] => [here.as_slice(), &path].concat(),
+                        _ => continue,
+                    };
+                    found.push((*line, resolved));
+                }
+                continue;
+            }
             _ => {}
         }
-    }
-    items.push(item);
-    items.iter().any(|item| {
-        let item = item.trim();
-        item == "task" || item.starts_with("task::") || item.starts_with("task as ")
-    })
-}
-
-/// The lines (1-based) of `text` whose code names `crate::task`, directly or in a
-/// `use crate::{.., task, ..}` group.
-fn naming_task(text: &str) -> Vec<usize> {
-    let code: Vec<String> = code_lines(text).iter().map(|l| normalized(l)).collect();
-    let mut found = Vec::new();
-    for (i, line) in code.iter().enumerate() {
-        if names_task_path(line) {
-            found.push(i + 1);
-            continue;
-        }
-        if let Some(at) = line.find("crate::{") {
-            let mut group = line[at + "crate::{".len()..].to_owned();
-            let mut next = i + 1;
-            while group.matches('{').count() >= group.matches('}').count() && next < code.len() {
-                group.push(' ');
-                group.push_str(&code[next]);
-                next += 1;
-            }
-            if let Some(end) = closing(&group) {
-                group.truncate(end);
-            }
-            if group_names_task(&group) {
-                found.push(i + 1);
-            }
-        }
+        i += 1;
     }
     found
 }
 
-/// Where the group's own closing `}` is in `group` (the text after its opening `{`).
-fn closing(group: &str) -> Option<usize> {
-    let mut depth = 0;
-    for (i, c) in group.char_indices() {
-        match c {
-            '{' => depth += 1,
-            '}' if depth == 0 => return Some(i),
-            '}' => depth -= 1,
-            _ => {}
-        }
-    }
-    None
+/// The lines of `file`'s code naming a path `matches` accepts, each once.
+fn lines_naming(file: &Path, text: &str, matches: impl Fn(&[String]) -> bool) -> Vec<usize> {
+    let mut lines: Vec<usize> = crate_paths(file, text)
+        .into_iter()
+        .filter(|(_, path)| matches(path))
+        .map(|(line, _)| line)
+        .collect();
+    lines.dedup();
+    lines
+}
+
+/// The lines of `file`'s code naming a factory module.
+fn naming_factory(file: &Path, text: &str) -> Vec<usize> {
+    lines_naming(file, text, is_factory)
+}
+
+/// The lines of `text` whose code names `crate::task`, directly or in a
+/// `use crate::{.., task, ..}` group.
+fn naming_task(text: &str) -> Vec<usize> {
+    lines_naming(Path::new("lib.rs"), text, |path| {
+        path.first().is_some_and(|first| first == "task")
+    })
+}
+
+/// [`naming_factory`] for a file at `parts` under `src/`.
+fn naming_factory_in(parts: &[&str], text: &str) -> Vec<usize> {
+    naming_factory(&parts.iter().collect::<PathBuf>(), text)
 }
 
 #[test]
-fn task_boundary_no_sandbox_side_file_names_crate_task() {
-    let src = src();
-    let offending: Vec<String> = sandbox_side()
-        .iter()
-        .flat_map(|path| {
-            let text = std::fs::read_to_string(path)
-                .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
-            let shown = path.strip_prefix(&src).unwrap().display().to_string();
-            naming_task(&text)
-                .into_iter()
-                .map(move |line| format!("{shown}:{line}"))
-        })
-        .collect();
+fn task_boundary_no_sandbox_side_file_names_a_factory_module() {
+    let offending = offending(&src(), &sandbox_side(), naming_factory);
 
     assert!(
         offending.is_empty(),
-        "the sandbox side must not name crate::task (issue 539); move the helper to \
-         src/shared/ or hand the data in: {offending:?}"
+        "the sandbox side must not name factory code (issues 539, 800); move the helper to \
+         src/shared/ or hand the data in: {offending:#?}"
+    );
+}
+
+/// The narrower rule of issue 539, for the factory modules it covered.
+#[test]
+fn task_boundary_run_eval_and_github_never_name_crate_task() {
+    let src = src();
+    let mut files = Vec::new();
+    for dir in ["run", "eval", "github"] {
+        rust_files_under(&src.join(dir), &mut files);
+    }
+    for file in ["run.rs", "run_review.rs"] {
+        files.push(src.join("commands").join(file));
+    }
+
+    let offending = offending(&src, &files, |_, text| naming_task(text));
+
+    assert!(
+        offending.is_empty(),
+        "run, eval and github must not name crate::task (issue 539): {offending:?}"
     );
 }
 
 #[test]
 fn task_boundary_lists_existing_files() {
-    for path in sandbox_side() {
-        assert!(path.is_file(), "{} is not a file", path.display());
+    let src = src();
+    let exists = |dir: &Path, name: &str| {
+        dir.join(format!("{name}.rs")).is_file() || dir.join(name).is_dir()
+    };
+    for module in FACTORY_MODULES {
+        assert!(exists(&src, module), "src/ has no {module}");
     }
+    for command in FACTORY_COMMANDS {
+        assert!(
+            exists(&src.join("commands"), command),
+            "src/commands/ has no {command}"
+        );
+    }
+    for file in WIRING {
+        assert!(src.join(file).is_file(), "src/ has no {file}");
+    }
+}
+
+#[test]
+fn task_boundary_flags_a_new_sandbox_side_file_without_listing_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path();
+    std::fs::create_dir_all(src.join("commands")).unwrap();
+    std::fs::create_dir_all(src.join("status")).unwrap();
+    std::fs::write(src.join("brand_new.rs"), "use crate::run;\n").unwrap();
+    std::fs::write(
+        src.join("commands").join("brand_new.rs"),
+        "\nuse super::run_show;\n",
+    )
+    .unwrap();
+    std::fs::write(src.join("status").join("new.rs"), "use crate::run;\n").unwrap();
+    std::fs::write(src.join("main.rs"), "use crate::run;\n").unwrap();
+
+    let mut found = offending(src, &sandbox_side_of(src), naming_factory);
+    found.sort();
+
+    assert_eq!(found, ["brand_new:1", "commands::brand_new:2"]);
+}
+
+#[test]
+fn task_boundary_flags_every_factory_module() {
+    let text = "use crate::task;\nuse crate::run::x;\nuse crate::eval;\nuse crate::github::x;\n\
+                use crate::status;\nuse crate::title;\nfn f() { crate::notify::send(); }\n\
+                use crate::commands::run;\nuse crate::commands::run_init;\n\
+                use crate::commands::run_review;\nuse crate::commands::run_show;\n\
+                use crate::commands::status;\nuse crate::commands::task_new_one;\n\
+                use crate::commands::{new, task_loop::x};\n";
+
+    assert_eq!(
+        naming_factory_in(&["slot.rs"], text),
+        (1..=14).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn task_boundary_ignores_longer_names_and_sandbox_commands() {
+    let text = "use crate::tasks;\nuse crate::runner::x;\nuse crate::status_line;\n\
+                use crate::commands::{new, open, template_ls};\nuse crate::shared::task;\n";
+
+    assert!(naming_factory_in(&["slot.rs"], text).is_empty());
+}
+
+#[test]
+fn task_boundary_flags_factory_modules_in_crate_groups() {
+    let text = "use crate::{config, run::results};\nuse crate::{status as s};\nuse crate::{\n    \
+                config,\n    commands::{new, run_show},\n};\n";
+
+    assert_eq!(naming_factory_in(&["slot.rs"], text), [1, 2, 3]);
+}
+
+#[test]
+fn task_boundary_resolves_super_from_the_files_module() {
+    let new = &["commands", "new.rs"];
+    assert_eq!(
+        naming_factory_in(new, "use super::task_loop;\nuse super::new;\n"),
+        [1]
+    );
+    assert_eq!(naming_factory_in(new, "use super::{new, run};\n"), [1]);
+    // In an inline module `super` is the file itself, so its `run` is no factory command.
+    let inline = "mod tests {\n    use super::run;\n    use super::super::run_show;\n}\n\
+                  use super::status;\n";
+    assert_eq!(naming_factory_in(new, inline), [3, 5]);
+    assert_eq!(naming_factory_in(&["slot.rs"], "use super::run;\n"), [1]);
+    assert!(naming_factory_in(&["backend", "sbx.rs"], "use super::run;\n").is_empty());
+}
+
+#[test]
+fn task_boundary_checks_commands_mod_beyond_its_pub_mod_lines() {
+    let file = &["commands", "mod.rs"];
+
+    assert!(naming_factory_in(file, "pub mod run;\npub mod task_loop;\n").is_empty());
+    assert_eq!(
+        naming_factory_in(
+            file,
+            "pub use task_status::x;\nfn f() { self::run::run(); }\n"
+        ),
+        [1, 2]
+    );
 }
 
 #[test]

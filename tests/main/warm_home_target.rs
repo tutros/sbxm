@@ -8,6 +8,7 @@ use sbxm::backend::{FakeBackend, Location};
 use sbxm::commands::doctor;
 use sbxm::commands::template_build::warm_steps;
 use sbxm::task::config::TaskConfig;
+use sbxm::task::doctor::check_cloud_use;
 
 const HOME_ENV: &str = "CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR=$HOME/target";
 
@@ -53,7 +54,10 @@ fn tmp_warnings(env: &Env, toml: &str) -> Vec<String> {
     let config = TaskConfig::load(&repo).unwrap();
     assert_eq!(config.sandbox.location, Location::Cloud, "{toml}");
     let backend = FakeBackend::default().with_version(sbxm::backend::SBX_MIN);
-    doctor::run(&env.config_dir(), &backend, &host(repo))
+    let host = host(repo);
+    let mut report = doctor::run(&env.config_dir(), &backend, &host);
+    check_cloud_use(&mut report, host.current_dir.as_deref());
+    report
         .render()
         .lines()
         .filter(|l| l.contains("tmpfs"))

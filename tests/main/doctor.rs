@@ -6,6 +6,7 @@ use crate::common;
 use common::{Env, toml_path};
 use sbxm::backend::{FakeBackend, Location, SBX_MIN, SandboxDetail};
 use sbxm::commands::{doctor, new};
+use sbxm::task::doctor::check_cloud_use;
 
 const GIB: u64 = 1024 * 1024 * 1024;
 /// The clock of [`host`], in 2027.
@@ -1616,6 +1617,13 @@ const BOUNDARY_GATES: [&str; 6] = [
     "cd /tmp && cargo build",
 ];
 
+/// `doctor` as `main` runs it: the sandbox checks, then the task one.
+fn report_with_task_checks(env: &Env, host: &doctor::Host) -> doctor::Report {
+    let mut report = report_with(env, host);
+    check_cloud_use(&mut report, host.current_dir.as_deref());
+    report
+}
+
 fn tmp_lines(text: &str) -> Vec<&str> {
     text.lines().filter(|l| l.contains("tmpfs")).collect()
 }
@@ -1624,9 +1632,8 @@ fn tmp_lines(text: &str) -> Vec<&str> {
 fn a_cloud_repos_gates_naming_tmp_warn_each_and_doctor_still_passes() {
     let env = Env::new();
     let (repo, host) = repo_with(&env, &gates_toml("cloud", &BOUNDARY_GATES));
-    let backend = FakeBackend::default();
 
-    let report = doctor::run(&env.config_dir(), &backend, &host);
+    let report = report_with_task_checks(&env, &host);
 
     assert!(!report.failed(), "{}", report.render());
     let text = report.render();
@@ -1664,7 +1671,7 @@ fn a_local_repo_or_no_sbxm_task_toml_gets_no_tmp_warning() {
     };
 
     for host in [&local, &no_file, &host()] {
-        let text = doctor::run(&env.config_dir(), &FakeBackend::default(), host).render();
+        let text = report_with_task_checks(&env, host).render();
         assert!(tmp_lines(&text).is_empty(), "{text}");
     }
     std::fs::write(
@@ -1676,6 +1683,6 @@ fn a_local_repo_or_no_sbxm_task_toml_gets_no_tmp_warning() {
         "[sandbox]\nprofile = \"default\"\n\n[gates]\nsandbox = [\"cd /tmp\"]\n",
     )
     .unwrap();
-    let text = doctor::run(&env.config_dir(), &FakeBackend::default(), &no_location).render();
+    let text = report_with_task_checks(&env, &no_location).render();
     assert!(tmp_lines(&text).is_empty(), "{text}");
 }

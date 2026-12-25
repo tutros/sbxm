@@ -14,7 +14,6 @@ use crate::harness::Harness;
 use crate::shared::cloud::{self, Cloud, Left};
 use crate::shared::time::format_duration;
 use crate::shared::time::parse_timestamp;
-use crate::task::config::{self as task_config, TaskConfig};
 use crate::{kit, project, state, template};
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -105,9 +104,15 @@ enum Outcome {
 #[derive(Debug, Default)]
 pub struct Report {
     checks: Vec<(Outcome, String)>,
+    config_loaded: bool,
 }
 
 impl Report {
+    /// Whether the config loaded, so the checks that follow it ran.
+    pub fn config_loaded(&self) -> bool {
+        self.config_loaded
+    }
+
     pub fn failed(&self) -> bool {
         self.checks
             .iter()
@@ -139,7 +144,7 @@ impl Report {
         self.checks.push((Outcome::Skip, text));
     }
 
-    fn warn(&mut self, text: String) {
+    pub fn warn(&mut self, text: String) {
         self.checks.push((Outcome::Warn, text));
     }
 
@@ -161,6 +166,7 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
             return report;
         }
     };
+    report.config_loaded = true;
     report.pass(format!("config {}", config_path.display()));
 
     if config.min_sbx_version.is_some() {
@@ -195,7 +201,6 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
     check_docker(&mut report, host);
     check_cloud(&mut report, backend, host);
     check_cloud_policy(&mut report, &config, &config_path, backend);
-    check_cloud_use(&mut report, host);
 
     check_base_dir(&mut report, &config.base_dir, &config_path, host);
     check_state_drive(&mut report, &config, &config_path, host);
@@ -343,40 +348,6 @@ fn check_cloud_policy(
              with `sbx login`"
         )),
     }
-}
-
-/// A cloud repo's sandbox gates that name `/tmp` (P13 (a) with (i), decision 262): the current
-/// directory's `sbxm-task.toml` says `location = "cloud"`. The file is read only for this: one
-/// that doesn't load is left to the `task` commands to report. The cloud's own `sbx` floor went
-/// into the single one (decision 362 (6)).
-fn check_cloud_use(report: &mut Report, host: &Host) {
-    let cloud_repo = host.current_dir.as_deref().and_then(|dir| {
-        let path = dir.join(task_config::FILE_NAME);
-        let config = TaskConfig::load(dir).ok()?;
-        (config.sandbox.location == Location::Cloud).then_some((path, config))
-    });
-    let Some((path, config)) = cloud_repo else {
-        return;
-    };
-    for gate in config.gates.sandbox.iter().filter(|gate| names_tmp(gate)) {
-        report.warn(format!(
-            "gate `{gate}` in {} uses /tmp, which is a small tmpfs in a cloud sandbox; build \
-             under $HOME instead (e.g. $HOME/target)",
-            path.display()
-        ));
-    }
-}
-
-/// Whether a gate command names `/tmp` (P13 (i)): `/tmp/`, or `/tmp` ending a path, followed by
-/// the end or a character that can't continue a file name, so `/tmpfoo`, `/tmp2`, `/tmp-x` and
-/// `/tmp.d` don't count. What comes before `/tmp` isn't looked at.
-fn names_tmp(command: &str) -> bool {
-    command.match_indices("/tmp").any(|(at, _)| {
-        command[at + "/tmp".len()..]
-            .chars()
-            .next()
-            .is_none_or(|c| c == '/' || !(c.is_alphanumeric() || matches!(c, '_' | '-' | '.')))
-    })
 }
 
 /// A template is listed with its size and age (decision 205(c)) and warned about when its image
@@ -862,34 +833,4 @@ pub(crate) fn older(version: &str, min: &str) -> bool {
             .collect()
     };
     parts(version) < parts(min)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::names_tmp;
-
-    #[test]
-    fn tmp_counts_only_as_a_whole_path_part() {
-        for command in [
-            "CARGO_TARGET_DIR=/tmp/target cargo test",
-            "cd /tmp",
-            "cd /tmp && cargo build",
-            "cd /tmp; ls",
-            "TMPDIR='/tmp' cargo test",
-            "/tmp",
-        ] {
-            assert!(names_tmp(command), "{command}");
-        }
-        for command in [
-            "ls /tmpfoo",
-            "ls /var/tmp2",
-            "ls /tmp-x",
-            "ls /tmp.d",
-            "ls /tmp_x",
-            "CARGO_TARGET_DIR=$HOME/target cargo build",
-            "cargo test",
-        ] {
-            assert!(!names_tmp(command), "{command}");
-        }
-    }
 }

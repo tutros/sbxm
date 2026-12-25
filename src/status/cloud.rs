@@ -1,6 +1,7 @@
 //! The running cloud sandboxes of `sbxm status` and `sbxm doctor` (milestone 4 slice 8, decision
 //! 259): every sandbox `sbx --cloud ls --json` lists whose name starts with `sbxm-`, with its
 //! shape and time left. A cloud that can't be read is one line, never a failure (P17 (a)).
+//! The reading half is in `shared::cloud`, which `doctor` uses; the table is here.
 
 use crate::shared::cloud::DASH;
 pub(crate) use crate::shared::cloud::instant;
