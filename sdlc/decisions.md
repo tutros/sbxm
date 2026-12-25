@@ -166,7 +166,7 @@ Decisions 371-372: `sdlc/decisions/` (`sdlc/retros/2026-12-16-retro.md`).
 
 ## Round 34: milestone 7, the sbxm/lathe split (2026-12-24)
 
-Decisions 375-381: `sdlc/decisions/` (inside this repo first, by workers, with the history kept [375]; sbxm as a pinned git dependency [376]; command names, `status` and `doctor` [377]; config and visible names [378]; one loop for several repos, with the database milestone [379]; numbers, issues, docs and skills [380]; the proof and the way back [381]). The plan: `sdlc/milestone-7.md`.
+Decisions 375-382: `sdlc/decisions/` (inside this repo first, by workers, with the history kept [375]; sbxm as a pinned git dependency [376]; command names, `status` and `doctor` [377]; config and visible names [378]; one loop for several repos, with the database milestone [379]; numbers, issues, docs and skills [380]; the proof and the way back [381]; the plan-level choices P1-P3 [382]). The plan: `sdlc/milestone-7.md`.
 
 ## Open research spikes
 - **S1–S4:** Done 2026-09-24; see "Spike results" below.

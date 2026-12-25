@@ -1,6 +1,6 @@
 # Milestone 7: split the software factory out as `lathe`
 
-Decisions [345], [352] (2) and [375]-[381]; spike S21 (`sdlc/spikes/S21.md`). Planned 2026-12-24.
+Decisions [345], [352] (2) and [375]-[382]; spike S21 (`sdlc/spikes/S21.md`). Planned 2026-12-24.
 
 ## 1. Goal
 
@@ -8,11 +8,11 @@ The factory (`sbxm task`, `sbxm run`, `sbxm status`) runs from a `lathe` binary 
 
 Deferred: lathe's sandbox-provider trait and the `harness` crate, the first lathe work after this milestone [376]; the database and the multi-repo loop [379]; machines and placement [352]; tidier command names (#798).
 
-## 2. Plan-level choices to confirm before slice 1
+## 2. Plan-level choices (confirmed 2026-12-24 [382])
 
-- **P1. Where the `lathe` crate sits here.** → Recommendation: sbxm stays the root package and lathe is a member in `lathe/`. sbxm's files don't move, and lifting lathe out removes one folder. The other option: both under `crates/`, tidier for a repo that stays a workspace, which this one doesn't.
-- **P2. The slices that create the workspace must edit `Cargo.toml` and `Cargo.lock`,** which a worker may not do [291]. → Recommendation: the issues of slices 2 and 3 allow it by name, for workspace members and for moving existing dependencies between the two crates only; a crate not in today's `Cargo.lock` still stops the worker. The other option: a session makes the `Cargo.toml` edits first, as their own PRs.
-- **P3. The way back after the renames.** The pinned binary reads `sbxm-task.toml` and posts `sbxm/review`. → Recommendation: sbxm keeps `sbxm-task.toml` next to `lathe.toml` until [381]'s checks pass; going back then means only switching the required check back. The other option: rename at once and restore the file from git if needed.
+- **P1. Where the `lathe` crate sits here:** sbxm stays the root package and lathe is a member in `lathe/`. sbxm's files don't move, and lifting lathe out removes one folder.
+- **P2. Slices 2 and 3 must edit `Cargo.toml` and `Cargo.lock`,** which a worker may not do [291]: their issues allow it by name, for adding the workspace member and for moving existing dependencies between the two crates only. A crate not in today's `Cargo.lock` still stops the worker.
+- **P3. The way back after the renames.** The pinned binary reads `sbxm-task.toml` and posts `sbxm/review`: sbxm keeps `sbxm-task.toml` next to `lathe.toml` until [381]'s checks pass, and a config change until then goes into both. Going back means only switching the required check back.
 
 ## 3. Structure
 
@@ -51,7 +51,7 @@ Slices 1 to 4 are PRs to `main` through the normal task flow, one after the othe
 5. **Real check, by hand:** a release `lathe` binary takes one small cloud task in this repo to a PR. Done: worker, gates, review and PR, as with the pinned binary.
 6. **Extraction, by hand:** `tutros/lathe` with its history, sbxm's `Cargo.lock`, the git dependency, CI, branch rules, labels, its own task config and dev profile, README and decision log from 1001. Creating the public repo needs the user's OK at that point. Done: its CI is green, and the pinned binary takes one small lathe issue to a PR.
 7. **The visible renames, and the loop's scheduled task** (S, partly by hand): both repos' configs and branch rules. Done: a PR in each repo gets `lathe/review` and can merge.
-8. **Switch-over, by hand:** the issue transfer (list first), docs and skills [380], the checks of section 6, then `lathe/` deleted from sbxm.
+8. **Switch-over, by hand:** the issue transfer (list first), docs and skills [380], the checks of section 6, then `lathe/` and `sbxm-task.toml` deleted from sbxm.
 
 ## 6. Manual end-to-end checklist [381]
 
