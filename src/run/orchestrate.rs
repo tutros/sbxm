@@ -7,7 +7,8 @@
 //! 14) and its diff is captured before the sandbox goes. Results are only
 //! returned here; writing them to disk is slice 8's job.
 
-use std::path::{Path, PathBuf};
+pub use crate::shared::paths::in_sandbox_path;
+use std::path::PathBuf;
 use std::thread;
 
 use super::checks::{self, CheckOutcome};
@@ -335,16 +336,4 @@ fn remove(backend: &dyn SandboxBackend, sandbox: &str) -> Option<String> {
         .remove(sandbox, None)
         .err()
         .map(|e| format!("cannot remove sandbox {sandbox}: {e:#}; run `sbx rm -f {sandbox}`"))
-}
-
-/// Where `sbx` mounts a host workspace inside the sandbox: at its own path in
-/// forward-slash form with a lowercase drive letter, so `E:\x\y` is `/e/x/y`.
-pub fn in_sandbox_path(host: &Path) -> PathBuf {
-    let text = host.to_string_lossy().replace(char::from(92), "/");
-    let bytes = text.as_bytes();
-    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
-        PathBuf::from(format!("/{}{}", text[..1].to_lowercase(), &text[2..]))
-    } else {
-        PathBuf::from(text)
-    }
 }

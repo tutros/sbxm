@@ -12,6 +12,7 @@ use serde::Deserialize;
 
 use crate::backend::SecretSource;
 use crate::harness::Harness;
+pub use crate::shared::checks::Check;
 
 const CONTESTANT_MIN: usize = 2;
 const CONTESTANT_MAX: usize = 4;
@@ -101,13 +102,6 @@ pub struct JevQuestion {
 
 /// The model a request names when `[eval.jev]` sets none.
 pub const JEV_DEFAULT_MODEL: &str = "jev-latest";
-
-#[derive(Debug, Clone)]
-pub struct Check {
-    pub id: String,
-    pub command: String,
-    pub timeout: Option<Duration>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]

@@ -4,11 +4,13 @@
 //! the `run` and `template build` commands) never names `crate::task`; the `task::` modules
 //! re-export what moved here, so task code keeps its paths.
 
+pub mod checks;
 pub mod files;
 pub mod gates;
 pub mod kind;
 pub mod lock;
 pub mod names;
+pub mod paths;
 pub mod process;
 pub mod runlog;
 pub mod time;

@@ -8,8 +8,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::backend::SandboxBackend;
-use crate::run::checks::run_checks;
-use crate::run::config::Check;
+use crate::shared::checks::Check;
+use crate::shared::checks::run_checks;
 
 /// `[gates] timeout` when absent, and each `template build --warm` step's limit.
 pub(crate) const DEFAULT_GATE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
