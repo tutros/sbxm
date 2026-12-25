@@ -301,7 +301,7 @@ fn take_over_stale(path: &Path, stale: &str, files: &dyn CreateFiles) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::run::results::format_timestamp;
+    use crate::shared::time::format_timestamp;
 
     /// This process started at 1000; every other pid is gone, except `other`, started at 2000.
     struct Probe {

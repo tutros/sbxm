@@ -12,9 +12,9 @@ use crate::config::{self, GlobalConfig, Profile};
 use crate::harness::Harness;
 use crate::run::checks::timed_exec;
 use crate::run::orchestrate::in_sandbox_path;
-use crate::run::results::format_timestamp;
 use crate::shared::gates::{self, CARGO_ENV, DEFAULT_GATE_TIMEOUT};
 use crate::shared::process::{Process, ProcessProbe};
+use crate::shared::time::format_timestamp;
 use crate::template;
 use crate::{disk, kit, seed};
 

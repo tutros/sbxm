@@ -10,8 +10,8 @@ use crate::backend::SandboxBackend;
 use crate::config::GlobalConfig;
 use crate::disk::gib;
 use crate::harness::Harness;
-use crate::run::results::parse_timestamp;
-use crate::status::tasks::format_duration;
+use crate::shared::time::format_duration;
+use crate::shared::time::parse_timestamp;
 use crate::task::TemplateTasks;
 use crate::template;
 

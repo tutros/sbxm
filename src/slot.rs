@@ -45,9 +45,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{GlobalConfig, ReviewSlots};
 use crate::harness::Harness;
-use crate::run::results::{format_timestamp, now};
 use crate::shared::lock;
 use crate::shared::process::{Process, ProcessProbe, SystemProbe};
+use crate::shared::time::{format_timestamp, now};
 
 /// The environment variable naming the loop's stop file to a command it runs as a child, whose
 /// review wait obeys it (issue 757).

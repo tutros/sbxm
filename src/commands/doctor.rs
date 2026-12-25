@@ -11,9 +11,9 @@ use crate::backend::{BUILDER, Location, SBX_MIN, SBX_TESTED, SandboxBackend, Tem
 use crate::config::{self, GlobalConfig, Profile};
 use crate::disk::{self, gib};
 use crate::harness::Harness;
-use crate::run::results::parse_timestamp;
+use crate::shared::time::format_duration;
+use crate::shared::time::parse_timestamp;
 use crate::status::cloud::{self, Cloud, Left};
-use crate::status::tasks::format_duration;
 use crate::task::config::{self as task_config, TaskConfig};
 use crate::{kit, project, state, template};
 

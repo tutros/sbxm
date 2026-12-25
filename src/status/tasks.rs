@@ -2,6 +2,7 @@
 //! from `task.json`, `repo.git` and `run.log`. Never calls `sbx` (decision 171's point 3): a
 //! missing sandbox belongs to the Sandboxes section (issue 92).
 
+pub use crate::shared::time::format_duration;
 use std::fs;
 use std::path::Path;
 
@@ -206,19 +207,6 @@ pub(crate) fn last_log_line(path: &Path) -> Option<String> {
 /// after it, keeping the stage bracket (decided: "shown without its timestamp").
 fn strip_timestamp(line: &str) -> &str {
     line.split_once(' ').map_or(line, |(_, rest)| rest)
-}
-
-/// `45s`, `12m`, `1h05m`, `3d02h` (decided format).
-pub fn format_duration(secs: u64) -> String {
-    if secs < 60 {
-        format!("{secs}s")
-    } else if secs < 3_600 {
-        format!("{}m", secs / 60)
-    } else if secs < 86_400 {
-        format!("{}h{:02}m", secs / 3_600, secs % 3_600 / 60)
-    } else {
-        format!("{}d{:02}h", secs / 86_400, secs % 86_400 / 3_600)
-    }
 }
 
 /// `text`'s width in terminal columns (not its byte length or its count of Unicode scalar
