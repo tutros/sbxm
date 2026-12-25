@@ -5,8 +5,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// The factory's top-level modules under `src/`: a folder or a file each.
-const FACTORY_MODULES: [&str; 7] = ["task", "run", "eval", "github", "status", "title", "notify"];
+/// The factory's folders under `src/`, each a top-level module with everything in it.
+const FACTORY_DIRS: [&str; 5] = ["task", "run", "eval", "github", "status"];
+/// The factory's top-level modules that are one file each.
+const FACTORY_FILES: [&str; 2] = ["title", "notify"];
 /// The factory's commands under `src/commands/`, besides every `task_*` one.
 const FACTORY_COMMANDS: [&str; 5] = ["run", "run_init", "run_review", "run_show", "status"];
 /// The files that name both sides until milestone 7 splits them: not checked.
@@ -19,8 +21,30 @@ fn is_factory<S: AsRef<str>>(path: &[S]) -> bool {
         Some("commands") => parts
             .next()
             .is_some_and(|c| c.starts_with("task_") || FACTORY_COMMANDS.contains(&c)),
-        Some(first) => FACTORY_MODULES.contains(&first),
+        Some(first) => FACTORY_DIRS.contains(&first) || FACTORY_FILES.contains(&first),
         None => false,
+    }
+}
+
+/// Whether the source file at `file`, from `src/`, is the factory's: in one of its folders
+/// ([`FACTORY_DIRS`] and `commands/task_loop/`), or one of its files where the list has it. A
+/// reference is judged by [`is_factory`]; a folder that only shares a factory name is checked.
+fn is_factory_file(file: &Path) -> bool {
+    let parts: Vec<String> = file
+        .iter()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    match parts[..] {
+        ["commands", "task_loop", _, ..] => true,
+        ["commands", name] => name
+            .strip_suffix(".rs")
+            .is_some_and(|stem| is_factory(&["commands", stem])),
+        [name] => name
+            .strip_suffix(".rs")
+            .is_some_and(|stem| FACTORY_FILES.contains(&stem)),
+        [dir, ..] => FACTORY_DIRS.contains(&dir),
+        [] => false,
     }
 }
 
@@ -59,7 +83,7 @@ fn sandbox_side_of(src: &Path) -> Vec<PathBuf> {
     rust_files_under(src, &mut files);
     files.retain(|path| {
         let file = path.strip_prefix(src).unwrap();
-        !WIRING.iter().any(|w| file == Path::new(w)) && !is_factory(&module_of(file))
+        !WIRING.iter().any(|w| file == Path::new(w)) && !is_factory_file(file)
     });
     files.sort();
     files
@@ -393,18 +417,20 @@ fn task_boundary_run_eval_and_github_never_name_crate_task() {
 #[test]
 fn task_boundary_lists_existing_files() {
     let src = src();
-    let exists = |dir: &Path, name: &str| {
-        dir.join(format!("{name}.rs")).is_file() || dir.join(name).is_dir()
-    };
-    for module in FACTORY_MODULES {
-        assert!(exists(&src, module), "src/ has no {module}");
+    for dir in FACTORY_DIRS {
+        assert!(src.join(dir).is_dir(), "src/ has no folder {dir}");
     }
-    for command in FACTORY_COMMANDS {
+    for file in FACTORY_FILES {
         assert!(
-            exists(&src.join("commands"), command),
-            "src/commands/ has no {command}"
+            src.join(format!("{file}.rs")).is_file(),
+            "src/ has no {file}.rs"
         );
     }
+    for command in FACTORY_COMMANDS {
+        let file = src.join("commands").join(format!("{command}.rs"));
+        assert!(file.is_file(), "src/commands/ has no {command}.rs");
+    }
+    assert!(src.join("commands").join("task_loop").is_dir());
     for file in WIRING {
         assert!(src.join(file).is_file(), "src/ has no {file}");
     }
@@ -414,21 +440,60 @@ fn task_boundary_lists_existing_files() {
 fn task_boundary_flags_a_new_sandbox_side_file_without_listing_it() {
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path();
-    std::fs::create_dir_all(src.join("commands")).unwrap();
-    std::fs::create_dir_all(src.join("status")).unwrap();
-    std::fs::write(src.join("brand_new.rs"), "use crate::run;\n").unwrap();
-    std::fs::write(
-        src.join("commands").join("brand_new.rs"),
-        "\nuse super::run_show;\n",
-    )
-    .unwrap();
-    std::fs::write(src.join("status").join("new.rs"), "use crate::run;\n").unwrap();
-    std::fs::write(src.join("main.rs"), "use crate::run;\n").unwrap();
+    let write = |file: &str, text: &str| {
+        let path = file
+            .split('/')
+            .fold(src.to_owned(), |path, part| path.join(part));
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("brand_new.rs", "use crate::run;\n");
+    write("commands/brand_new.rs", "\nuse super::run_show;\n");
+    // Review M-2: only the listed folders are exempt as a whole, and the listed files only
+    // where they are.
+    for file in [
+        "commands/task_support/brand_new.rs",
+        "notify/helper.rs",
+        "title/helper.rs",
+        "commands/new/helper.rs",
+        "commands/run/helper.rs",
+        "backend/status/helper.rs",
+        "backend/notify.rs",
+        "commands/shared/task_x.rs",
+    ] {
+        write(file, "use crate::run;\n");
+    }
+    for file in [
+        "status/new.rs",
+        "task/deep/new.rs",
+        "commands/task_loop/new.rs",
+        "commands/task_new.rs",
+        "commands/run_show.rs",
+        "notify.rs",
+        "title.rs",
+        "main.rs",
+    ] {
+        write(file, "use crate::run;\n");
+    }
 
     let mut found = offending(src, &sandbox_side_of(src), naming_factory);
     found.sort();
 
-    assert_eq!(found, ["brand_new:1", "commands::brand_new:2"]);
+    assert_eq!(
+        found,
+        [
+            "backend::notify:1",
+            "backend::status::helper:1",
+            "brand_new:1",
+            "commands::brand_new:2",
+            "commands::new::helper:1",
+            "commands::run::helper:1",
+            "commands::shared::task_x:1",
+            "commands::task_support::brand_new:1",
+            "notify::helper:1",
+            "title::helper:1",
+        ]
+    );
 }
 
 #[test]
