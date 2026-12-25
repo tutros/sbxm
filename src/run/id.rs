@@ -14,6 +14,9 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
 pub use crate::shared::time::date_from_days;
+// The old path of a moved helper (issue 800), with no caller left here.
+#[allow(unused_imports)]
+pub(crate) use crate::shared::time::days_from_civil;
 
 /// How many random ids [`reserve`] tries before giving up.
 const ATTEMPTS: usize = 5;
@@ -107,5 +110,14 @@ fn create_new(dir: &Path) -> Result<bool> {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(e).with_context(|| format!("cannot create {}", dir.display())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Issue 800: a moved helper keeps the path it had here.
+    #[test]
+    fn days_from_civil_keeps_its_old_path() {
+        assert_eq!(super::days_from_civil(1970, 1, 1), 0);
     }
 }
