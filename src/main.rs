@@ -1284,6 +1284,7 @@ fn run() -> anyhow::Result<()> {
             &config::config_dir()?,
             &commands::template_ls::Options::default(),
             &SbxBackend::LOCAL,
+            &sbxm::task::TemplateTasks,
             &mut Local::new(screen::stdout()),
         ),
         Command::Template {
@@ -1292,6 +1293,7 @@ fn run() -> anyhow::Result<()> {
             &config::config_dir()?,
             &commands::template_rm::Options { profile, harness },
             &SbxBackend::LOCAL,
+            &sbxm::task::TemplateTasks,
             &mut Local::new(screen::stdout()),
         ),
         Command::Config {

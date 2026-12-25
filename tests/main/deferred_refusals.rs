@@ -60,6 +60,7 @@ fn template_ls_is_refused_naming_752() {
         &env.config_dir(),
         &template_ls::Options::default(),
         &backend,
+        &sbxm::task::TemplateTasks,
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -78,6 +79,7 @@ fn template_rm_is_refused_naming_752() {
             harness: Harness::Claude,
         },
         &backend,
+        &sbxm::task::TemplateTasks,
         &mut Vec::new(),
     )
     .unwrap_err();

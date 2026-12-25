@@ -9,7 +9,6 @@ use anyhow::{Context, Result, bail};
 use crate::backend::SandboxBackend;
 use crate::config::{self, GlobalConfig};
 use crate::harness::Harness;
-use crate::task::TemplateTasks;
 use crate::template;
 
 #[derive(Debug, Default)]
@@ -26,6 +25,7 @@ pub fn run(
     config_dir: &Path,
     options: &Options,
     backend: &dyn SandboxBackend,
+    tasks: &dyn template::Tasks,
     out: &mut dyn Write,
 ) -> Result<()> {
     template::check_available("`sbxm template rm`", backend)?;
@@ -50,7 +50,7 @@ pub fn run(
     };
     let tags: Vec<&String> = record.previous.iter().chain([&record.tag]).collect();
     for tag in &tags {
-        let users = template::users(&config.base_dir, tag, &TemplateTasks)?;
+        let users = template::users(&config.base_dir, tag, tasks)?;
         if !users.is_empty() {
             let names: Vec<String> = users.iter().map(ToString::to_string).collect();
             let commands: Vec<String> = users
