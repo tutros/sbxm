@@ -220,7 +220,7 @@ fn tree(
             let mut i = at + 1;
             while !matches!(token(tokens, i), None | Some("}")) {
                 i = tree(tokens, i, prefix, paths);
-                // An `as` alias is left out: the path is what counts.
+                // An alias's own name is left out: the path is what counts.
                 while !matches!(token(tokens, i), None | Some("}" | ",")) {
                     i += 1;
                 }
@@ -236,15 +236,40 @@ fn tree(
             if token(tokens, at + 1) == Some("::") {
                 return tree(tokens, at + 2, &path, paths);
             }
+            // Marked like a glob: either way other names now reach what the path holds.
+            if token(tokens, at + 1) == Some("as") {
+                path.push("*".to_owned());
+            }
             paths.push(path);
             at + 1
         }
     }
 }
 
-/// Each path in the code of `file` (from `src/`), as `(line, path from the crate's root)`:
-/// `crate::`, `self::`, `super::` (inline modules counted) and a bare `commands::`, and in
-/// `commands/mod.rs` a bare name of one of its modules.
+/// `path`, written in the module `here`, from the crate's root; `None` for a path that starts
+/// outside it. In `commands/mod.rs` a bare name is one of its modules.
+fn from_root(path: &[String], here: &[String]) -> Option<Vec<String>> {
+    let supers = path.iter().take_while(|part| *part == "super").count();
+    let mut resolved = match path[0].as_str() {
+        "crate" => path[1..].to_vec(),
+        "commands" => path.to_vec(),
+        "self" => [here, &path[1..]].concat(),
+        "super" => {
+            let kept = here.len().saturating_sub(supers);
+            [&here[..kept], &path[supers..]].concat()
+        }
+        _ if here == ["commands"] => [here, path].concat(),
+        _ => return None,
+    };
+    // `a::{self}` is `a`.
+    resolved.retain(|part| part != "self");
+    Some(resolved)
+}
+
+/// Each module the code of `file` (from `src/`) names, as `(line, path from the crate's root)`:
+/// every `use` tree, every other path with a `::` (`crate::`, `self::`, `super::` with inline
+/// modules counted, a bare `commands::`, a child's name in `commands/mod.rs`), and each
+/// `mod x;` that isn't `pub mod x;`.
 fn crate_paths(file: &Path, text: &str) -> Vec<(usize, Vec<String>)> {
     let tokens = tokens(text);
     let module = module_of(file);
@@ -254,44 +279,49 @@ fn crate_paths(file: &Path, text: &str) -> Vec<(usize, Vec<String>)> {
     let mut i = 0;
     while i < tokens.len() {
         let (name, line) = &tokens[i];
-        match name.as_str() {
+        let mut here = module.clone();
+        here.extend(inline.iter().map(|(name, _)| name.clone()));
+        let starts_a_path =
+            token(&tokens, i + 1) == Some("::") && (i == 0 || tokens[i - 1].0 != "::");
+        let tree_at = match name.as_str() {
             "{" => {
                 depth += 1;
                 if i >= 2 && tokens[i - 2].0 == "mod" {
                     inline.push((tokens[i - 1].0.clone(), depth));
                 }
+                None
             }
             "}" => {
                 if inline.last().is_some_and(|(_, at)| *at == depth) {
                     inline.pop();
                 }
                 depth -= 1;
+                None
             }
-            _ if token(&tokens, i + 1) == Some("::") && (i == 0 || tokens[i - 1].0 != "::") => {
-                let mut paths = Vec::new();
-                i = tree(&tokens, i, &[], &mut paths);
-                let mut here = module.clone();
-                here.extend(inline.iter().map(|(name, _)| name.clone()));
-                for path in paths {
-                    let supers = path.iter().take_while(|part| *part == "super").count();
-                    let resolved = match path[0].as_str() {
-                        "crate" => path[1..].to_vec(),
-                        "commands" => path,
-                        "self" => [here.as_slice(), &path[1..]].concat(),
-                        "super" => {
-                            let kept = here.len().saturating_sub(supers);
-                            [&here[..kept], &path[supers..]].concat()
-                        }
-                        _ if here == ["commands"] => [here.as_slice(), &path].concat(),
-                        _ => continue,
-                    };
-                    found.push((*line, resolved));
+            "mod" => {
+                let public = i > 0 && tokens[i - 1].0 == "pub";
+                if !public && token(&tokens, i + 2) == Some(";") {
+                    here.push(tokens[i + 1].0.clone());
+                    found.push((*line, here.clone()));
                 }
-                continue;
+                None
             }
-            _ => {}
-        }
-        i += 1;
+            // A leading `::` is another crate's.
+            "use" => (token(&tokens, i + 1) != Some("::")).then_some(i + 1),
+            _ => starts_a_path.then_some(i),
+        };
+        let Some(at) = tree_at else {
+            i += 1;
+            continue;
+        };
+        let mut paths = Vec::new();
+        i = tree(&tokens, at, &[], &mut paths);
+        found.extend(
+            paths
+                .iter()
+                .filter_map(|path| from_root(path, &here))
+                .map(|path| (*line, path)),
+        );
     }
     found
 }
@@ -307,9 +337,13 @@ fn lines_naming(file: &Path, text: &str, matches: impl Fn(&[String]) -> bool) ->
     lines
 }
 
-/// The lines of `file`'s code naming a factory module.
+/// The lines of `file`'s code naming a factory module, or taking every name (a glob) or another
+/// name (an alias) for `commands` or the crate's root, which hold factory modules.
 fn naming_factory(file: &Path, text: &str) -> Vec<usize> {
-    lines_naming(file, text, is_factory)
+    lines_naming(file, text, |path| {
+        let parts: Vec<&str> = path.iter().map(String::as_str).collect();
+        is_factory(path) || matches!(parts[..], ["*"] | ["commands", "*"])
+    })
 }
 
 /// The lines of `text` whose code names `crate::task`, directly or in a
@@ -456,6 +490,47 @@ fn task_boundary_checks_commands_mod_beyond_its_pub_mod_lines() {
         ),
         [1, 2]
     );
+}
+
+/// Review M-1: a module named with no `::` after it (a re-export, an import group, a `mod`).
+#[test]
+fn task_boundary_flags_a_bare_factory_module_in_commands_mod() {
+    let file = &["commands", "mod.rs"];
+    for text in [
+        "pub use task_status as tasks;\n",
+        "use task_status;\n",
+        "use {new as create, task_status as tasks};\n",
+        "mod task_status;\n",
+        "pub(crate) mod run;\n",
+    ] {
+        assert_eq!(naming_factory_in(file, text), [1], "{text}");
+    }
+    let allowed = "pub mod task_status;\nuse {new as create, open};\npub use new as create;\n\
+                   mod helpers;\n";
+    assert!(naming_factory_in(file, allowed).is_empty());
+}
+
+/// Review M-1's kind: a glob or an alias of `commands` or the crate's root reaches the factory
+/// modules under names the check can't follow.
+#[test]
+fn task_boundary_flags_a_glob_or_alias_of_a_parent_of_factory_modules() {
+    let new = &["commands", "new.rs"];
+    for text in [
+        "use super::*;\n",
+        "use crate::*;\n",
+        "use crate::commands::*;\n",
+        "use crate::commands as c;\n",
+        "use crate::commands::{self as c};\n",
+        "use crate as sbx;\n",
+        "use super as all;\n",
+    ] {
+        assert_eq!(naming_factory_in(new, text), [1], "{text}");
+    }
+    // `super` in an inline module is the file itself, and a sandbox module may be renamed.
+    let allowed = "mod tests {\n    use super::*;\n}\nuse crate::config as settings;\n\
+                   use crate::commands;\nuse crate::commands::new as create;\n\
+                   use std::fmt::*;\n";
+    assert!(naming_factory_in(new, allowed).is_empty());
 }
 
 #[test]
