@@ -164,6 +164,10 @@ Decision 370: `sdlc/decisions/` (the user's answers to the 2026-12-14 prompt aud
 
 Decisions 371-372: `sdlc/decisions/` (`sdlc/retros/2026-12-16-retro.md`).
 
+## Round 34: milestone 7, the sbxm/lathe split (2026-12-24)
+
+Decisions 375-381: `sdlc/decisions/` (inside this repo first, by workers, with the history kept [375]; sbxm as a pinned git dependency [376]; command names, `status` and `doctor` [377]; config and visible names [378]; one loop for several repos, with the database milestone [379]; numbers, issues, docs and skills [380]; the proof and the way back [381]). The plan: `sdlc/milestone-7.md`.
+
 ## Open research spikes
 - **S1–S4:** Done 2026-09-24; see "Spike results" below.
 - **S6:** Done 2026-09-24 (partial); spec `sdlc/spikes/S6.md`, evidence `sdlc/spikes/S6-results.md`, conclusions in decisions 48 and 49.
@@ -179,6 +183,7 @@ Decisions 371-372: `sdlc/decisions/` (`sdlc/retros/2026-12-16-retro.md`).
 - **#199 (does a fresh reviewer sandbox per review round matter):** not run, waiting on its trigger (issue #199).
 - **S19 (#740, sbx 0.54, then 0.55.2):** partly run by hand 2026-11-22 to 2026-11-30. What it checks: [336]; where and how: [335], [344]; the calls it covers: `sdlc/spikes/S19-inventory.md`. Found: `sbx` 0.51+ can't create a local sandbox on this machine (0.46.0, 0.49.2, 0.50.1 work; with "failed to create shim task ... os error 2", 0.51.0, 0.53.0 and 0.54.0 fail on Windows 10, and 0.54.0, 0.54.1 and 0.55.0 on Windows 11 26H2); cloud sandboxes and v3 kits work on 0.54.0 (env, root and agent installs, `CLAUDE.md`, managed settings, network allow and deny, a headless prompt). Two host needs for cloud v3 kits: they build locally (Docker Desktop running and a `docker-container` buildx builder, or the containerd image store), and `kit.yaml` must start with `# syntax=docker/sandbox-kit:3` (`kit validate` doesn't require it). The MSI refuses a downgrade: uninstall first. Output and kits on 0.54.0: `ls --json` is a bare `[]`, local and cloud; cloud `policy ls` keys are now `allow_networks`/`deny_networks` (the inventory has camelCase); v2 mixins with `claude` are refused: "cannot mix v3 kits with v1/v2 kits in one sandbox". Consequences: [344]. The write-up (`S19.md`, `S19-results.md`) is a follow-up on #740. Left: the other harness kits, templates, no-terminal runs, cloud TTL, policy and secrets, error texts and `run --name`, on the cloud side here and the local side on the second PC. **Part 2 ran 2026-12-08** on the cloud [359]: results there and on issue #740; it moved the target to 0.55.2 [360] and network allows to per-sandbox flags [361]. Still left: the local side on the second PC; Pi, Antigravity and Jev in [358]'s follow-ups; templates in [357]'s.
 - **S20 (lathe's database provider):** not run; picks Supabase, Neon or RDS [347]: latency from both machines, the cost when idle, a claim-with-lease race between two machines. Comes before the database milestone [352].
+- **S21 (milestone 7: lathe's sbxm dependency and history):** Done 2026-12-24; write-up `sdlc/spikes/S21.md`. A cloud sandbox with `github.com` added builds a crate that depends on sbxm by git `rev`, if it starts from sbxm's `Cargo.lock`; `git filter-repo` keeps the moved files' history [375][376].
 
 ## Spike results (2026-09-24, sbx v0.43.0, Windows)
 
