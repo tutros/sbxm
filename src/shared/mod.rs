@@ -5,6 +5,7 @@
 //! re-export what moved here, so task code keeps its paths.
 
 pub mod checks;
+pub mod cloud;
 pub mod files;
 pub mod gates;
 pub mod kind;

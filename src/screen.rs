@@ -14,7 +14,7 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
-use crate::task::runlog::redact;
+use crate::shared::runlog::redact;
 
 /// The environment variable naming, to a child of `task loop`, the log its screen goes to.
 pub const LOG_ENV: &str = "SBXM_LOOP_CHILD_LOG";

@@ -1278,3 +1278,13 @@ pub fn sort(records: &mut [Record]) {
         (a.kind.prefix(), a.number, &a.id).cmp(&(b.kind.prefix(), b.number, &b.id))
     });
 }
+
+/// The task branch's commits ahead of its base in the task's own `repo.git`; `None` while the
+/// repo or the branch doesn't exist yet (or can't be read). Shared by `task_status` and `status`.
+pub(crate) fn commits_ahead(base: &Path, record: &Record) -> Option<u32> {
+    let repo_git = task_dir(base, &record.id).join("repo.git");
+    if !repo_git.is_dir() {
+        return None;
+    }
+    record.commits_ahead(&repo_git).ok()
+}

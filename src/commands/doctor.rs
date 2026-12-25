@@ -11,9 +11,9 @@ use crate::backend::{BUILDER, Location, SBX_MIN, SBX_TESTED, SandboxBackend, Tem
 use crate::config::{self, GlobalConfig, Profile};
 use crate::disk::{self, gib};
 use crate::harness::Harness;
+use crate::shared::cloud::{self, Cloud, Left};
 use crate::shared::time::format_duration;
 use crate::shared::time::parse_timestamp;
-use crate::status::cloud::{self, Cloud, Left};
 use crate::task::config::{self as task_config, TaskConfig};
 use crate::{kit, project, state, template};
 
@@ -187,7 +187,7 @@ pub fn run(config_dir: &Path, backend: &dyn SandboxBackend, host: &Host) -> Repo
     // The local sign-in (issue 445), from the same `sbx ls --json` a task checks it with.
     match backend.list() {
         Ok(_) => report.pass("sbx daemon answers, signed in".into()),
-        Err(err) if crate::task::pipeline::says_not_signed_in(&format!("{err:#}")) => {
+        Err(err) if crate::backend::says_not_signed_in(&format!("{err:#}")) => {
             report.fail(format!("sbx is not signed in ({err:#}); run `sbx login`"))
         }
         Err(err) => report.fail(format!("sbx daemon: {err:#}")),
@@ -695,7 +695,7 @@ fn check_sandbox(
         if !cloud {
             new::require_secrets(services, stored)?;
         } else if let Some(missing) = services.iter().find(|s| !stored.contains(s)) {
-            if crate::task::pipeline::CLOUD_OAUTH_PROVIDERS.contains(&missing.as_str()) {
+            if crate::backend::CLOUD_OAUTH_PROVIDERS.contains(&missing.as_str()) {
                 bail!(
                     "the cloud has no global '{missing}' secret (secrets.services); store it \
                      with `sbx secret set {missing} --oauth --cloud`"

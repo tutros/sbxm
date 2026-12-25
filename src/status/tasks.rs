@@ -161,7 +161,7 @@ pub fn rows(base: &Path, probe: &dyn ProcessProbe) -> Result<Vec<TaskRow>> {
                 stage: record.stage.name(),
                 status,
                 time: task_time(&record),
-                commits_ahead: crate::commands::commits_ahead(base, &record),
+                commits_ahead: crate::task::record::commits_ahead(base, &record),
                 must_fix: record.review.as_ref().map(|r| r.must_fix),
                 pr: record.pr.clone(),
                 location: location(&dir, &record),
