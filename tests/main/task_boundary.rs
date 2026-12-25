@@ -253,6 +253,8 @@ fn tree(
 ) -> usize {
     match token(tokens, at) {
         None => at,
+        // Another crate's tree (`::std::{..}`), wherever it sits: read past it, keep nothing.
+        Some("::") => tree(tokens, at + 1, prefix, &mut Vec::new()),
         Some("{") => {
             let mut i = at + 1;
             while !matches!(token(tokens, i), None | Some("}")) {
@@ -343,8 +345,7 @@ fn crate_paths(file: &Path, text: &str) -> Vec<(usize, Vec<String>)> {
                 }
                 None
             }
-            // A leading `::` is another crate's.
-            "use" => (token(&tokens, i + 1) != Some("::")).then_some(i + 1),
+            "use" => Some(i + 1),
             _ => starts_a_path.then_some(i),
         };
         let Some(at) = tree_at else {
@@ -641,6 +642,25 @@ fn task_boundary_reads_comments_raw_names_and_raw_byte_strings_as_rust_does() {
     let text = "use/* crate::task */std::fs;\nuse crate::r#runner;\n\
                 let a = br#\"a \"quoted\" crate::task::x\"#;\n";
     assert!(naming_factory_in(&["slot.rs"], text).is_empty());
+}
+
+/// Review S-1: another crate's path (`::std`) as a member of a group, however nested.
+#[test]
+fn task_boundary_skips_an_external_path_anywhere_in_a_use_tree() {
+    for (text, lines) in [
+        ("pub use {crate::config, ::std::{fs, io}};\n", vec![]),
+        ("pub use {crate::run, ::std::{fs, io}};\n", vec![1]),
+        ("use {::std::{fs as f, io::{self}}, crate::run};\n", vec![1]),
+        ("use {{::std::fs}, ::run::x};\nuse crate::run;\n", vec![2]),
+        ("use ::{std::fs, run};\nuse crate::run;\n", vec![2]),
+    ] {
+        assert_eq!(naming_factory_in(&["slot.rs"], text), lines, "{text}");
+    }
+    let file = &["commands", "mod.rs"];
+    assert_eq!(
+        naming_factory_in(file, "use {::std::{fs, io}, task_status};\n"),
+        [1]
+    );
 }
 
 #[test]
