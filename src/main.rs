@@ -12,7 +12,8 @@ use sbxm::screen;
 use sbxm::task;
 
 fn main() -> anyhow::Result<()> {
-    entry::main(run)
+    // SAFETY: the first thing `main` does, so no other thread is running.
+    unsafe { entry::main(run) }
 }
 
 fn run() -> anyhow::Result<()> {

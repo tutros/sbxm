@@ -17,12 +17,16 @@ pub fn exit(code: i32) -> ! {
 /// opens, its screen stays the null one the loop gave it. The setting is this process's alone
 /// (review M-2): it is taken out of the environment, so a command this one runs (a host gate,
 /// `sbx`, a nested `sbxm`) keeps its own stdout and stderr.
-fn take_screen_log() {
+///
+/// # Safety
+///
+/// As [`main`]: no other thread may be running.
+unsafe fn take_screen_log() {
     let Some(log) = std::env::var_os(screen::LOG_ENV) else {
         return;
     };
-    // SAFETY: called first in [`main`], which each binary calls before its process starts any
-    // thread, so nothing else reads or writes the environment at the same time.
+    // SAFETY: the caller has no other thread running, so nothing else reads or writes the
+    // environment at the same time.
     unsafe { std::env::remove_var(screen::LOG_ENV) };
     if !log.is_empty() {
         let _ = screen::log_to(std::path::Path::new(&log));
@@ -36,8 +40,25 @@ const CLI_STACK_SIZE: usize = 8 * 1024 * 1024;
 
 /// A binary's whole `main`: `run` on a thread of its own, then its error, if any, and the exit
 /// code.
-pub fn main(run: fn() -> anyhow::Result<()>) -> anyhow::Result<()> {
-    take_screen_log();
+///
+/// # Safety
+///
+/// It removes an environment variable, so the process must have no other thread running: call it
+/// from the binary's `main`, before anything that starts one.
+///
+/// ```no_run
+/// // SAFETY: the first thing this `main` does; no thread has started.
+/// unsafe { sbxm::entry::main(|| Ok(())) }.unwrap();
+/// ```
+///
+/// Safe code can't call it:
+///
+/// ```compile_fail,E0133
+/// sbxm::entry::main(|| Ok(())).unwrap();
+/// ```
+pub unsafe fn main(run: fn() -> anyhow::Result<()>) -> anyhow::Result<()> {
+    // SAFETY: the caller's promise; this function has started no thread yet.
+    unsafe { take_screen_log() };
     let cli = std::thread::Builder::new()
         .name("main".into())
         .stack_size(CLI_STACK_SIZE)

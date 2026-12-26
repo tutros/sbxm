@@ -15,7 +15,8 @@ struct Cli {
 
 fn main() -> anyhow::Result<()> {
     hint::set_commands(factory::COMMANDS);
-    entry::main(run)
+    // SAFETY: no thread has started: setting the hint list starts none.
+    unsafe { entry::main(run) }
 }
 
 fn run() -> anyhow::Result<()> {
