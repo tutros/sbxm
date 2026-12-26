@@ -394,3 +394,37 @@ fn main_hands_no_template_command_the_task_records() {
 
     assert!(!main.contains("TemplateTasks"));
 }
+
+/// `doctor`'s three messages that say to build again: warming is `lathe`'s, so a warm record's
+/// name it, and a cold record's stay `sbxm`'s.
+#[test]
+fn doctor_names_lathe_to_rebuild_a_warm_template_and_sbxm_a_cold_one() {
+    for (warm, command) in [
+        (true, "lathe template build default --warm <repo>"),
+        (false, "sbxm template build default"),
+    ] {
+        let env = Env::new();
+        env.write_profile("default", "[template]\nallow = []\n");
+        write_record(&env, Harness::Claude, OTHER);
+        let mut record = Record::load(&env.base_dir(), "default-claude")
+            .unwrap()
+            .unwrap();
+        record.warm = warm;
+        record.save(&env.base_dir(), "default-claude").unwrap();
+        let host = sbxm::commands::doctor::Host {
+            free_space: |_| Ok(20 << 30),
+            writable: |_| Ok(()),
+            temp_dirs: Vec::new(),
+            sandbox_state_dir: None,
+            now: || NOW + 100 * 86_400,
+            current_dir: None,
+            docker: common::docker_ready,
+        };
+
+        // The record's image is missing, its hash is stale and it is old.
+        let text = sbxm::commands::doctor::run(&env.config_dir(), &backend(), &host).render();
+
+        let rebuild = format!("rebuild it with `{command}`");
+        assert_eq!(text.matches(&rebuild).count(), 3, "{text}");
+    }
+}

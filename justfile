@@ -103,8 +103,8 @@ loop-stop:
 
 # Rebuild both warm templates of a profile from this checkout, claude then codex, one at a time.
 templates profile="sbxm-dev":
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'sbxm' }) template build {{profile}} --harness claude --warm .
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'sbxm' }) template build {{profile}} --harness codex --warm .
+    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) template build {{profile}} --harness claude --warm .
+    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) template build {{profile}} --harness codex --warm .
 
 # ---- Developing sbxm --------------------------------------------------------
 

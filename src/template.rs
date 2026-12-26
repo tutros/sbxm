@@ -580,7 +580,7 @@ fn usable(
                 request.locks,
                 record.lock_files.join(", ")
             ),
-            format!("rebuild it with `sbxm template build {profile_name}{flag} --warm <repo>`"),
+            format!("rebuild it with `lathe template build {profile_name}{flag} --warm <repo>`"),
         )));
     }
     Ok(Ok(record.tag))
