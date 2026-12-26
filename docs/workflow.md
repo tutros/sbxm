@@ -86,11 +86,15 @@ only before headless runs; an interactive attach starts `agy` as the kit leaves 
 Not available on `sbx` 0.55 yet: #752
 
 ```
-sbxm template build sbxm-dev --warm .   # once, and again when it goes stale
+lathe template build sbxm-dev --warm .  # once, and again when it goes stale
 sbxm new demo --profile sbxm-dev        # nothing is installed (about 7 s instead of 68 s in spike S11)
-sbxm template ls                        # tag, size, age, users
-sbxm template rm sbxm-dev               # refused while a sandbox or task uses it
+lathe template ls                       # tag, size, age, users
+lathe template rm sbxm-dev              # refused while a sandbox or task uses it
 ```
+
+`sbxm template build|ls|rm` do the same without `--warm`, but `sbxm` reads no task record: `ls` doesn't count the
+tasks, and while there is any task `rm` refuses and `build` keeps the previous template (README, *Templates*).
+`cargo install --path lathe` installs `lathe`.
 
 A profile opts in with `[template]` (README, *Templates*). From then on every sandbox of that profile — `new`, `open`,
 every `sbxm task` sandbox, `sbxm run`'s contestants and judge — starts from the template and gets only
@@ -532,7 +536,7 @@ A worker can fix a PR's review finding from a spec. The branch to fix must be wh
 
 To have a long command run without your terminal or a watcher in the agent's session, queue a job with `sbxm task
 queue` (issue 529): `run --issue N`, `review --pr N`, `fix --pr N [--check-run ID]`, `rm-merged`, `spec --file NAME`
-or `template <profile> [--harness h] [--warm]` (`template`: not available on `sbx` 0.55 yet, #752). It makes the loop's checks at once (below) and refuses with the reason,
+or `template <profile> [--harness h] [--warm]` (`template`: not available on `sbx` 0.55 yet, #752; with `--warm` it runs only in `lathe task loop`). It makes the loop's checks at once (below) and refuses with the reason,
 writing nothing, as it does a job of the same kind and target already in `queue/` or `queue/running/`; else it
 writes the file as described next and prints its path. It is one command an allow rule can name. By hand, write a job
 file to `<base_dir>/.sbxm/queue/` and let `sbxm task loop` run it (decision 309): `{"kind": "review", "pr": N}`, `{"kind":
@@ -659,10 +663,10 @@ issue 576 it only reads, and `sbxm status` shows the same tasks).
   worker can't install what the template doesn't have. A worker doesn't add a crate: it hands it back, and a branch
   that changes `Cargo.lock` stops before its gates (decision 291; gap G1).
 - **Templates take disk too.** Each is 1 to 3 GB on the same drive as the sandboxes. A build removes the template it
-  replaces unless a sandbox or task still records it; `sbxm template ls` shows who does.
+  replaces unless a sandbox or task still records it (`sbxm` also keeps it while there is any task); `lathe template ls` shows who does.
 - **Tests after a hand fix.** A hand fix on a task's branch was not gated in a sandbox, so run the checks on the
-  host: `cargo fmt --check`, clippy, and the tests the change touches (`cargo test --test main <file>::`, plus the unit
-  tests of a changed module). The full `cargo test` takes about 12 minutes on Windows; run it when the change is
+  host: `cargo fmt --check`, clippy (with `--workspace`), and the tests the change touches (`cargo test --test main <file>::`, plus the unit
+  tests of a changed module). Plain `cargo test` or `cargo clippy` skips `lathe/`: add `--workspace`. The full `cargo test --workspace` takes about 12 minutes on Windows; run it when the change is
   Windows-specific (paths, file locks, process handling), when it makes a command fail where it used to succeed (then
   grep every test that calls the command first), or when no sandbox gate will run on the result. The PR review's
   sandbox gates run the full suite on Linux in either case.
