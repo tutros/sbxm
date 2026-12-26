@@ -2,6 +2,8 @@
 //! commands with the task check. The handling is called here with a fake backend, as `sbx` 0.55
 //! refuses the commands from a binary.
 
+use std::path::PathBuf;
+
 use crate::common::{self, Env};
 
 use sbxm::backend::{FakeBackend, SandboxBackend, TemplateImage};
@@ -136,4 +138,100 @@ fn build_keeps_a_previous_template_a_task_uses_and_removes_an_unused_one() {
             assert!(out.contains(&format!("still used by task {id};")), "{out}");
         }
     }
+}
+
+// What the handler hands on to the library (review S-1): each test fails if its value is dropped.
+
+fn build(harness: Harness, warm: Option<PathBuf>, ignore_disk: bool) -> TemplateCommand {
+    TemplateCommand::Build {
+        profile: "default".into(),
+        harness,
+        warm,
+        ignore_disk,
+        no_wait: true,
+    }
+}
+
+/// An env whose `default` opts in to templates, with no template yet.
+fn env_to_build() -> Env {
+    let env = Env::new();
+    env.write_profile("default", "[template]\nallow = []\n");
+    env
+}
+
+fn built_record(env: &Env, key: &str) -> Record {
+    Record::load(&env.base_dir(), key).unwrap().unwrap()
+}
+
+#[test]
+fn build_hands_on_the_repo_to_warm_from() {
+    let env = env_to_build();
+    let repo = env.tmp.path().join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::write(
+        repo.join("sbxm-task.toml"),
+        "[warm]\ncommands = [\"npm ci\"]\nlock_files = [\"package-lock.json\"]\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("package-lock.json"), "{}").unwrap();
+    let backend = backend();
+
+    run(&env, build(Harness::Claude, Some(repo), true), &backend).unwrap();
+
+    let execs = backend.execs();
+    assert_eq!(execs.len(), 1, "{execs:?}");
+    let command = execs[0].1.argv.last().unwrap();
+    assert!(command.ends_with("npm ci"), "{command}");
+    let record = built_record(&env, "default-claude");
+    assert!(record.warm);
+    assert_eq!(record.lock_files, ["package-lock.json"]);
+}
+
+#[test]
+fn build_hands_on_the_harness() {
+    let env = env_to_build();
+
+    run(&env, build(Harness::Codex, None, true), &backend()).unwrap();
+
+    built_record(&env, "default-codex");
+}
+
+#[test]
+fn build_hands_on_ignore_disk() {
+    let env = env_to_build();
+    let state = env.tmp.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    env.set_config(&format!(
+        "sandbox_state_dir = {}\nmin_free_disk = \"1000000g\"",
+        common::toml_path(&state)
+    ));
+
+    let err = run(&env, build(Harness::Claude, None, false), &backend()).unwrap_err();
+    assert!(format!("{err:#}").contains("free on "), "{err:#}");
+
+    run(&env, build(Harness::Claude, None, true), &backend()).unwrap();
+}
+
+#[test]
+fn rm_hands_on_the_harness() {
+    let env = env_with_record();
+    let record = built_record(&env, "default-claude");
+    record.save(&env.base_dir(), "default-codex").unwrap();
+
+    run(
+        &env,
+        TemplateCommand::Rm {
+            profile: "default".into(),
+            harness: Harness::Codex,
+        },
+        &backend(),
+    )
+    .unwrap();
+
+    assert!(
+        Record::load(&env.base_dir(), "default-codex")
+            .unwrap()
+            .is_none()
+    );
+    built_record(&env, "default-claude");
 }
