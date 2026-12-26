@@ -225,7 +225,13 @@ impl Tasks for UnreadTasks {
             |err: std::io::Error| TasksUnknown(format!("cannot read {}: {err}", dir.display()));
         let mut entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            // A link to nothing is there, and can't be read.
+            Err(err)
+                if err.kind() == std::io::ErrorKind::NotFound
+                    && fs::symlink_metadata(&dir).is_err() =>
+            {
+                return Ok(Vec::new());
+            }
             Err(err) => return Err(cannot(err).into()),
         };
         match entries.next() {

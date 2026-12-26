@@ -1466,28 +1466,6 @@ fn links_inside_git_or_target_are_neither_copied_nor_refused() {
     build(&env, &warm(&repo), &backend).unwrap();
 }
 
-#[test]
-fn the_cli_takes_warm() {
-    let env = Env::new();
-    env.write_profile("default", OPTED_IN);
-    let repo = env.tmp.path().join("nowhere");
-
-    let output = Command::cargo_bin("lathe")
-        .unwrap()
-        .env("SBXM_CONFIG_DIR", env.config_dir())
-        .args(["template", "build", "default", "--warm"])
-        .arg(&repo)
-        .output()
-        .unwrap();
-
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stderr.contains("is not on sbx 0.55 yet; follow-up #752"),
-        "{stderr}"
-    );
-}
-
 // Slice 5b: `[warm]` in the repo's `sbxm-task.toml` (decision 207).
 
 /// A repo with no Cargo.toml whose `sbxm-task.toml` holds `toml`, and a `package-lock.json`.

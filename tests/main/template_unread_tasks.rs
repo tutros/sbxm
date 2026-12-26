@@ -428,3 +428,21 @@ fn doctor_names_lathe_to_rebuild_a_warm_template_and_sbxm_a_cold_one() {
         assert_eq!(text.matches(&rebuild).count(), 3, "{text}");
     }
 }
+
+/// A tasks folder that is a link to nothing is one that can't be read, not one that isn't there.
+#[cfg(unix)]
+#[test]
+fn rm_is_refused_when_the_tasks_folder_is_a_link_to_nothing() {
+    let env = Env::new();
+    write_record(&env, Harness::Claude, TAG);
+    std::os::unix::fs::symlink(env.tmp.path().join("gone"), tasks_dir(&env)).unwrap();
+    let backend = backend();
+
+    let message = format!("{:#}", rm(&env, Harness::Claude, &backend).unwrap_err());
+
+    assert!(
+        message.contains(&format!("cannot read {}", tasks_dir(&env).display())),
+        "{message}"
+    );
+    assert!(record_path(&env, "default-claude").exists());
+}
