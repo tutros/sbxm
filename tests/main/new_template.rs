@@ -759,7 +759,7 @@ fn a_warm_template_is_stale_when_the_workspace_lock_files_differ() {
         format!(
             "warning: the template of profile 'default' for claude is stale: the lock files of {} \
              (Cargo.lock) differ from the ones it was warmed with; creating sbxm-demo-claude with \
-             the profile's install steps instead (rebuild it with `sbxm template build default \
+             the profile's install steps instead (rebuild it with `lathe template build default \
              --warm <repo>`)\n",
             workspace.display()
         )

@@ -406,9 +406,9 @@ fn check_templates(
                     Harness::Claude => String::new(),
                     other => format!(" --harness {}", other.as_str()),
                 };
-                let warm = if record.warm { " --warm <repo>" } else { "" };
+                let (binary, warm) = rebuild(record.warm);
                 report.warn(format!(
-                    "template {tag}: image missing; rebuild it with `sbxm template build \
+                    "template {tag}: image missing; rebuild it with `{binary} template build \
                      {profile_name}{flag}{warm}` or remove the record with `sbxm template rm \
                      {profile_name}{flag}`"
                 ));
@@ -448,11 +448,11 @@ fn check_templates(
                         Harness::Claude => String::new(),
                         other => format!(" --harness {}", other.as_str()),
                     };
-                    let warm = if record.warm { " --warm <repo>" } else { "" };
+                    let (binary, warm) = rebuild(record.warm);
                     report.warn(format!(
                         "template {tag} is stale: profile '{profile_name}' changed its install \
                          steps, build allow list or harness kit since it was built; rebuild it \
-                         with `sbxm template build {profile_name}{flag}{warm}`"
+                         with `{binary} template build {profile_name}{flag}{warm}`"
                     ));
                 }
             }
@@ -470,10 +470,10 @@ fn check_templates(
                     Harness::Claude => String::new(),
                     other => format!(" --harness {}", other.as_str()),
                 };
-                let warm = if record.warm { " --warm <repo>" } else { "" };
+                let (binary, warm) = rebuild(record.warm);
                 report.warn(format!(
                     "template {tag} is {} old, and its agent is frozen at the version it was \
-                     saved with; rebuild it with `sbxm template build {profile_name}{flag}{warm}`",
+                     saved with; rebuild it with `{binary} template build {profile_name}{flag}{warm}`",
                     format_duration(age)
                 ));
             }
@@ -501,6 +501,16 @@ fn check_templates(
                 gib(total)
             ));
         }
+    }
+}
+
+/// The binary that builds a record's template again, and what its build command ends with: only
+/// `lathe` warms one (issue 805).
+fn rebuild(warm: bool) -> (&'static str, &'static str) {
+    if warm {
+        ("lathe", " --warm <repo>")
+    } else {
+        ("sbxm", "")
     }
 }
 

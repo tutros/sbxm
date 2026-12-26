@@ -233,7 +233,19 @@ fn build(
         .map_err(|err| build.clean_up(backend, &progress, err))?;
     writeln!(out, "{}", record.tag)?;
     let tag = record.tag.clone();
-    let kept = retire_previous(&config.base_dir, &record.previous, backend, tasks, out)?;
+    let flag = match options.harness {
+        Harness::Claude => String::new(),
+        other => format!(" --harness {}", other.as_str()),
+    };
+    let lathe = format!("lathe template build {}{flag}", options.profile);
+    let kept = retire_previous(
+        &config.base_dir,
+        &record.previous,
+        backend,
+        tasks,
+        &lathe,
+        out,
+    )?;
     if kept != record.previous {
         template::Record {
             previous: kept,
@@ -246,12 +258,14 @@ fn build(
 
 /// Removes each earlier tag that no sandbox or task records (decision 205a), once the new record
 /// points at the new tag. Returns the tags kept: in use, or not removable now. A tag whose image
-/// is already gone is dropped without a word.
+/// is already gone is dropped without a word. `lathe` is the command that removes a tag `sbxm`
+/// keeps because it can't tell whether a task uses it (issue 805).
 fn retire_previous(
     base_dir: &Path,
     previous: &[String],
     backend: &dyn SandboxBackend,
     tasks: &dyn template::Tasks,
+    lathe: &str,
     out: &mut dyn Write,
 ) -> Result<Vec<String>> {
     if previous.is_empty() {
@@ -277,11 +291,18 @@ fn retire_previous(
         let users = match template::users(base_dir, tag, tasks) {
             Ok(users) => users,
             Err(err) => {
-                writeln!(
-                    out,
-                    "kept previous template {tag}: cannot tell whether it is in use ({err:#}); a \
-                     later build retries"
-                )?;
+                match err.downcast_ref::<template::TasksUnknown>() {
+                    Some(why) => writeln!(
+                        out,
+                        "kept previous template {tag}: sbxm can't tell whether a task uses it: \
+                         {why}; `{lathe}` removes it later"
+                    )?,
+                    None => writeln!(
+                        out,
+                        "kept previous template {tag}: cannot tell whether it is in use \
+                         ({err:#}); a later build retries"
+                    )?,
+                }
                 kept.push(tag.clone());
                 continue;
             }

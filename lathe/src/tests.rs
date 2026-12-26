@@ -49,8 +49,8 @@ fn task_run_keeps_its_targets_in_the_written_order() {
 }
 
 /// `task loop` starts its children from the running executable, so under `lathe` these are
-/// `lathe ...`: the arguments `src/commands/task_loop.rs` builds for a task and for a queued job.
-/// A queued template job's `template build` is not among them: `lathe` has no `template` yet.
+/// `lathe ...`: the arguments `src/commands/task_loop.rs` builds for a task and for a queued job
+/// (a template job's are cold or warm).
 #[test]
 fn it_accepts_the_arguments_the_loop_gives_its_children() {
     let children: &[&str] = &[
@@ -65,6 +65,8 @@ fn it_accepts_the_arguments_the_loop_gives_its_children() {
         "task run --spec a.md --repo o/r",
         "task resume --spec a.md",
         "task resume --spec a.md --rounds 1 --should-fix",
+        "template build default --harness claude",
+        "template build default --harness codex --warm checkout",
     ];
     for child in children {
         let args: Vec<&str> = child.split(' ').collect();

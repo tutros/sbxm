@@ -300,7 +300,7 @@ fn sbxm_new_behind_a_template_with_other_lock_files_keeps_chooses_wording() {
         format!("{:#}", result.unwrap_err()),
         format!(
             "the template of profile 'default' for claude is stale: the lock files of {} \
-             (Cargo.lock) differ from the ones it was warmed with; rebuild it with `sbxm \
+             (Cargo.lock) differ from the ones it was warmed with; rebuild it with `lathe \
              template build default --warm <repo>`",
             workspace.display()
         )
