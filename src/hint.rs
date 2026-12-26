@@ -17,11 +17,12 @@
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// The top-level subcommands of `sbxm` (`crate::cli::Command`; a test keeps the two in step):
-/// `sbxm ` followed by one of them is a command, anything else (`sbxm denied ...`) is prose.
+/// `sbxm ` followed by one of them is a command, anything else (`sbxm denied ...`) is prose. A
+/// binary with fewer commands names them with [`set_commands`].
 const SUBCOMMANDS: &[&str] = &[
     "new", "list", "open", "stop", "rm", "doctor", "run", "task", "config", "template", "status",
 ];
@@ -29,6 +30,16 @@ const SUBCOMMANDS: &[&str] = &[
 /// The subcommand names [`rewrite`] recognises, for the test that compares them with the CLI.
 pub fn subcommands() -> &'static [&'static str] {
     SUBCOMMANDS
+}
+
+/// The commands a binary that isn't `sbxm` has, see [`set_commands`].
+static COMMANDS: OnceLock<&[&str]> = OnceLock::new();
+
+/// Sets the commands this process rewrites hints for, in place of `sbxm`'s own: a binary with
+/// only some of them (`lathe`) calls it once, at its start. A hint for any other command stays as
+/// written.
+pub fn set_commands(commands: &'static [&'static str]) {
+    let _ = COMMANDS.set(commands);
 }
 
 /// The shell a printed line is written for.
@@ -124,7 +135,7 @@ impl Context {
 
 /// `text` with the bare `sbxm` of every command in it replaced by `program` (see
 /// [`Shell::program`]); `None` when it holds no command. A command is `sbxm ` followed by one of
-/// the CLI's subcommands, at a line's start after indentation, after `next: `, or right after a
+/// the binary's commands, at a line's start after indentation, after `next: `, or right after a
 /// backtick; `sbxm` anywhere else (prose, `sbxm-task.toml`, `.sbxm`, `sbxm-dev`) stays.
 pub fn rewrite(text: &str, program: &str) -> Option<String> {
     let mut out = String::with_capacity(text.len());
@@ -169,7 +180,11 @@ fn is_command(rest: &str) -> bool {
     let end = after
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
         .unwrap_or(after.len());
-    SUBCOMMANDS.contains(&&after[..end])
+    COMMANDS
+        .get()
+        .copied()
+        .unwrap_or(SUBCOMMANDS)
+        .contains(&&after[..end])
 }
 
 /// The block printed once after output whose commands were rewritten: the `cd` line, and the

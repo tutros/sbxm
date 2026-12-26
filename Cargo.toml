@@ -24,3 +24,8 @@ unicode-width = "0.2.2"
 assert_cmd = "2.2.2"
 insta = "1.48.0"
 tempfile = "3.27.0"
+
+# `lathe`, the software factory's binary (milestone 7). This package stays the root and the default,
+# so plain `cargo run` and `cargo install --path .` are still `sbxm` alone.
+[workspace]
+members = ["lathe"]
