@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 /// The factory's folders under `src/`, each a top-level module with everything in it.
-const FACTORY_DIRS: [&str; 5] = ["task", "run", "eval", "github", "status"];
+const FACTORY_DIRS: [&str; 6] = ["task", "run", "eval", "github", "status", "factory"];
 /// The factory's top-level modules that are one file each.
 const FACTORY_FILES: [&str; 2] = ["title", "notify"];
 /// The factory's commands under `src/commands/`, besides every `task_*` one.
