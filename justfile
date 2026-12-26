@@ -114,7 +114,7 @@ build:
 
 # Run the tests (no Docker needed).
 test:
-    cargo test
+    cargo test --workspace
 
 # Pester tests for the scripts in scripts/ (needs Pester 5: `Install-Module Pester -MinimumVersion 5 -Scope CurrentUser`).
 script-test:
@@ -126,9 +126,9 @@ count-git-starts test max="":
 
 # Everything that must pass before a commit.
 check:
-    cargo fmt --check
-    cargo clippy --all-targets -- -D warnings
-    cargo test
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
     just script-test
 
 # Run the tests against the real sbx (needs `sbx login` and a base dir not on C:).

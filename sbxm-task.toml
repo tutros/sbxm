@@ -29,10 +29,10 @@ profile = "sbxm-dev"
 # (issue 559). sbxm's tests need the large shape's memory; local sandboxes keep [resources].
 cloud_shape = "large"
 
-# Without [gates] sandbox, a repo with a Cargo.toml gets the three cargo commands below;
-# any other repo must list its own. An empty list means no sandbox gates.
+# Without [gates] sandbox, a repo with a Cargo.toml gets fmt, clippy and test (this repo lists
+# its own: `--workspace` covers `lathe/`, issue 802); any other repo must list its own. An empty list means no sandbox gates.
 [gates]
-sandbox = ["cargo fmt --check", "CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR=$HOME/target cargo clippy --all-targets -- -D warnings", "{ CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR=$HOME/target cargo test --no-fail-fast 2>&1; echo $? > $HOME/t.rc; } | tee $HOME/t.log | grep --line-buffered -a -E '^ +(Running|Doc-tests) |^error|No space|FAILED|panicked'; r=$(cat $HOME/t.rc); r=${r:-1}; grep -a -E '^error|No space|FAILED|panicked' -A8 $HOME/t.log | head -80; [ $r -ne 0 ] && tail -n 40 $HOME/t.log | cut -c1-300; df -h \"$HOME\" | tail -1; exit $r", "just script-test"]
+sandbox = ["cargo fmt --all --check", "CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR=$HOME/target cargo clippy --workspace --all-targets -- -D warnings", "{ CARGO_PROFILE_DEV_DEBUG=0 CARGO_TARGET_DIR=$HOME/target cargo test --workspace --no-fail-fast 2>&1; echo $? > $HOME/t.rc; } | tee $HOME/t.log | grep --line-buffered -a -E '^ +(Running|Doc-tests) |^error|No space|FAILED|panicked'; r=$(cat $HOME/t.rc); r=${r:-1}; grep -a -E '^error|No space|FAILED|panicked' -A8 $HOME/t.log | head -80; [ $r -ne 0 ] && tail -n 40 $HOME/t.log | cut -c1-300; df -h \"$HOME\" | tail -1; exit $r", "just script-test"]
 # The Pester gate (issue 455) runs `just script-test` on every task, whatever the change touches:
 # it takes about 10-13 s in the template, too little to be worth finding the task's base.
 # The cargo test gate prints each test binary as it starts and each failure line as it happens
