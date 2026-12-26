@@ -11,7 +11,7 @@ fn only_the_factorys_commands_are_rewritten() {
     let program = Shell::HOST.program(&exe.to_string_lossy());
 
     // Only commands `lathe` lacks: unchanged, and no block is owed.
-    let lacking = "run `sbxm config init`, then `sbxm template ls`\nnext: sbxm new demo\n";
+    let lacking = "run `sbxm config init`, then `sbxm list`\nnext: sbxm new demo\n";
     assert_eq!(hint::rewrite(lacking, "lathe"), None);
     assert_eq!(hint::local(lacking), lacking);
     assert_eq!(hint::take_block(), None);

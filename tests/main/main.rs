@@ -70,6 +70,7 @@ mod home_files;
 mod host_gate_slot;
 mod instructions;
 mod kit;
+mod lathe_template;
 mod list;
 mod main_stack;
 mod managed_settings;

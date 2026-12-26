@@ -540,3 +540,36 @@ impl SandboxBackend for SecretCheckBlocksRestore<'_> {
         self.inner.remove_secret(service, sandbox)
     }
 }
+
+/// Writes an issue task whose reviewer records `tag` as its template; returns its id.
+pub fn template_task(env: &Env, tag: &str) -> String {
+    use sbxm::task::record::{self, Agent, Kind, NewTask, Process};
+    let mut task = record::Record::new(
+        &NewTask {
+            kind: Kind::Issue,
+            number: 7,
+            repo: "o/r",
+            title: "t",
+            base: "main",
+            branch: "b",
+            config_hash: "h",
+            id: None,
+        },
+        1_700_000_000,
+        Process::new(1, 1_700_000_000),
+    );
+    task.reviewer = Some(Agent {
+        harness: "claude".into(),
+        model: None,
+        sandbox: "sbxm-task-7-review-claude".into(),
+        workspace: "w".into(),
+        profile: Some("default".into()),
+        cpus: None,
+        memory: None,
+        template: Some(tag.into()),
+        run: None,
+        session: None,
+    });
+    record::write(&record::task_dir(&env.base_dir(), &task.id), &task).unwrap();
+    task.id
+}
