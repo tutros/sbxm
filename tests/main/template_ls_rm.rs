@@ -10,11 +10,11 @@ use sbxm::harness::Harness;
 use sbxm::task::TemplateTasks;
 use sbxm::template::Record;
 
-const NOW: u64 = 1_700_000_000;
-const TAG: &str = "sbxm-default-claude:0123456789ab-20231114t2213";
+pub(crate) const NOW: u64 = 1_700_000_000;
+pub(crate) const TAG: &str = "sbxm-default-claude:0123456789ab-20231114t2213";
 const OLD: &str = "sbxm-default-claude:0123456789ab-20231113t1000";
 
-fn image(reference: &str) -> TemplateImage {
+pub(crate) fn image(reference: &str) -> TemplateImage {
     let (repository, tag) = reference.split_once(':').unwrap();
     TemplateImage {
         id: "sha256:1".into(),
@@ -25,7 +25,7 @@ fn image(reference: &str) -> TemplateImage {
     }
 }
 
-fn record_path(env: &Env, key: &str) -> std::path::PathBuf {
+pub(crate) fn record_path(env: &Env, key: &str) -> std::path::PathBuf {
     env.base_dir()
         .join(".sbxm")
         .join("templates")
@@ -33,7 +33,7 @@ fn record_path(env: &Env, key: &str) -> std::path::PathBuf {
 }
 
 /// Writes the record of `default-<harness>` naming `tag` and `previous`.
-fn write_record(env: &Env, harness: Harness, tag: &str, previous: &[&str]) {
+pub(crate) fn write_record(env: &Env, harness: Harness, tag: &str, previous: &[&str]) {
     Record {
         tag: tag.into(),
         template_hash: "0123456789ab".repeat(5) + "0123",
@@ -49,7 +49,7 @@ fn write_record(env: &Env, harness: Harness, tag: &str, previous: &[&str]) {
     .unwrap();
 }
 
-fn backend_with(tags: &[&str]) -> FakeBackend {
+pub(crate) fn backend_with(tags: &[&str]) -> FakeBackend {
     FakeBackend::default()
         .with_deferred_features()
         .with_templates(tags.iter().map(|t| image(t)).collect())
@@ -88,7 +88,7 @@ fn refused(env: &Env, options: &template_rm::Options, backend: &FakeBackend) -> 
 }
 
 /// Records `tag` as the template of project `demo`'s Claude sandbox.
-fn sandbox_uses(env: &Env, tag: &str) {
+pub(crate) fn sandbox_uses(env: &Env, tag: &str) {
     harness_sandbox_uses(env, Harness::Claude, tag);
 }
 
@@ -112,7 +112,7 @@ fn harness_sandbox_uses(env: &Env, harness: Harness, tag: &str) {
 }
 
 /// Writes a task whose reviewer records `tag`; returns the task's id.
-fn task_uses(env: &Env, tag: &str) -> String {
+pub(crate) fn task_uses(env: &Env, tag: &str) -> String {
     kind_task_uses(env, sbxm::task::record::Kind::Issue, 7, None, tag)
 }
 

@@ -1,82 +1,9 @@
 //! Issue 805: the `lathe` binary's `template` commands. On `sbx` 0.55 they are refused before
 //! they do anything; `tests/main/lathe_template.rs` covers what they do past that.
 
-use std::path::{Path, PathBuf};
+mod common;
 
-use assert_cmd::Command;
-use sbxm::hint::Shell;
-use tempfile::TempDir;
-
-/// `lathe` with its config in `config_dir`, never the real one.
-fn lathe(config_dir: &Path) -> Command {
-    let mut command = Command::cargo_bin("lathe").unwrap();
-    command.env("SBXM_CONFIG_DIR", config_dir);
-    command
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8(bytes.to_vec()).unwrap()
-}
-
-/// `path` as the process sees itself: links resolved on Unix, the platform's separators on
-/// Windows (where cargo names a binary with both).
-fn real_path(path: PathBuf) -> PathBuf {
-    if cfg!(windows) {
-        path.components().collect()
-    } else {
-        std::fs::canonicalize(path).unwrap()
-    }
-}
-
-/// The program a hint printed by `lathe` names.
-fn program() -> String {
-    let exe = real_path(assert_cmd::cargo::cargo_bin("lathe"));
-    Shell::HOST.program(&exe.to_string_lossy())
-}
-
-/// A config dir with a config, its base dir and a working directory, all in one temp dir.
-struct Env {
-    tmp: TempDir,
-}
-
-impl Env {
-    fn new() -> Self {
-        let env = Env {
-            tmp: TempDir::new().unwrap(),
-        };
-        for dir in [env.config_dir(), env.base_dir(), env.work_dir()] {
-            std::fs::create_dir_all(dir).unwrap();
-        }
-        let base = toml::Value::String(env.base_dir().to_str().unwrap().to_owned());
-        std::fs::write(
-            env.config_dir().join("config.toml"),
-            format!("base_dir = {base}\n\n[resources]\ncpus = 4\nmemory = \"8g\"\n"),
-        )
-        .unwrap();
-        env
-    }
-
-    fn config_dir(&self) -> PathBuf {
-        self.tmp.path().join("config")
-    }
-
-    fn base_dir(&self) -> PathBuf {
-        self.tmp.path().join("base")
-    }
-
-    fn work_dir(&self) -> PathBuf {
-        real_path(self.tmp.path().to_owned()).join("work")
-    }
-
-    /// The block that follows a hint of a command run in [`Self::work_dir`].
-    fn block(&self) -> String {
-        format!(
-            "to run the commands above as this one ran, first:\n  {}\n  {}\n",
-            Shell::HOST.cd(&self.work_dir().to_string_lossy()),
-            Shell::HOST.set_config_dir(&self.config_dir().to_string_lossy()),
-        )
-    }
-}
+use common::{Env, lathe, program, text};
 
 /// On `sbx` 0.55 the three are refused with the library's reason, their command named by `lathe`.
 #[test]

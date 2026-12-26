@@ -4,57 +4,21 @@
 use std::path::PathBuf;
 
 use crate::common::{self, Env};
+use crate::template_ls_rm::{
+    NOW, TAG, backend_with, record_path, sandbox_uses, task_uses, write_record,
+};
 
 use assert_cmd::Command;
-use sbxm::backend::{FakeBackend, SandboxBackend, TemplateImage};
+use sbxm::backend::{FakeBackend, SandboxBackend};
 use sbxm::commands::{template_build, template_ls, template_rm};
 use sbxm::harness::Harness;
 use sbxm::task::record::SystemProbe;
 use sbxm::template::{Record, UnreadTasks};
 
-const NOW: u64 = 1_700_000_000;
-const TAG: &str = "sbxm-default-claude:0123456789ab-20231114t2213";
 const OTHER: &str = "sbxm-other-claude:0123456789ab-20231114t2213";
 
-fn image(reference: &str) -> TemplateImage {
-    let (repository, tag) = reference.split_once(':').unwrap();
-    TemplateImage {
-        id: "sha256:1".into(),
-        repository: format!("docker.io/library/{repository}"),
-        tag: tag.into(),
-        created_at: "2023-11-14T22:13:20Z".into(),
-        size: 1_500_000_000,
-    }
-}
-
 fn backend() -> FakeBackend {
-    FakeBackend::default()
-        .with_deferred_features()
-        .with_version(sbxm::backend::SBX_MIN)
-        .with_templates(vec![image(TAG)])
-}
-
-fn write_record(env: &Env, harness: Harness, tag: &str) {
-    Record {
-        tag: tag.into(),
-        template_hash: "0123456789ab".repeat(5) + "0123",
-        warm: false,
-        lock_files: Vec::new(),
-        lock_hash: None,
-        sbx_version: "0.55.2".into(),
-        size_bytes: 1_500_000_000,
-        created_at: "2023-11-14T22:13:20Z".into(),
-        previous: Vec::new(),
-    }
-    .save(&env.base_dir(), &format!("default-{}", harness.as_str()))
-    .unwrap();
-}
-
-fn record_path(env: &Env, key: &str) -> PathBuf {
-    env.base_dir()
-        .join(".sbxm")
-        .join("templates")
-        .join(format!("{key}.json"))
+    backend_with(&[TAG]).with_version(sbxm::backend::SBX_MIN)
 }
 
 fn tasks_dir(env: &Env) -> PathBuf {
@@ -76,7 +40,7 @@ fn make_tasks(env: &Env, case: &str) {
         "no folder" => {}
         "an empty folder" => std::fs::create_dir_all(dir).unwrap(),
         "a task with another template" => {
-            common::template_task(env, OTHER);
+            task_uses(env, OTHER);
         }
         "a folder with no record" => std::fs::create_dir_all(dir.join("issue-7")).unwrap(),
         "a plain file" => {
@@ -118,7 +82,7 @@ fn rm(env: &Env, harness: Harness, backend: &FakeBackend) -> anyhow::Result<()> 
 fn rm_works_with_no_tasks_folder_or_an_empty_one() {
     for case in ["no folder", "an empty folder"] {
         let env = Env::new();
-        write_record(&env, Harness::Claude, TAG);
+        write_record(&env, Harness::Claude, TAG, &[]);
         make_tasks(&env, case);
         let backend = backend();
 
@@ -133,7 +97,7 @@ fn rm_works_with_no_tasks_folder_or_an_empty_one() {
 fn rm_is_refused_when_it_cannot_tell_whether_a_task_uses_the_template() {
     for case in UNKNOWN {
         let env = Env::new();
-        write_record(&env, Harness::Claude, TAG);
+        write_record(&env, Harness::Claude, TAG, &[]);
         make_tasks(&env, case);
         let backend = backend();
 
@@ -159,7 +123,7 @@ fn rm_is_refused_when_it_cannot_tell_whether_a_task_uses_the_template() {
 fn an_rm_refusal_names_the_harness_of_any_but_claude() {
     for harness in [Harness::Codex, Harness::Pi] {
         let env = Env::new();
-        write_record(&env, harness, TAG);
+        write_record(&env, harness, TAG, &[]);
         make_tasks(&env, "a plain file");
 
         let message = format!("{:#}", rm(&env, harness, &backend()).unwrap_err());
@@ -174,28 +138,10 @@ fn an_rm_refusal_names_the_harness_of_any_but_claude() {
     }
 }
 
-fn sandbox_uses(env: &Env, tag: &str) {
-    let mut state = sbxm::state::State::default();
-    state.sandboxes.insert(
-        "claude".into(),
-        sbxm::state::SandboxState {
-            sandbox: "sbxm-demo-claude".into(),
-            workspace: env.base_dir().join("demo"),
-            created_at: NOW,
-            profile: Some("default".into()),
-            config_hash: None,
-            template: Some(tag.into()),
-        },
-    );
-    state
-        .save(&env.base_dir().join(".sbxm").join("demo"))
-        .unwrap();
-}
-
 #[test]
 fn rm_of_a_template_a_sandbox_uses_is_refused_as_before() {
     let env = Env::new();
-    write_record(&env, Harness::Claude, TAG);
+    write_record(&env, Harness::Claude, TAG, &[]);
     sandbox_uses(&env, TAG);
 
     let message = format!("{:#}", rm(&env, Harness::Claude, &backend()).unwrap_err());
@@ -304,10 +250,10 @@ fn ls(env: &Env) -> String {
 #[test]
 fn ls_counts_the_sandboxes_only_and_says_so_after_the_list() {
     let env = Env::new();
-    write_record(&env, Harness::Claude, TAG);
-    write_record(&env, Harness::Codex, OTHER);
+    write_record(&env, Harness::Claude, TAG, &[]);
+    write_record(&env, Harness::Codex, OTHER, &[]);
     sandbox_uses(&env, TAG);
-    common::template_task(&env, TAG);
+    task_uses(&env, TAG);
 
     let out = ls(&env);
 
@@ -405,7 +351,7 @@ fn doctor_names_lathe_to_rebuild_a_warm_template_and_sbxm_a_cold_one() {
     ] {
         let env = Env::new();
         env.write_profile("default", "[template]\nallow = []\n");
-        write_record(&env, Harness::Claude, OTHER);
+        write_record(&env, Harness::Claude, OTHER, &[]);
         let mut record = Record::load(&env.base_dir(), "default-claude")
             .unwrap()
             .unwrap();
@@ -434,7 +380,7 @@ fn doctor_names_lathe_to_rebuild_a_warm_template_and_sbxm_a_cold_one() {
 #[test]
 fn rm_is_refused_when_the_tasks_folder_is_a_link_to_nothing() {
     let env = Env::new();
-    write_record(&env, Harness::Claude, TAG);
+    write_record(&env, Harness::Claude, TAG, &[]);
     std::os::unix::fs::symlink(env.tmp.path().join("gone"), tasks_dir(&env)).unwrap();
     let backend = backend();
 

@@ -5,48 +5,21 @@
 use std::path::PathBuf;
 
 use crate::common::{self, Env};
+use crate::template_ls_rm::{TAG, backend_with, task_uses, write_record};
 
-use sbxm::backend::{FakeBackend, SandboxBackend, TemplateImage};
+use sbxm::backend::{FakeBackend, SandboxBackend};
 use sbxm::cli::TemplateCommand;
 use sbxm::factory;
 use sbxm::harness::Harness;
 use sbxm::template::Record;
 
-const TAG: &str = "sbxm-default-claude:0123456789ab-20231114t2213";
-
-fn image() -> TemplateImage {
-    let (repository, tag) = TAG.split_once(':').unwrap();
-    TemplateImage {
-        id: "sha256:1".into(),
-        repository: format!("docker.io/library/{repository}"),
-        tag: tag.into(),
-        created_at: "2023-11-14T22:13:20Z".into(),
-        size: 1_500_000_000,
-    }
-}
-
 fn backend() -> FakeBackend {
-    FakeBackend::default()
-        .with_deferred_features()
-        .with_version(sbxm::backend::SBX_MIN)
-        .with_templates(vec![image()])
+    backend_with(&[TAG]).with_version(sbxm::backend::SBX_MIN)
 }
 
 fn env_with_record() -> Env {
     let env = Env::new();
-    Record {
-        tag: TAG.into(),
-        template_hash: "0123456789ab".repeat(5) + "0123",
-        warm: false,
-        lock_files: Vec::new(),
-        lock_hash: None,
-        sbx_version: "0.55.2".into(),
-        size_bytes: 1_500_000_000,
-        created_at: "2023-11-14T22:13:20Z".into(),
-        previous: Vec::new(),
-    }
-    .save(&env.base_dir(), "default-claude")
-    .unwrap();
+    write_record(&env, Harness::Claude, TAG, &[]);
     env
 }
 
@@ -73,7 +46,7 @@ fn rm() -> TemplateCommand {
 #[test]
 fn rm_is_refused_naming_the_task_that_uses_the_template() {
     let env = env_with_record();
-    let id = common::template_task(&env, TAG);
+    let id = task_uses(&env, TAG);
     let backend = backend();
 
     let err = run(&env, rm(), &backend).unwrap_err();
@@ -88,7 +61,7 @@ fn rm_is_refused_naming_the_task_that_uses_the_template() {
 #[test]
 fn rm_is_not_refused_by_a_task_that_uses_another_template() {
     let env = env_with_record();
-    common::template_task(&env, "sbxm-other-claude:0123456789ab-20231114t2213");
+    task_uses(&env, "sbxm-other-claude:0123456789ab-20231114t2213");
     let backend = backend();
 
     let out = run(&env, rm(), &backend).unwrap();
@@ -100,7 +73,7 @@ fn rm_is_not_refused_by_a_task_that_uses_another_template() {
 #[test]
 fn ls_counts_the_tasks() {
     let env = env_with_record();
-    common::template_task(&env, TAG);
+    task_uses(&env, TAG);
 
     let out = run(&env, TemplateCommand::Ls, &backend()).unwrap();
 
@@ -113,7 +86,7 @@ fn build_keeps_a_previous_template_a_task_uses_and_removes_an_unused_one() {
     for (used, removed) in [(TAG, false), ("another:tag", true)] {
         let env = env_with_record();
         env.write_profile("default", "[template]\nallow = []\n");
-        let id = common::template_task(&env, used);
+        let id = task_uses(&env, used);
         let backend = backend();
 
         let out = run(
