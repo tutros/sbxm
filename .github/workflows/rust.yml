@@ -34,10 +34,10 @@ jobs:
     # nextest runs every test binary at once, one process per test; `cargo test` ran the
     # binaries one after another.
     - name: Run tests
-      run: cargo nextest run
+      run: cargo nextest run --workspace
     # nextest doesn't run doc tests.
     - name: Run doc tests
-      run: cargo test --doc
+      run: cargo test --workspace --doc
 
   # The Windows tests split over 4 runners (issues 656, 663): the tests are CPU-bound on a runner's 4 cores, so only
   # more runners make them faster. Each shard compiles everything and runs a quarter of the tests; together they run
@@ -104,11 +104,11 @@ jobs:
     # `count:K/4` gives each test to exactly one of the 4 shards.
     - name: Run tests
       if: steps.changes.outputs.build == 'true'
-      run: cargo nextest run --partition count:${{ matrix.shard }}/4
+      run: cargo nextest run --workspace --partition count:${{ matrix.shard }}/4
     # nextest doesn't run doc tests; shard 1 runs them all.
     - name: Run doc tests
       if: steps.changes.outputs.build == 'true' && matrix.shard == 1
-      run: cargo test --doc
+      run: cargo test --workspace --doc
 
   # The required check `build (windows-latest)` (the name the matrix job had before issue 656; branch protection
   # requires it). It passes on a docs-only pull request, and otherwise only when every shard succeeded: a shard

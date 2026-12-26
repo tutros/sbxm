@@ -37,9 +37,9 @@ Rules:
 After each green (or refactor) step, and only when **all** of these pass:
 
 ```
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
 commit that step. One commit = one small, working change.
@@ -117,7 +117,7 @@ time.
 **Coding worktrees** (the worker commits green TDD steps):
 1. PR-ready means: the spec's exit criteria are met, the branch is clean, and it doesn't touch `sdlc/decisions.md` or `sdlc/decisions/`, `docs/project.md` or `AGENTS.md` (the main session owns those).
 2. Bring the branch up to date with `main`. Before it is pushed, rebase, checking every commit:
-   `git rebase main --exec "cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"`, and fix
+   `git rebase main --exec "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"`, and fix
    a conflict or a red commit in *that* commit, so each commit stays green. Once it is pushed, never rewrite it:
    merge `main` in instead.
 3. Push the branch and open a PR whose description lists the commits, the tests and any deferred items. Never push to

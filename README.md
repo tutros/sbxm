@@ -158,9 +158,9 @@ run in the cloud skips this check, since they don't use that drive (`--ignore-di
 | Recipe | What it does |
 |---|---|
 | `just build` | Builds the debug binary. |
-| `just test` | Runs the Rust tests (no Docker needed). |
+| `just test` | Runs the Rust tests of `sbxm` and `lathe` (`cargo test --workspace`; no Docker needed). |
 | `just script-test` | Runs the Pester tests for the scripts in `scripts/` (needs Pester 5). |
-| `just check` | Everything that must pass before a commit: `cargo fmt --check`, clippy, `cargo test` and `just script-test`. |
+| `just check` | Everything that must pass before a commit: `cargo fmt --all --check`, clippy and the tests of both crates (`--workspace`), and `just script-test`. |
 | `just real-test [base_dir]` | Runs the tests against the real `sbx` (needs `sbx login` and a base dir not on `C:`). |
 | `just real-test-serial [base_dir]` | Runs the real `sbx` tests on one thread, for slow machines where the parallel run clashes. |
 | `just real-test-cloud [base_dir]` | Runs the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see `tests/real_sbx_cloud.rs`). |
@@ -720,7 +720,9 @@ for a task. Check `sbx ls` for stopped leftovers.
 ## Development
 
 `just check` runs formatting, lints, the Rust tests and the script (Pester) tests, with no Docker needed;
-`just real-test` runs the tests against the real `sbx`. See [The `justfile`](#the-justfile) for every recipe. Design decisions are numbered, one file each, in `sdlc/decisions/`, the current milestone plan is named in `docs/project.md`, and
+`just real-test` runs the tests against the real `sbx`. The repo is a Cargo workspace: `lathe/` builds a second
+binary, `lathe`, which runs `task`, `run` and `status` as `sbxm` does, with `sbxm`'s config (milestone 7, in
+progress; `cargo install --path .` installs only `sbxm`). See [The `justfile`](#the-justfile) for every recipe. Design decisions are numbered, one file each, in `sdlc/decisions/`, the current milestone plan is named in `docs/project.md`, and
 `AGENTS.md` describes the code layout and workflow for coding agents.
 
 ### Working on issues with `sbxm task`
