@@ -4,7 +4,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 use crate::backend::SandboxBackend;
 use crate::config::{self, GlobalConfig};
@@ -48,9 +48,24 @@ pub fn run(
             options.harness.as_str()
         );
     };
+    let lathe = match options.harness {
+        Harness::Claude => format!("lathe template rm {}", options.profile),
+        harness => format!(
+            "lathe template rm {} --harness {}",
+            options.profile,
+            harness.as_str()
+        ),
+    };
     let tags: Vec<&String> = record.previous.iter().chain([&record.tag]).collect();
     for tag in &tags {
-        let users = template::users(&config.base_dir, tag, tasks)?;
+        let users = template::users(&config.base_dir, tag, tasks).map_err(|err| {
+            match err.downcast_ref::<template::TasksUnknown>() {
+                Some(why) => anyhow!(
+                    "sbxm can't tell whether a task uses template {tag}: {why}; run `{lathe}`"
+                ),
+                None => err,
+            }
+        })?;
         if !users.is_empty() {
             let names: Vec<String> = users.iter().map(ToString::to_string).collect();
             let commands: Vec<String> = users

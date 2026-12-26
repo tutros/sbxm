@@ -569,7 +569,7 @@ fn ls(env: &Env, backend: &FakeBackend) -> String {
             now: Some(NOW + 90_000),
         },
         backend,
-        &TemplateTasks,
+        Some(&TemplateTasks),
         &mut out,
     )
     .unwrap();

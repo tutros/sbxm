@@ -1472,7 +1472,7 @@ fn the_cli_takes_warm() {
     env.write_profile("default", OPTED_IN);
     let repo = env.tmp.path().join("nowhere");
 
-    let output = Command::cargo_bin("sbxm")
+    let output = Command::cargo_bin("lathe")
         .unwrap()
         .env("SBXM_CONFIG_DIR", env.config_dir())
         .args(["template", "build", "default", "--warm"])

@@ -1,3 +1,4 @@
+use anyhow::bail;
 use clap::{CommandFactory, FromArgMatches};
 
 use sbxm::backend::SbxBackend;
@@ -7,9 +8,11 @@ use sbxm::config;
 use sbxm::confirm::Terminal;
 use sbxm::entry::{self, exit, say};
 use sbxm::factory;
+use sbxm::harness::Harness;
 use sbxm::hint::{self, Local};
 use sbxm::screen;
 use sbxm::task;
+use sbxm::template::UnreadTasks;
 
 fn main() -> anyhow::Result<()> {
     // SAFETY: the first thing `main` does, so no other thread is running.
@@ -114,6 +117,17 @@ fn run() -> anyhow::Result<()> {
                     no_wait,
                 },
         } => {
+            // Refused first: only `lathe` reads a repo's `sbxm-task.toml` (issue 805).
+            if warm.is_some() {
+                let flag = match harness {
+                    Harness::Claude => String::new(),
+                    other => format!(" --harness {}", other.as_str()),
+                };
+                bail!(
+                    "`--warm` moved to lathe: run `lathe template build {profile}{flag} --warm \
+                     <repo>`"
+                );
+            }
             let config_dir = config::config_dir()?;
             // A loop's child writes how it ended where the loop named (issue 633).
             task::outcome::recorded(
@@ -127,11 +141,11 @@ fn run() -> anyhow::Result<()> {
                             harness,
                             disk: sbxm::disk::Guard::real(ignore_disk).no_wait(no_wait),
                             now: None,
-                            warm,
+                            warm: None,
                         },
                         &SbxBackend::LOCAL,
                         &sbxm::task::record::SystemProbe,
-                        &sbxm::task::TemplateTasks,
+                        &UnreadTasks,
                         out,
                         warn,
                     )
@@ -144,7 +158,7 @@ fn run() -> anyhow::Result<()> {
             &config::config_dir()?,
             &commands::template_ls::Options::default(),
             &SbxBackend::LOCAL,
-            &sbxm::task::TemplateTasks,
+            None,
             &mut Local::new(screen::stdout()),
         ),
         Command::Template {
@@ -153,7 +167,7 @@ fn run() -> anyhow::Result<()> {
             &config::config_dir()?,
             &commands::template_rm::Options { profile, harness },
             &SbxBackend::LOCAL,
-            &sbxm::task::TemplateTasks,
+            &UnreadTasks,
             &mut Local::new(screen::stdout()),
         ),
         Command::Config {

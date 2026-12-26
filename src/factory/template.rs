@@ -57,7 +57,7 @@ pub fn run(
             config_dir,
             &template_ls::Options::default(),
             backend,
-            &TemplateTasks,
+            Some(&TemplateTasks),
             out,
         ),
         TemplateCommand::Rm { profile, harness } => template_rm::run(

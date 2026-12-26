@@ -201,6 +201,49 @@ pub trait Tasks {
     fn warm(&self, repo: &Path) -> Result<Option<Warm>>;
 }
 
+/// The tasks as `sbxm template` sees them (issue 805): it reads no task record, so it only knows
+/// whether `<base>/.sbxm/tasks` holds an entry. With one, or a folder it can't read, it can't tell
+/// whether a task uses a template: [`Tasks::users`] fails with [`TasksUnknown`].
+pub struct UnreadTasks;
+
+/// Why `sbxm` can't tell whether a task uses a template.
+#[derive(Debug)]
+pub struct TasksUnknown(String);
+
+impl std::fmt::Display for TasksUnknown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for TasksUnknown {}
+
+impl Tasks for UnreadTasks {
+    fn users(&self, base_dir: &Path, _tag: &str) -> Result<Vec<User>> {
+        let dir = base_dir.join(".sbxm").join("tasks");
+        let cannot =
+            |err: std::io::Error| TasksUnknown(format!("cannot read {}: {err}", dir.display()));
+        let mut entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(cannot(err).into()),
+        };
+        match entries.next() {
+            None => Ok(Vec::new()),
+            Some(Err(err)) => Err(cannot(err).into()),
+            Some(Ok(_)) => Err(TasksUnknown(format!(
+                "{} has entries, which sbxm doesn't read",
+                dir.display()
+            ))
+            .into()),
+        }
+    }
+
+    fn warm(&self, _repo: &Path) -> Result<Option<Warm>> {
+        bail!("`--warm` moved to lathe: run `lathe template build <profile> --warm <repo>`")
+    }
+}
+
 /// How `template build --warm` fills a template's caches from a repo (decision 207).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Warm {
@@ -213,6 +256,13 @@ pub struct Warm {
 /// Who still records `tag` as their template (decision 205): each `state.json` entry and each
 /// task whose worker or reviewer has it ([`Tasks::users`]).
 pub fn users(base_dir: &Path, tag: &str, tasks: &dyn Tasks) -> Result<Vec<User>> {
+    let mut users = sandbox_users(base_dir, tag)?;
+    users.extend(tasks.users(base_dir, tag)?);
+    Ok(users)
+}
+
+/// Each `state.json` entry that records `tag` as its template.
+pub fn sandbox_users(base_dir: &Path, tag: &str) -> Result<Vec<User>> {
     let mut users = Vec::new();
     for (project, state) in crate::state::load_all(base_dir)? {
         for (harness, sandbox) in &state.sandboxes {
@@ -225,7 +275,6 @@ pub fn users(base_dir: &Path, tag: &str, tasks: &dyn Tasks) -> Result<Vec<User>>
             }
         }
     }
-    users.extend(tasks.users(base_dir, tag)?);
     Ok(users)
 }
 

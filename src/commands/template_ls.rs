@@ -22,12 +22,13 @@ pub struct Options {
 
 /// One line per template record: profile, harness, tag, warm or cold, size, age and how many
 /// sandboxes and tasks use any of its tags, flagging a record whose image is gone. Asks `sbx`
-/// only when there is a record.
+/// only when there is a record. Without `tasks` (`sbxm`, issue 805) only the sandboxes are
+/// counted, and a line after the list says so.
 pub fn run(
     config_dir: &Path,
     options: &Options,
     backend: &dyn SandboxBackend,
-    tasks: &dyn template::Tasks,
+    tasks: Option<&dyn template::Tasks>,
     out: &mut dyn Write,
 ) -> Result<()> {
     template::check_available("`sbxm template ls`", backend)?;
@@ -48,7 +49,13 @@ pub fn run(
     for (profile, harness, record) in records {
         let users = std::iter::once(&record.tag)
             .chain(&record.previous)
-            .map(|tag| template::users(&config.base_dir, tag, tasks).map(|u| u.len()))
+            .map(|tag| {
+                let users = match tasks {
+                    Some(tasks) => template::users(&config.base_dir, tag, tasks),
+                    None => template::sandbox_users(&config.base_dir, tag),
+                };
+                users.map(|u| u.len())
+            })
             .sum::<Result<usize>>()
             .map_or_else(|err| format!("? ({err:#})"), |n| n.to_string());
         let age = parse_timestamp(&record.created_at)
@@ -74,6 +81,9 @@ pub fn run(
             );
         }
         writeln!(out, "{line}")?;
+    }
+    if tasks.is_none() {
+        writeln!(out, "tasks aren't counted; `lathe template ls` counts them")?;
     }
     Ok(())
 }

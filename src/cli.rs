@@ -147,9 +147,10 @@ pub enum TemplateCommand {
         no_wait: bool,
     },
     /// List the templates sbxm built, with their size, age and how many sandboxes and tasks
-    /// use them.
+    /// use them (only `lathe` counts the tasks).
     Ls,
-    /// Remove a profile's template and its record; refused while a sandbox or task uses it.
+    /// Remove a profile's template and its record; refused while a sandbox or task uses it
+    /// (`sbxm` reads no task, so it refuses while there is any).
     Rm {
         /// The profile whose template goes.
         profile: String,

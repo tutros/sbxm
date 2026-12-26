@@ -342,6 +342,7 @@ mod template_auto_rebuild;
 mod template_build;
 mod template_kit;
 mod template_ls_rm;
+mod template_unread_tasks;
 mod test_gate;
 mod test_layout;
 mod titles;
