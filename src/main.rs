@@ -301,11 +301,10 @@ fn run() -> anyhow::Result<()> {
             &Terminal,
         ),
         Command::Doctor => {
-            let report = commands::doctor::run(
-                &config::config_dir()?,
-                &SbxBackend::LOCAL,
-                &commands::doctor::Host::real(),
-            );
+            let host = commands::doctor::Host::real();
+            let mut report =
+                commands::doctor::run(&config::config_dir()?, &SbxBackend::LOCAL, &host);
+            task::doctor::check_cloud_use(&mut report, host.current_dir.as_deref());
             say(&report.render());
             if report.failed() {
                 if let Some(block) = hint::take_block() {
@@ -1284,6 +1283,7 @@ fn run() -> anyhow::Result<()> {
             &config::config_dir()?,
             &commands::template_ls::Options::default(),
             &SbxBackend::LOCAL,
+            &sbxm::task::TemplateTasks,
             &mut Local::new(screen::stdout()),
         ),
         Command::Template {
@@ -1292,6 +1292,7 @@ fn run() -> anyhow::Result<()> {
             &config::config_dir()?,
             &commands::template_rm::Options { profile, harness },
             &SbxBackend::LOCAL,
+            &sbxm::task::TemplateTasks,
             &mut Local::new(screen::stdout()),
         ),
         Command::Config {

@@ -24,6 +24,21 @@ pub const SBX_TESTED: &str = "0.55.2";
 /// builder stays untouched.
 pub const BUILDER: &str = "sbxm";
 
+/// The provider OAuth logins the cloud stores (`sbx secret set <provider> --oauth --cloud`), the
+/// only secrets with a value source in the cloud (P8 (a), decision 262(f)); `google` isn't one.
+pub(crate) const CLOUD_OAUTH_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
+
+/// Whether a failing `sbx` call's words say it isn't signed in to Docker (issue 445, answer 1):
+/// `sbx ls --json` run with stdin closed says `Not authenticated to Docker`, and every call once
+/// signed out answers `401 Unauthorized: user is not authenticated to Docker`. `sbx` 0.55.2 says
+/// `not signed in to Docker` instead (`sbx-cloud-not-logged-in.txt`, milestone 6 slice 4).
+pub fn says_not_signed_in(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("not authenticated")
+        || text.contains("not signed in to docker")
+        || text.contains("401 unauthorized")
+}
+
 /// Where the output lines of an `sbx create` or `sbx rm` go besides the screen (issue 114): the
 /// calling task's own `run.log`, one line at a time, or nowhere (`None`, for a command with no
 /// task log). Each call names its own, so tasks running at once never mix their lines.

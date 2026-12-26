@@ -7,6 +7,7 @@ use common::Env;
 use sbxm::backend::{FakeBackend, SandboxBackend, TemplateImage};
 use sbxm::commands::{template_ls, template_rm};
 use sbxm::harness::Harness;
+use sbxm::task::TemplateTasks;
 use sbxm::template::Record;
 
 const NOW: u64 = 1_700_000_000;
@@ -63,7 +64,13 @@ fn options(harness: Harness) -> template_rm::Options {
 
 fn rm(env: &Env, options: &template_rm::Options, backend: &FakeBackend) -> anyhow::Result<String> {
     let mut out = Vec::new();
-    template_rm::run(&env.config_dir(), options, backend, &mut out)?;
+    template_rm::run(
+        &env.config_dir(),
+        options,
+        backend,
+        &TemplateTasks,
+        &mut out,
+    )?;
     Ok(String::from_utf8(out).unwrap())
 }
 
@@ -562,6 +569,7 @@ fn ls(env: &Env, backend: &FakeBackend) -> String {
             now: Some(NOW + 90_000),
         },
         backend,
+        &TemplateTasks,
         &mut out,
     )
     .unwrap();

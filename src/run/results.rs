@@ -16,33 +16,19 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
 use super::config::RunConfig;
-use super::id::{date_from_days, days_from_civil};
 use super::kits::RunKits;
 use super::orchestrate::PairOutcome;
 use crate::eval::cosine::CosineEntry;
 use crate::eval::jev::{JevRun, RawAnswer};
 use crate::eval::judge::JudgeRun;
 use crate::headless::RunStatus;
+pub use crate::shared::time::{format_timestamp, now, parse_timestamp};
 use std::collections::BTreeMap;
-
-/// Seconds since the epoch.
-pub fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
-
-/// `2026-09-30T14:13:20Z`.
-pub fn format_timestamp(secs: u64) -> String {
-    let (h, m, s) = (secs % 86_400 / 3_600, secs % 3_600 / 60, secs % 60);
-    format!("{}T{h:02}:{m:02}:{s:02}Z", date_from_days(secs / 86_400))
-}
 
 /// The first second (UTC) of `day`, a `YYYY-MM-DD` calendar date; `None` for any other text,
 /// a day that doesn't exist (`2026-02-30`, `2026-04-31`) included, which [`parse_timestamp`] alone
@@ -50,43 +36,6 @@ pub fn format_timestamp(secs: u64) -> String {
 pub fn parse_day(day: &str) -> Option<u64> {
     let secs = parse_timestamp(&format!("{day}T00:00:00Z"))?;
     (format_timestamp(secs) == format!("{day}T00:00:00Z")).then_some(secs)
-}
-
-/// Inverse of [`format_timestamp`]; `None` if `s` isn't exactly that shape (used to read a
-/// stamp `sbxm` itself wrote, e.g. a task's `Stamp::at`, never free-form input).
-pub fn parse_timestamp(s: &str) -> Option<u64> {
-    let (date, time) = s.split_once('T')?;
-    let time = time.strip_suffix('Z')?;
-    let mut date_parts = date.split('-');
-    let year: i64 = date_parts.next()?.parse().ok()?;
-    let month: i64 = date_parts.next()?.parse().ok()?;
-    let day: i64 = date_parts.next()?.parse().ok()?;
-    if date_parts.next().is_some() {
-        return None;
-    }
-    let mut time_parts = time.split(':');
-    let hour: u64 = time_parts.next()?.parse().ok()?;
-    let minute: u64 = time_parts.next()?.parse().ok()?;
-    let second: u64 = time_parts.next()?.parse().ok()?;
-    if time_parts.next().is_some() {
-        return None;
-    }
-    // The text may come from a file `sbxm` didn't write: check every part's range before any
-    // arithmetic, so a huge number is `None` and not an overflow.
-    if !(1970..=9999).contains(&year)
-        || !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 59
-    {
-        return None;
-    }
-    let days = days_from_civil(year, month, day);
-    let secs = days
-        .checked_mul(86_400)?
-        .checked_add((hour * 3_600 + minute * 60 + second) as i64)?;
-    u64::try_from(secs).ok()
 }
 
 /// What `run.json` records about the run itself.

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::run::results::format_timestamp;
+use crate::shared::time::format_timestamp;
 
 /// An `sbxm` process (the one working on a task, or holding a lock): its pid and when it started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

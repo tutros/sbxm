@@ -12,8 +12,8 @@ use crate::backend::{SandboxBackend, SbxLog, not_on_sbx_yet};
 use crate::config::Profile;
 use crate::harness::Harness;
 use crate::kit;
-use crate::run::results::format_timestamp;
 use crate::shared::kind::Kind;
+use crate::shared::time::format_timestamp;
 
 /// The `sbx` floor templates check (decision 213): the one floor since decision 362 (6).
 pub const MIN_SBX_VERSION: &str = crate::backend::SBX_MIN;

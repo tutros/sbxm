@@ -13,6 +13,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
+pub use crate::shared::time::date_from_days;
+// The old path of a moved helper (issue 800), with no caller left here.
+#[allow(unused_imports)]
+pub(crate) use crate::shared::time::days_from_civil;
+
 /// How many random ids [`reserve`] tries before giving up.
 const ATTEMPTS: usize = 5;
 
@@ -44,35 +49,6 @@ pub fn generate() -> String {
         digest[1],
         digest[2]
     )
-}
-
-/// `YYYY-MM-DD` for a day count since 1970-01-01 (proleptic Gregorian,
-/// Howard Hinnant's `civil_from_days`).
-pub fn date_from_days(days: u64) -> String {
-    let z = days as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let day_of_era = z.rem_euclid(146_097);
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let mp = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = year_of_era + era * 400 + i64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
-/// Inverse of [`date_from_days`] (same algorithm, Howard Hinnant's `days_from_civil`): the day
-/// count since 1970-01-01 for a civil `(year, month, day)`, which may be negative for a date
-/// before the epoch. Used to parse a stamp sbxm itself wrote, so it doesn't validate `month`/`day`
-/// ranges beyond what the arithmetic needs.
-pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let y = year - i64::from(month <= 2);
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let year_of_era = y - era * 400;
-    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
 }
 
 /// Whether `id` has exactly the generated format, so it can be used in a
@@ -134,5 +110,14 @@ fn create_new(dir: &Path) -> Result<bool> {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(e).with_context(|| format!("cannot create {}", dir.display())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Issue 800: a moved helper keeps the path it had here.
+    #[test]
+    fn days_from_civil_keeps_its_old_path() {
+        assert_eq!(super::days_from_civil(1970, 1, 1), 0);
     }
 }

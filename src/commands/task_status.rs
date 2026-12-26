@@ -70,7 +70,8 @@ pub fn render(
             record.id,
             record.stage.name(),
             status,
-            super::commits_ahead(base, record).map_or_else(|| "-".to_owned(), |n| n.to_string()),
+            crate::task::record::commits_ahead(base, record)
+                .map_or_else(|| "-".to_owned(), |n| n.to_string()),
             yes_no(dir.join("result.md").is_file()),
             yes_no(dir.join("review.md").is_file()),
             record
@@ -101,7 +102,7 @@ fn render_json(base: &Path, records: &[Record], probe: &dyn ProcessProbe) -> Res
             value["interrupted"] =
                 Value::Bool(record.is_interrupted(probe) && !lock::held_alive(&dir, probe));
             value["commits_ahead"] =
-                super::commits_ahead(base, record).map_or(Value::Null, Value::from);
+                crate::task::record::commits_ahead(base, record).map_or(Value::Null, Value::from);
             Ok(value)
         })
         .collect::<Result<_>>()?;

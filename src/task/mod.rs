@@ -3,6 +3,7 @@
 
 pub mod closes;
 pub mod config;
+pub mod doctor;
 pub mod findings;
 pub mod finish;
 pub mod fixes;

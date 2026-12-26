@@ -10,9 +10,8 @@ use crate::backend::SandboxBackend;
 use crate::config::GlobalConfig;
 use crate::disk::gib;
 use crate::harness::Harness;
-use crate::run::results::parse_timestamp;
-use crate::status::tasks::format_duration;
-use crate::task::TemplateTasks;
+use crate::shared::time::format_duration;
+use crate::shared::time::parse_timestamp;
 use crate::template;
 
 #[derive(Debug, Default)]
@@ -28,6 +27,7 @@ pub fn run(
     config_dir: &Path,
     options: &Options,
     backend: &dyn SandboxBackend,
+    tasks: &dyn template::Tasks,
     out: &mut dyn Write,
 ) -> Result<()> {
     template::check_available("`sbxm template ls`", backend)?;
@@ -48,7 +48,7 @@ pub fn run(
     for (profile, harness, record) in records {
         let users = std::iter::once(&record.tag)
             .chain(&record.previous)
-            .map(|tag| template::users(&config.base_dir, tag, &TemplateTasks).map(|u| u.len()))
+            .map(|tag| template::users(&config.base_dir, tag, tasks).map(|u| u.len()))
             .sum::<Result<usize>>()
             .map_or_else(|err| format!("? ({err:#})"), |n| n.to_string());
         let age = parse_timestamp(&record.created_at)

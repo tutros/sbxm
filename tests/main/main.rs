@@ -33,6 +33,7 @@ mod docs_status;
 mod docs_status_2026_11_12;
 mod docs_trust_boundary;
 mod doctor;
+mod doctor_task;
 mod eval_cosine;
 mod eval_jev;
 mod eval_jev_questions;

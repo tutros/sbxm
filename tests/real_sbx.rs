@@ -2651,6 +2651,7 @@ fn template_against_real_sbx() {
         config_dir.path(),
         &options,
         &SbxBackend::LOCAL,
+        &sbxm::task::TemplateTasks,
         &mut Vec::new(),
     )
     .unwrap_err();
@@ -2668,6 +2669,7 @@ fn template_against_real_sbx() {
         config_dir.path(),
         &options,
         &SbxBackend::LOCAL,
+        &sbxm::task::TemplateTasks,
         &mut Vec::new(),
     )
     .unwrap();
