@@ -1919,19 +1919,46 @@ fn task_loop_is_a_command_with_cap_and_issue() {
 
 #[test]
 fn task_loop_with_cap_0_runs_nothing_from_the_command_line() {
+    // It reads neither config file: with none, and with only sbxm's variable set.
+    for lathes_variable in [true, false] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let none = tmp.path().join("none");
+        let mut command = common::lathe_command();
+        command.env("SBXM_CONFIG_DIR", &none);
+        if lathes_variable {
+            command.env("LATHE_CONFIG_DIR", &none);
+        } else {
+            command.env_remove("LATHE_CONFIG_DIR");
+        }
+
+        let output = crate::lathe_config_entry::watched(command, tmp.path())
+            .args(["task", "loop", "--cap", "0"])
+            .output()
+            .unwrap();
+
+        assert!(output.status.success(), "{lathes_variable}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "--cap 0: no task runs\n"
+        );
+        assert!(!tmp.path().join("called").exists());
+        assert!(!none.exists());
+    }
+}
+
+#[test]
+fn task_loop_with_a_positive_cap_needs_both_files() {
     let f = fixture();
-    let output = common::lathe_command()
+    std::fs::remove_file(f.env.dirs().lathe.join("config.toml")).unwrap();
+
+    let output = common::lathe(&f.env.config_dir())
         .current_dir(&f.repo_root)
-        .env("SBXM_CONFIG_DIR", f.env.config_dir())
-        .env(
-            "LATHE_CONFIG_DIR",
-            crate::common::lathe_dir(&f.env.config_dir()),
-        )
-        .args(["task", "loop", "--cap", "0"])
+        .args(["task", "loop", "--cap", "1"])
         .output()
         .unwrap();
-    assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("--cap 0: no task runs"));
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("lathe config init"));
 }
 
 // --- self-review fixes ---

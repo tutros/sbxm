@@ -4701,6 +4701,16 @@ pub fn run_notifying(
     )
 }
 
+/// Whether a loop with this `--cap` has nothing to do, saying so when it is so. Such a loop
+/// reads nothing, so the binary asks before it looks for a config (issue 812).
+pub fn runs_nothing(cap: Option<u32>, out: &mut dyn Write) -> Result<bool> {
+    if cap != Some(0) {
+        return Ok(false);
+    }
+    writeln!(out, "--cap 0: no task runs")?;
+    Ok(true)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_loop(
     config_dir: &Dirs,
@@ -4713,8 +4723,7 @@ fn run_loop(
     out: &mut dyn Write,
     warn: &mut dyn Write,
 ) -> Result<()> {
-    if opts.cap == Some(0) {
-        writeln!(out, "--cap 0: no task runs")?;
+    if runs_nothing(opts.cap, out)? {
         return Ok(());
     }
     if opts.issues.contains(&0) {

@@ -204,6 +204,14 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
     {
         task::record::started_by_loop(owner);
     }
+    // `--cap` conflicts with every other form of the loop but `--wait`, which a cap of 0 ends too.
+    if let FactoryCommand::Task {
+        command: TaskCommand::Loop { cap, .. },
+    } = &command
+        && commands::task_loop::runs_nothing(*cap, &mut screen::stdout())?
+    {
+        return Ok(());
+    }
     if needs_config(&command) {
         check_configs()?;
     }

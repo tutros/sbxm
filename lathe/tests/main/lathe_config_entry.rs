@@ -24,7 +24,7 @@ const NEED_CONFIG: &[&[&str]] = &[
 
 /// `command`, with fake `sbx` and `gh` first on the `PATH` that leave `called` behind (Unix: a
 /// script can't stand in for a program on Windows).
-fn watched(mut command: Command, tmp: &Path) -> Command {
+pub(crate) fn watched(mut command: Command, tmp: &Path) -> Command {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
