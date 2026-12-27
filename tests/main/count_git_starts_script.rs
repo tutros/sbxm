@@ -29,6 +29,20 @@ fn run_test(
     max: Option<&str>,
     fails: bool,
 ) -> (Output, String) {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/count-git-starts.sh");
+    run_script(&script, name, listed, sbxm, fixture, max, fails)
+}
+
+/// [`run_test`] with the script at `script`, which looks for test files beside its own folder.
+fn run_script(
+    script: &Path,
+    name: &str,
+    listed: u32,
+    sbxm: u32,
+    fixture: u32,
+    max: Option<&str>,
+    fails: bool,
+) -> (Output, String) {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -52,7 +66,6 @@ fn run_test(
         bin.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/count-git-starts.sh");
     let mut command = Command::new("sh");
     command
         .arg(script)
@@ -197,16 +210,28 @@ fn a_file_that_is_a_binary_of_its_own_runs_that_binary() {
     assert!(!args.contains("--test main"), "{args}");
 }
 
-/// Issue 808: the script finds a test file in either crate; `hint_viewers` is a binary of
-/// `lathe`'s only.
+/// Issue 808: the script finds a test file in either crate. A tree of its own, so the test holds
+/// in a checkout without `lathe/`.
 #[test]
 fn a_file_that_is_a_binary_of_lathes_runs_that_binary() {
-    let (out, args) = run_test("hint_viewers", 2, 1, 1, Some("395"), false);
+    let tree = tempfile::tempdir().unwrap();
+    let script = tree.path().join("scripts").join("count-git-starts.sh");
+    fs::create_dir_all(script.parent().unwrap()).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/count-git-starts.sh"),
+        &script,
+    )
+    .unwrap();
+    let tests = tree.path().join("lathe").join("tests");
+    fs::create_dir_all(&tests).unwrap();
+    fs::write(tests.join("only_lathes.rs"), "").unwrap();
+
+    let (out, args) = run_script(&script, "only_lathes", 2, 1, 1, Some("395"), false);
 
     assert!(out.status.success(), "{}", stdout(&out));
     assert!(
         args.lines()
-            .any(|line| line == "test --workspace --test hint_viewers"),
+            .any(|line| line == "test --workspace --test only_lathes"),
         "{args}"
     );
     assert!(!args.contains("--test main"), "{args}");
