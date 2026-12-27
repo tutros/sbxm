@@ -43,7 +43,7 @@ Phase skills: `sdlc-planning`, `sdlc-implementation` (TDD, commit per green step
 
 ## Using sbxm on itself (the e2e setup)
 
-- Use a release binary built from the commit being worked on, copied to a named file (`sbxm-<sha>.exe`) with its SHA-256 recorded, run with its own `SBXM_CONFIG_DIR` and a base dir off `C:` (decision 56).
+- Use a release binary built from the commit being worked on, copied to a named file (`sbxm-<sha>.exe`) with its SHA-256 recorded, run with its own `SBXM_CONFIG_DIR` (and for `lathe`, its own `LATHE_CONFIG_DIR`, decision 387) and a base dir off `C:` (decision 56).
 - `task run --issue N` = start + gates + review + up to `[worker] fix_rounds` fix rounds (default 3), then stops at `ready`. `task finish` (the user decides) pushes with the user's login. `--reviewer-harness`/`--reviewer-model` override the reviewer; the config is read once at start, so changing `sbxm-task.toml` mid-run has no effect (use `--restart` to start over). An issue with a `PR: #n` line for a merged PR is refused (decision 169).
 - `task rm` shows what it deletes; clean up finished tasks, worktrees and build dirs only with the user's OK.
 - antigravity (`agy`): model ids come from `agy models`. A headless run with no model set (`sbxm task` worker or reviewer, or an `sbxm run` contestant or judge without `model`) gets `gemini-3.8-flash-medium`, the user's choice of 2026-10-24 (`ANTIGRAVITY_DEFAULT_MODEL` in `src/harness.rs`, issue 314), and the task and run records and output name it; without it `agy` picked Gemini 4 Argon (Medium) itself and never said so. Interactive `new`/`open` leave the choice to `agy` (`/model`). Needs the `google` secret.
