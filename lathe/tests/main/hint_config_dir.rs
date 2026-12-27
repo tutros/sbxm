@@ -10,8 +10,10 @@ use std::process::Command;
 #[cfg(unix)]
 use common::Env;
 
+#[cfg(unix)]
 use sbxm::hint::Shell;
 
+#[cfg(unix)]
 const HEADER: &str = "to run the commands above as this one ran, first:\n";
 
 /// The review's reproduction (PR #588, Q-1) through the binary: a task command run with a relative

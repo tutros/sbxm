@@ -4,7 +4,6 @@
 //! loop writes on and ends with its true outcome. The log is masked as `run.log` is (review M-1):
 //! the child's stdout and stderr are null, and the child writes what it prints there itself.
 
-#[cfg(unix)]
 use sbxm::screen::{MaskedLog, Stream};
 const KEY: &str = "sk-ant-FAKE-NOT-A-REAL-KEY";
 

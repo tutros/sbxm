@@ -2,7 +2,7 @@
 //! `sbxm` into the running executable, the context block, and the shell quoting they use.
 
 use sbxm::hint;
-#[cfg(unix)]
+
 #[test]
 fn a_posted_pr_comment_keeps_the_bare_sbxm() {
     // The comment `task finish` posts names a command in backticks, as a hint would; the rewrite
