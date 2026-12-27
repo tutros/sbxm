@@ -184,3 +184,16 @@ fn a_review_takes_its_count_from_lathes_file() {
 
     task_run(&f, &backend, guard(no_wait)).unwrap();
 }
+
+/// `lathe status` shows the review slots with the counts of lathe's file.
+#[test]
+fn status_takes_the_review_counts_from_lathes_file() {
+    let f = config();
+    f.env.set_lathe_config("[review_slots]\nopenai = 4");
+    let global = sbxm::config::GlobalConfig::load(&f.env.config_dir()).unwrap();
+
+    let real = lathe::commands::status::Env::real(&global, &f.env.dirs().settings().unwrap());
+
+    let (counts, _) = real.review_slots.unwrap();
+    assert_eq!(counts.get(sbxm::slot::Provider::OpenAi), 4);
+}
