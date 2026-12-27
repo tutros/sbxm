@@ -95,6 +95,7 @@ mod status_sandboxes;
 mod status_task_failed_time;
 mod status_task_time;
 mod status_watch_redraw;
+mod status_watch_trailer;
 mod task_agent_dir;
 mod task_boundary;
 mod task_checkout;

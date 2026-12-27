@@ -1,5 +1,6 @@
 //! Issue 427 (G73): text after the JSON of an `sbx ... --json` output is ignored with one warning,
-//! also on the paths that never return to `main` (a failing `doctor`, `status --watch`).
+//! also on a path that never returns to `main` (a failing `doctor`; `status --watch` is tested
+//! in lathe's `status_watch_trailer.rs`).
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -75,42 +76,4 @@ fn a_secret_shaped_or_blank_trailer_shows_no_text_in_doctor() {
     let dir = tempfile::tempdir().unwrap();
     let out = sbxm(dir.path(), "  ").arg("doctor").output().unwrap();
     assert!(!String::from_utf8_lossy(&out.stderr).contains("warning:"));
-}
-
-#[test]
-fn status_watch_warns_while_it_is_still_running() {
-    let dir = tempfile::tempdir().unwrap();
-    let cmd = sbxm(dir.path(), "sbx: review427 watch");
-    let (bin, config) = (
-        cmd.get_envs()
-            .find(|(k, _)| *k == "PATH")
-            .unwrap()
-            .1
-            .unwrap()
-            .to_owned(),
-        dir.path().join("config"),
-    );
-    // `script` gives the command a terminal; `timeout -s INT` stands for Ctrl-C.
-    // Skip when `script` (util-linux) isn't installed (cloud sandboxes may lack it).
-    let line = format!(
-        "timeout -s INT 3 {} status --watch --interval 1 2>{}",
-        env!("CARGO_BIN_EXE_sbxm"),
-        dir.path().join("stderr").display()
-    );
-    let status = match Command::new("script")
-        .args(["-qec", &line, "/dev/null"])
-        .env("PATH", bin)
-        .env("SBXM_CONFIG_DIR", config)
-        .stdout(std::process::Stdio::null())
-        .status()
-    {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("skipping: `script` (util-linux) not found");
-            return;
-        }
-        other => other.unwrap(),
-    };
-    let _ = status;
-    let stderr = std::fs::read_to_string(dir.path().join("stderr")).unwrap();
-    assert!(stderr.contains("sbx: review427 watch"), "{stderr}");
 }
