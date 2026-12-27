@@ -376,7 +376,7 @@ fn run_loop(f: &Fixture, opts: &Options, script: &Script, gh: &FakeGitHub) -> Ru
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         script,
         gh,
@@ -1267,7 +1267,7 @@ fn the_real_fix_step_runs_task_fix_on_that_pr() {
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.repo_root.clone(),
         repo: Some(REPO.into()),
         backend: &backend,

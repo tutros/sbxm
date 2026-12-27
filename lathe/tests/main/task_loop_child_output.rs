@@ -85,7 +85,7 @@ fn child_log(base: &Path, id: &str) -> PathBuf {
 }
 
 fn resume_with(f: &Fixture, spawner: &dyn Spawner) -> (PhaseEnd, String) {
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let (gh, backend, host) = (
         FakeGitHub::default(),
         FakeBackend::default(),

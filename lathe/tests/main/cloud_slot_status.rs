@@ -59,10 +59,14 @@ fn frame(test: &TestEnv, env: &Env) -> String {
 fn the_real_env_reads_the_setting() {
     let test = TestEnv::new();
     let unset = GlobalConfig::load(&test.config_dir()).unwrap();
-    assert!(Env::real(&unset).cloud_slots.is_none());
+    assert!(
+        Env::real(&unset, &test.dirs().settings().unwrap())
+            .cloud_slots
+            .is_none()
+    );
     common::cloud_slot::set_cloud_slots(&test, 3);
     let set = GlobalConfig::load(&test.config_dir()).unwrap();
-    let real = Env::real(&set);
+    let real = Env::real(&set, &test.dirs().settings().unwrap());
     assert_eq!(real.cloud_slots.map(|(n, _)| n), Some(3));
     assert!(real.slots.is_none());
 }

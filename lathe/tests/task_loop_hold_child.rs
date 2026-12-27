@@ -96,7 +96,7 @@ fn a_loop_spec_task_sharing_a_file_with_an_open_loop_pr_is_held_before_its_revie
     let github = open_loop_pr(&f);
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &run_options(&f, spec, Some(Location::Local)),
         None,
         &backend,
@@ -173,7 +173,7 @@ fn a_loop_spec_task_resumed_after_its_worker_is_held_before_its_review() {
     let github = open_loop_pr(&f);
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: Target::Spec(spec),

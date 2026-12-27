@@ -81,6 +81,10 @@ fn a_task_that_does_not_exist_is_refused_in_one_line() {
     let out = common::lathe_command()
         .current_dir(env.tmp.path())
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "file-findings", "--issue", "12"])
         .assert()
         .failure()

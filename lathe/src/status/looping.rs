@@ -10,9 +10,9 @@
 use std::fs;
 use std::path::Path;
 
-use crate::config::Placement;
 use crate::github::{GitHubBackend, PrState};
 use crate::run::results::{format_timestamp, parse_timestamp};
+use crate::settings::Placement;
 use crate::status::tasks::truncate;
 use crate::task::finish::check_own_folder;
 use crate::task::jobs::{self, Job, Running};

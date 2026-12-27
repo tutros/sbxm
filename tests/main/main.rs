@@ -44,6 +44,7 @@ mod headless_codex;
 mod headless_model;
 mod hint_cli;
 mod hint_config_dir;
+mod hint_lathe_variable;
 mod home_files;
 mod instructions;
 mod kit;

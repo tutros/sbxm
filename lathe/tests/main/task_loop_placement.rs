@@ -250,9 +250,10 @@ mod routing {
 mod status {
     use lathe::commands::status::{self, Env, LoopSource};
     use lathe::github::fake::FakeGitHub;
+    use lathe::settings::Placement;
     use lathe::task::record::ProcessProbe;
     use sbxm::backend::FakeBackend;
-    use sbxm::config::{GlobalConfig, Placement};
+    use sbxm::config::GlobalConfig;
 
     use super::common;
     use super::set_placement;
@@ -332,9 +333,15 @@ mod status {
     fn the_real_env_reads_the_setting() {
         let test = common::Env::new();
         let unset = GlobalConfig::load(&test.config_dir()).unwrap();
-        assert_eq!(Env::real(&unset).placement, Placement::CloudFirst);
+        assert_eq!(
+            Env::real(&unset, &test.dirs().settings().unwrap()).placement,
+            Placement::CloudFirst
+        );
         set_placement(&test, "local-first");
         let set = GlobalConfig::load(&test.config_dir()).unwrap();
-        assert_eq!(Env::real(&set).placement, Placement::LocalFirst);
+        assert_eq!(
+            Env::real(&set, &test.dirs().settings().unwrap()).placement,
+            Placement::LocalFirst
+        );
     }
 }

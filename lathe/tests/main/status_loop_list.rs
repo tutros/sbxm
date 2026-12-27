@@ -158,7 +158,7 @@ fn loop_locks(issues: &[u32], cap: Option<u32>, labeled: &[u32]) -> (Vec<String>
     let stop = || false;
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_loop::run(
-        &env.config_dir(),
+        env.dirs(),
         &Options {
             repo_root,
             issues: issues.to_vec(),

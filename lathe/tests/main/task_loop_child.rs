@@ -336,7 +336,7 @@ fn run_loop(f: &Fixture, acts: &[Act]) -> Run {
     let backend = FakeBackend::default();
     let host = FakeHostRunner::default();
     let children = Children::new(&f.base(), acts);
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = Mixed {
         real: TaskSteps {
             config_dir: &config_dir,
@@ -604,7 +604,7 @@ fn a_child_whose_outcome_says_refused_skips_the_issue() {
 
 fn real_steps<'a>(
     f: &'a Fixture,
-    config_dir: &'a Path,
+    config_dir: &'a lathe::settings::Dirs,
     gh: &'a FakeGitHub,
     backend: &'a FakeBackend,
     host: &'a FakeHostRunner,
@@ -635,7 +635,7 @@ fn an_earlier_runs_outcome_is_not_read_as_this_childs() {
     outcome::write_file(&elsewhere, &Outcome::new(Kind::Ready, None, "")).unwrap();
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let children = Children::new(&f.base(), &[Act::Killed]);
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = real_steps(&f, &config_dir, &gh, &backend, &host, &children);
 
     let ended = steps.resume_task(ISSUE, &mut Vec::new(), &mut Vec::new());
@@ -648,7 +648,7 @@ fn the_childs_location_and_its_flags() {
     let f = fixture();
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let children = Children::new(&f.base(), &[Act::Ready, Act::Ready, Act::Ready]);
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = real_steps(&f, &config_dir, &gh, &backend, &host, &children);
     let mut out = Vec::new();
 
@@ -664,8 +664,18 @@ fn the_childs_location_and_its_flags() {
     );
     let started = children.started.borrow();
     let config = config_dir.display().to_string();
+    // Both folders, set for a child whatever the loop itself was started with (issue 812): a
+    // child with only sbxm's variable is refused.
+    let lathe = config_dir.lathe.display().to_string();
     for child in started.iter() {
         assert_eq!(child.dir, f.repo_root);
+        assert!(
+            child
+                .env
+                .contains(&("LATHE_CONFIG_DIR".to_owned(), lathe.clone())),
+            "{:?}",
+            child.env
+        );
         assert!(
             child
                 .env
@@ -713,7 +723,7 @@ fn a_first_ctrl_c_while_a_child_runs_writes_the_loops_stop_file() {
     let flag = std::sync::Arc::new(task_loop::StopFlag::default());
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let spawner = Pressing(&flag);
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let mut steps = real_steps(&f, &config_dir, &gh, &backend, &host, &spawner);
     steps.stop = Some(std::sync::Arc::clone(&flag));
     let stop_file = task_loop::stop_path(&f.base());
@@ -733,7 +743,7 @@ fn the_real_binary_as_a_child_writes_its_outcome_and_logs_its_output_only_to_run
     fs::remove_file(f.repo_root.join("sbxm-task.toml")).unwrap();
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let spawner = ChildSpawner::new(common::lathe_exe());
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = real_steps(&f, &config_dir, &gh, &backend, &host, &spawner);
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
@@ -765,7 +775,7 @@ fn the_real_binary_refused_before_any_folder_writes_its_outcome_where_the_loop_s
     let f = fixture();
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let spawner = ChildSpawner::new(common::lathe_exe());
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = real_steps(&f, &config_dir, &gh, &backend, &host, &spawner);
 
     let ended = steps.resume_task(ISSUE, &mut Vec::new(), &mut Vec::new());

@@ -338,7 +338,7 @@ fn run_loop(f: &Fixture, script: &Script, gh: &FakeGitHub, notifier: &FakeNotifi
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run_notifying(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &f.opts(),
         script,
         gh,

@@ -42,6 +42,16 @@ pub fn set_commands(commands: &'static [&'static str]) {
     let _ = COMMANDS.set(commands);
 }
 
+/// The variable naming a binary's own config folder, see [`set_config_variable`].
+static CONFIG_VARIABLE: OnceLock<&str> = OnceLock::new();
+
+/// Names the variable of this binary's own config folder, next to `SBXM_CONFIG_DIR` (`lathe`'s
+/// `LATHE_CONFIG_DIR`, issue 812): the block sets it too when it is set. A binary calls it once,
+/// at its start.
+pub fn set_config_variable(name: &'static str) {
+    let _ = CONFIG_VARIABLE.set(name);
+}
+
 /// The shell a printed line is written for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shell {
@@ -96,9 +106,14 @@ impl Shell {
 
     /// The line that sets `SBXM_CONFIG_DIR` to `value`.
     pub fn set_config_dir(self, value: &str) -> String {
+        self.set_variable("SBXM_CONFIG_DIR", value)
+    }
+
+    /// The line that sets the environment variable `name` to `value`.
+    pub fn set_variable(self, name: &str, value: &str) -> String {
         match self {
-            Shell::PowerShell => format!("$env:SBXM_CONFIG_DIR={}", self.quote(value)),
-            Shell::Sh => format!("export SBXM_CONFIG_DIR={}", self.quote(value)),
+            Shell::PowerShell => format!("$env:{name}={}", self.quote(value)),
+            Shell::Sh => format!("export {name}={}", self.quote(value)),
         }
     }
 }
@@ -117,6 +132,9 @@ pub struct Context {
     pub exe: Option<PathBuf>,
     /// `SBXM_CONFIG_DIR` as given, when it is set.
     pub config_dir: Option<OsString>,
+    /// The binary's own config folder variable and its value as given, when
+    /// [`set_config_variable`] named one and it is set.
+    pub own_config_dir: Option<(&'static str, OsString)>,
 }
 
 impl Context {
@@ -129,6 +147,9 @@ impl Context {
             cwd,
             exe: std::env::current_exe().ok(),
             config_dir: std::env::var_os("SBXM_CONFIG_DIR"),
+            own_config_dir: CONFIG_VARIABLE
+                .get()
+                .and_then(|name| Some((*name, std::env::var_os(name)?))),
         }
     }
 }
@@ -188,7 +209,8 @@ fn is_command(rest: &str) -> bool {
 }
 
 /// The block printed once after output whose commands were rewritten: the `cd` line, and the
-/// line that sets `SBXM_CONFIG_DIR` when it is set; empty when there is neither.
+/// lines that set `SBXM_CONFIG_DIR` and the binary's own config folder variable when they are
+/// set; empty when there is none.
 pub fn block(context: &Context, shell: Shell) -> String {
     let mut lines = Vec::new();
     if let Some(dir) = &context.dir {
@@ -196,6 +218,9 @@ pub fn block(context: &Context, shell: Shell) -> String {
     }
     if let Some(value) = &context.config_dir {
         lines.push(shell.set_config_dir(&config_dir_value(context, value)));
+    }
+    if let Some((name, value)) = &context.own_config_dir {
+        lines.push(shell.set_variable(name, &config_dir_value(context, value)));
     }
     if lines.is_empty() {
         return String::new();
@@ -209,7 +234,7 @@ pub fn block(context: &Context, shell: Shell) -> String {
     text
 }
 
-/// The `SBXM_CONFIG_DIR` value the block prints (issue 589): as given, unless it is relative and
+/// The config folder value the block prints (issue 589): as given, unless it is relative and
 /// the block's `cd` goes to another directory than the one the command ran in; then the working
 /// directory joined with it, so the printed lines select the same config after the `cd`. Only
 /// `.` segments are dropped: a `..` is left for the OS, which resolves it after any link before

@@ -540,7 +540,7 @@ mod command {
     ) -> (anyhow::Result<()>, String) {
         let (mut out, mut warn) = (Vec::new(), Vec::new());
         let result = run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &options(f, check_run),
             backend,
             github,

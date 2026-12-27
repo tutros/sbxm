@@ -15,30 +15,14 @@ use super::slot::{HOLDER_PID, gate};
 pub const HOLDER: &str = "sbxm task run --issue 7 --cloud (task issue-7, process 4100001, since \
                           2026-11-12T10:00:00Z)";
 
-/// Sets `cloud_slots = n` in `[resources]` of `env`'s config.
+/// Sets `cloud_slots = n` in lathe's config of `env`.
 pub fn set_cloud_slots(env: &Env, n: u32) {
-    let path = env.config_dir().join("config.toml");
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("[resources]\n"), "{text}");
-    let text = text.replacen(
-        "[resources]\n",
-        &format!("[resources]\ncloud_slots = {n}\n"),
-        1,
-    );
-    std::fs::write(&path, text).unwrap();
+    env.set_lathe_config(&format!("cloud_slots = {n}"));
 }
 
-/// Sets `placement = "<value>"` in `[resources]` of `env`'s config.
+/// Sets `placement = "<value>"` in lathe's config of `env`.
 pub fn set_placement(env: &Env, value: &str) {
-    let path = env.config_dir().join("config.toml");
-    let text = std::fs::read_to_string(&path).unwrap();
-    assert!(text.contains("[resources]\n"), "{text}");
-    let text = text.replacen(
-        "[resources]\n",
-        &format!("[resources]\nplacement = \"{value}\"\n"),
-        1,
-    );
-    std::fs::write(&path, text).unwrap();
+    env.set_lathe_config(&format!("placement = \"{value}\""));
 }
 
 pub fn cloud_slots_dir(env: &Env) -> PathBuf {

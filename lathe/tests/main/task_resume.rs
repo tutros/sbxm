@@ -114,7 +114,7 @@ fn env<'a>(f: &'a Fixture, backend: &'a FakeBackend, probe: &'a dyn ProcessProbe
     let host: &'static FakeHostRunner = Box::leak(Box::default());
     TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: Box::leak(Box::new(f.env.config_dir())),
+        config_dir: Box::leak(Box::new(f.env.dirs().clone())),
         config: &f.config,
         backend,
         probe,
@@ -344,7 +344,7 @@ fn the_worker_s_sandbox_is_remade_from_the_profile_recorded_at_start_not_the_cur
     let host: &'static FakeHostRunner = Box::leak(Box::default());
     let env = TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: Box::leak(Box::new(f.env.config_dir())),
+        config_dir: Box::leak(Box::new(f.env.dirs().clone())),
         config: &current_config,
         backend: &backend,
         probe: &Gone,

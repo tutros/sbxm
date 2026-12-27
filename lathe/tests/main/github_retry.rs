@@ -318,7 +318,7 @@ fn the_loop_goes_on_after_one_transient_queue_read_failure() {
     let mut out = Vec::new();
 
     let result = task_loop::run(
-        &env.config_dir(),
+        env.dirs(),
         &opts,
         &NoSteps,
         &gh,

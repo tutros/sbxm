@@ -662,6 +662,10 @@ fn the_cli_prints_no_tasks_with_an_empty_base_dir() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["status"])
         .output()
         .unwrap();
@@ -677,6 +681,10 @@ fn the_cli_lists_a_task_and_exits_promptly_even_with_watch() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["status", "--watch"])
         .output()
         .unwrap();

@@ -80,7 +80,7 @@ struct Out {
 fn go(f: &Fixture, opts: &Options, backend: &FakeBackend, probe: &dyn ProcessProbe) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -145,7 +145,7 @@ fn rounds_says_how_many_rounds_the_task_now_has_and_a_new_stop_names_rounds_agai
     let mut prepared = worked_task(&f, &first);
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &first,
         probe: &Gone,
@@ -293,7 +293,7 @@ fn stopped(f: &Fixture) {
     let mut prepared = worked_task(f, &first);
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &first,
         probe: &Gone,
@@ -357,7 +357,7 @@ fn gates_that_cannot_run_fail_the_resume_with_the_reason_and_no_further_round() 
     let mut prepared = worked_task(&f, &first);
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &first,
         probe: &Gone,

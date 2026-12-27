@@ -446,7 +446,7 @@ fn run_loop_with(
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         script,
         gh,
@@ -1923,6 +1923,10 @@ fn task_loop_with_cap_0_runs_nothing_from_the_command_line() {
     let output = common::lathe_command()
         .current_dir(&f.repo_root)
         .env("SBXM_CONFIG_DIR", f.env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&f.env.config_dir()),
+        )
         .args(["task", "loop", "--cap", "0"])
         .output()
         .unwrap();
@@ -2058,7 +2062,7 @@ fn the_issues_own_words_about_a_usage_limit_are_not_a_usage_limit() {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts(&f),
         &script,
         &gh,
@@ -2094,7 +2098,7 @@ fn the_real_file_findings_step_files_only_should_fix_findings() {
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.repo_root.clone(),
         repo: Some(REPO.into()),
         backend: &backend,
@@ -2138,7 +2142,7 @@ fn the_real_file_findings_step_files_nothing_for_a_review_without_should_fix() {
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.repo_root.clone(),
         repo: Some(REPO.into()),
         backend: &backend,
@@ -2183,7 +2187,7 @@ fn resume_locked(
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let children = common::child::InProcess::new(
-        f.env.config_dir(),
+        f.env.dirs().clone(),
         &backend,
         &gh,
         &Probe,
@@ -2191,7 +2195,7 @@ fn resume_locked(
         sbxm::disk::Guard::default(),
     );
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.repo_root.clone(),
         repo: Some(REPO.into()),
         backend: &backend,
@@ -2372,7 +2376,7 @@ fn watch_label(acts: &[Act]) -> Vec<(String, bool)> {
         stop_requested: &|| false,
     };
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &with_cap(&f, 1),
         &steps,
         &gh,

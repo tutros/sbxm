@@ -260,7 +260,7 @@ fn fix_with(
 ) -> (anyhow::Result<()>, String) {
     let mut out = Vec::new();
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             pr: 7,

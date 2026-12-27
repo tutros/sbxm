@@ -86,7 +86,7 @@ fn guard(f: &Fixture, no_wait: bool) -> Guard {
 
 fn review(f: &Fixture, opts: &Options, github: &FakeGitHub) -> anyhow::Result<()> {
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         &pr_backend(f, &[CLEAN]),
         github,

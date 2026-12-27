@@ -53,16 +53,7 @@ fn a_start_the_loop_runs_leaves_the_label_to_the_loop() {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
-    task_start::run(
-        &f.env.config_dir(),
-        &opts,
-        &b,
-        &gh,
-        &Probe,
-        &mut out,
-        &mut warn,
-    )
-    .unwrap();
+    task_start::run(f.env.dirs(), &opts, &b, &gh, &Probe, &mut out, &mut warn).unwrap();
 
     assert!(
         !gh.calls()

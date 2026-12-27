@@ -84,7 +84,7 @@ struct Out {
 fn go_with_github(f: &Fixture, opts: &Options, backend: &FakeBackend, github: &FakeGitHub) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         backend,
         github,
@@ -512,7 +512,7 @@ pub(crate) fn pr_backend(f: &Fixture, reviews: &[&str]) -> FakeBackend {
 fn go_pr(f: &Fixture, opts: &Options, backend: &FakeBackend, github: &FakeGitHub) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         backend,
         github,
@@ -1199,7 +1199,7 @@ fn antigravity_worker(fix_rounds: u32) -> Fixture {
             "",
         )]);
     lathe::commands::task_start::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_start::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issues: vec![41],
@@ -1500,7 +1500,7 @@ fn a_review_is_refused_while_another_live_command_holds_the_task() {
 
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(&f),
         &backend,
         &FakeGitHub::default(),

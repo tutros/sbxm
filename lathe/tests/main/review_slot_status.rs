@@ -6,10 +6,11 @@ use crate::common;
 use common::Env as TestEnv;
 use common::slot::HOLDER_PID;
 use lathe::commands::status::{self, Env};
+use lathe::settings::ReviewSlots;
 use lathe::status::footer::Disk;
 use lathe::task::record::{Process, ProcessProbe};
 use sbxm::backend::FakeBackend;
-use sbxm::config::{GlobalConfig, ReviewSlots};
+use sbxm::config::GlobalConfig;
 use sbxm::slot::Holder;
 
 struct Gone;
@@ -79,7 +80,7 @@ fn write_holder(path: &std::path::Path, task: &str) {
 fn the_real_env_always_has_the_review_line_with_the_settings_counts() {
     let test = TestEnv::new();
     let config = GlobalConfig::load(&test.config_dir()).unwrap();
-    let real = Env::real(&config);
+    let real = Env::real(&config, &test.dirs().settings().unwrap());
     let (counts, _) = real.review_slots.unwrap();
     assert_eq!((counts.openai, counts.google, counts.anthropic), (1, 1, 3));
 }

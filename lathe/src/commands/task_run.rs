@@ -2,6 +2,7 @@
 //! one task, and then it stops; `finish` publishes, so it stays a deliberate command of its own.
 //! Gates that fail after the worker don't stop it: the review reruns them (decision 180).
 
+use crate::settings::Dirs;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -66,7 +67,7 @@ const DISK_WAIT_MAX: Duration = Duration::from_secs(60);
 /// Returns the guard to hand the review, which has nothing left to check: its own refusal would
 /// name no way to continue.
 fn review_has_room(
-    config_dir: &Path,
+    config_dir: &Dirs,
     guard: &disk::Guard,
     flag: &str,
     warn: &mut dyn Write,
@@ -83,7 +84,7 @@ fn review_has_room(
     })
 }
 
-fn wait_for_room(config_dir: &Path, guard: &disk::Guard, warn: &mut dyn Write) -> Result<()> {
+fn wait_for_room(config_dir: &Dirs, guard: &disk::Guard, warn: &mut dyn Write) -> Result<()> {
     let config = GlobalConfig::load(config_dir)?;
     let mut waited = Duration::ZERO;
     while let Some((dir, free)) = disk::shortfall(&config, guard) {
@@ -109,7 +110,7 @@ fn wait_for_room(config_dir: &Path, guard: &disk::Guard, warn: &mut dyn Write) -
 /// cloud one's steps take its cloud slot once their own inputs are checked (issue 599), and the
 /// caller's [`slot::Hold`] keeps it to the end.
 fn take_slot(
-    config_dir: &Path,
+    config_dir: &Dirs,
     guard: &disk::Guard,
     location: Location,
     task: Option<String>,
@@ -209,7 +210,7 @@ impl Write for Once<'_> {
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -230,7 +231,7 @@ pub fn run(
 
 #[allow(clippy::too_many_arguments)]
 fn run_unrecorded(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -258,7 +259,7 @@ fn run_unrecorded(
 
 /// The command that goes on with `target` once `sbx` is signed in again (issue 445): `task resume`
 /// for a task that exists, else the same `task run` again, since nothing was created.
-fn goes_on(config_dir: &Path, target: &Target, restart: bool) -> String {
+fn goes_on(config_dir: &Dirs, target: &Target, restart: bool) -> String {
     let flag = target.flag();
     if restart {
         format!("sbxm task run --restart {flag}")
@@ -271,7 +272,7 @@ fn goes_on(config_dir: &Path, target: &Target, restart: bool) -> String {
 
 /// A [`pipeline::NotSignedIn`] stop that names no next command yet names `target`'s.
 fn sign_in_goes_on(
-    config_dir: &Path,
+    config_dir: &Dirs,
     target: &Target,
     restart: bool,
     e: anyhow::Error,
@@ -286,7 +287,7 @@ fn sign_in_goes_on(
 
 #[allow(clippy::too_many_arguments)]
 fn run_issue(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -469,7 +470,7 @@ pub struct SpecOptions {
 /// protected the same way `task rm --spec` protects it, since `--restart` has no `--force` of its
 /// own; fetch the result first, or run `sbxm task rm --spec FILE --force` before restarting.
 fn discard_existing_spec(
-    config_dir: &Path,
+    config_dir: &Dirs,
     repo_root: &Path,
     spec: &Path,
     restart: &Restart,
@@ -502,7 +503,7 @@ fn discard_existing_spec(
 /// [`run_spec`], optionally discarding an existing spec task first (`--restart`, as for `--issue`).
 #[allow(clippy::too_many_arguments)]
 pub fn run_spec(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &SpecOptions,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -524,7 +525,7 @@ pub fn run_spec(
 
 #[allow(clippy::too_many_arguments)]
 fn run_spec_unrecorded(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &SpecOptions,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -552,7 +553,7 @@ fn run_spec_unrecorded(
 
 #[allow(clippy::too_many_arguments)]
 fn run_spec_task(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &SpecOptions,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -917,7 +918,7 @@ fn next_command(record: &record::Record, flag: &str) -> String {
 
 /// The target's task record, read fresh; `None` when it names no id yet (a spec file that hasn't
 /// resolved to one) or the record can't be read.
-fn read_record(config_dir: &Path, target: &Target) -> Option<record::Record> {
+fn read_record(config_dir: &Dirs, target: &Target) -> Option<record::Record> {
     let id = target.id()?;
     let base_dir = GlobalConfig::load(config_dir).ok()?.base_dir;
     record::read(&record::task_dir(&base_dir, &id).join("task.json")).ok()
@@ -932,7 +933,7 @@ fn read_record(config_dir: &Path, target: &Target) -> Option<record::Record> {
 /// e.g. `task issue-N exists`) is told apart from a worker or review failure that did advance the
 /// task: the record is identical either way, but only the latter is this run's own doing.
 fn summary_line(
-    config_dir: &Path,
+    config_dir: &Dirs,
     target: &Target,
     pre_record: Option<&record::Record>,
     result: &Result<()>,
@@ -991,7 +992,7 @@ fn queue_wide_stop(e: &anyhow::Error) -> bool {
 /// the loop below reaches it — decision 193 point 1 still applies to that shared failure, and the
 /// existing per-target checks already catch it before that target's own sandbox.
 fn preflight_targets(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &ListOptions,
     targets: &[Target],
     github: &dyn GitHubBackend,
@@ -1058,7 +1059,7 @@ fn preflight_targets(
 /// tasks' old copies would be discarded at once.
 #[allow(clippy::too_many_arguments)]
 pub fn run_list(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &ListOptions,
     targets: &[Target],
     restart: Option<&Restart>,

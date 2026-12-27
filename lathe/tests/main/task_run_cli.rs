@@ -10,6 +10,10 @@ use std::fs;
 fn task_run(env: &Env, repo_root: &std::path::Path, args: &[&str]) -> (bool, String) {
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .current_dir(repo_root)
         .args(["task", "run"])
         .args(args)
@@ -24,6 +28,10 @@ fn task_run(env: &Env, repo_root: &std::path::Path, args: &[&str]) -> (bool, Str
 fn task_run_full(env: &Env, repo_root: &std::path::Path, args: &[&str]) -> (bool, String, String) {
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .current_dir(repo_root)
         .args(["task", "run"])
         .args(args)

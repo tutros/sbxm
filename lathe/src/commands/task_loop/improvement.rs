@@ -36,7 +36,9 @@ impl Loop<'_> {
             return Ok(());
         }
         self.improvement_checked = Some(now);
-        let config = match GlobalConfig::load(self.config_dir) {
+        // sbxm's file first, as the start check reads them.
+        let config = GlobalConfig::load(self.config_dir).and_then(|_| self.config_dir.settings());
+        let config = match config {
             Ok(config) => config,
             Err(e) => return self.improvement_failed("could not read the config", &e, warn),
         };
@@ -77,7 +79,7 @@ impl Loop<'_> {
                 "the improvement review of {} is due, but no specs_dir is set in {}, so no spec \
                  job can be queued; set specs_dir to queue it",
                 area.slug,
-                self.config_dir.join("config.toml").display()
+                config.path.display()
             );
             return self.improvement_note_once(line, warn);
         };

@@ -191,7 +191,7 @@ struct Ran {
 fn task_run(f: &Fixture, spec: PathBuf, location: Option<Location>, backend: &FakeBackend) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &run_options(f, spec, location),
         None,
         backend,
@@ -441,7 +441,7 @@ fn task_review(
 ) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         backend,
         github,
@@ -828,7 +828,7 @@ fn spec_review_options(f: &Fixture, spec: PathBuf) -> lathe::commands::task_revi
 /// worker sandbox kept.
 fn start_cloud(f: &Fixture, spec: PathBuf, backend: &FakeBackend) {
     lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_start::SpecOptions {
             repo_root: f.env.tmp.path().join("target-repo"),
             spec,
@@ -1007,7 +1007,7 @@ fn a_gone_worker_whose_recorded_profile_fails_preflight_refuses_the_review_befor
     let mut start = run_options(&f, spec.clone(), Some(Location::Cloud));
     start.profile = Some("other".into());
     lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_start::SpecOptions {
             repo_root: start.repo_root,
             spec: spec.clone(),
@@ -1064,7 +1064,7 @@ fn a_gone_worker_whose_recorded_profile_drifted_refuses_the_review_before_any_ch
     let mut start = run_options(&f, spec.clone(), Some(Location::Cloud));
     start.profile = Some("other".into());
     lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_start::SpecOptions {
             repo_root: start.repo_root,
             spec: spec.clone(),
@@ -1179,7 +1179,7 @@ fn a_cloud_run_list_of_two_specs_with_too_little_local_disk_runs_both_to_ready()
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = run_list(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &ListOptions {
             disk: common::low_disk(&f.env),
             ..list_options(&f)
@@ -1224,7 +1224,7 @@ fn task_run_restart(
     backend: &FakeBackend,
 ) -> anyhow::Result<()> {
     lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &run_options(f, spec, location),
         Some(&lathe::commands::task_start::Restart {
             confirm: &Yes,
@@ -1356,7 +1356,7 @@ fn a_reviewer_sandbox_gets_the_scoped_secrets_and_its_removal_is_retried_then_th
         )]);
     let secrets = [fake_secret()];
     lathe::commands::task_start::run_spec_with_seams(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_start::SpecOptions {
             repo_root: f.env.tmp.path().join("target-repo"),
             spec,
@@ -1388,7 +1388,7 @@ fn a_reviewer_sandbox_gets_the_scoped_secrets_and_its_removal_is_retried_then_th
     let who = identity();
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &backend,
         probe: &common::task_fixture::Probe,
@@ -1702,7 +1702,7 @@ fn started_strict(
 ) -> (String, lathe::task::pipeline::Prepared) {
     let (spec, id) = spec(f);
     lathe::commands::task_start::run_spec_with_seams(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_start::SpecOptions {
             repo_root: f.env.tmp.path().join("target-repo"),
             spec,
@@ -1756,7 +1756,7 @@ fn a_strict_reviewer_with_a_host_left_is_removed_then_its_secret_then_refused() 
     let who = identity();
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &backend,
         probe: &common::task_fixture::Probe,
@@ -1845,7 +1845,7 @@ fn a_rebuilt_strict_fix_sandbox_whose_list_cannot_be_read_is_removed_then_refuse
     let who = identity();
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &backend,
         probe: &common::task_fixture::Probe,

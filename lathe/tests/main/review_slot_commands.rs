@@ -39,7 +39,7 @@ impl ProcessProbe for Alive {
     }
 }
 
-fn config() -> Fixture {
+pub(crate) fn config() -> Fixture {
     fixture_with(
         "[sandbox]\nprofile = \"default\"\n\n[gates]\nsandbox = [\"cargo test\"]\n\n\
          [reviewer]\nharness = \"codex\"\n",
@@ -63,7 +63,7 @@ fn tickets(f: &Fixture) -> usize {
     std::fs::read_dir(pool(f).join("queue")).map_or(0, |entries| entries.count())
 }
 
-fn hold(f: &Fixture) {
+pub(crate) fn hold(f: &Fixture) {
     let holder = Holder {
         process: Process::new(A, 2000),
         token: "other".to_owned(),
@@ -76,7 +76,7 @@ fn hold(f: &Fixture) {
 }
 
 /// A gate that takes review slots; `on_sleep` runs at each wait, given how many came before.
-fn gate(f: &Fixture, on_sleep: impl Fn(usize) + Send + Sync + 'static) -> Gate {
+pub(crate) fn gate(f: &Fixture, on_sleep: impl Fn(usize) + Send + Sync + 'static) -> Gate {
     let waits = Arc::new(AtomicUsize::new(0));
     Gate {
         dir: Some(
@@ -103,7 +103,7 @@ fn gate(f: &Fixture, on_sleep: impl Fn(usize) + Send + Sync + 'static) -> Gate {
     }
 }
 
-fn guard(gate: Gate) -> Guard {
+pub(crate) fn guard(gate: Gate) -> Guard {
     Guard {
         slot: gate,
         ..Default::default()
@@ -111,7 +111,10 @@ fn guard(gate: Gate) -> Guard {
 }
 
 /// The worker commits `a.txt`, the reviewer writes `CLEAN`; `also` runs at every headless run.
-fn backend(f: &Fixture, also: impl Fn(&str, &ExecSpec) + Send + Sync + 'static) -> FakeBackend {
+pub(crate) fn backend(
+    f: &Fixture,
+    also: impl Fn(&str, &ExecSpec) + Send + Sync + 'static,
+) -> FakeBackend {
     let worker = play_tasks(
         &f.env.base_dir(),
         "main",
@@ -147,9 +150,9 @@ fn github() -> FakeGitHub {
         .with_open_issues(vec![open_issue(41, &["should-fix"], "")])
 }
 
-fn task_run(f: &Fixture, backend: &FakeBackend, disk: Guard) -> anyhow::Result<()> {
+pub(crate) fn task_run(f: &Fixture, backend: &FakeBackend, disk: Guard) -> anyhow::Result<()> {
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,
@@ -182,7 +185,7 @@ fn task_run(f: &Fixture, backend: &FakeBackend, disk: Guard) -> anyhow::Result<(
 
 fn resume(f: &Fixture, backend: &FakeBackend, disk: Guard) -> anyhow::Result<()> {
     task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: task_resume::Target::Issue(41),

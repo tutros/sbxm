@@ -184,7 +184,7 @@ fn run_loop(
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run_notifying(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &f.opts(),
         &NoSteps,
         gh,

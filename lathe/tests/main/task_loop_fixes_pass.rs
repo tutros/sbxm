@@ -250,7 +250,7 @@ fn run_loop(f: &Fixture, gh: &FakeGitHub) -> Ran {
     let script = Script { base: f.base(), gh };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &script,
         gh,

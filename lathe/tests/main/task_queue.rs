@@ -48,7 +48,7 @@ fn fixture() -> Fixture {
     fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
     fs::write(specs.join("sub").join("x.md"), "# X\n").unwrap();
     let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-    env.set_config(&format!("specs_dir = {value}"));
+    env.set_lathe_config(&format!("specs_dir = {value}"));
     Fixture { env, repo_root }
 }
 
@@ -75,7 +75,7 @@ impl Fixture {
         let sleeps = Cell::new(0);
         let mut out = Vec::new();
         let result = task_queue::add(
-            &self.env.config_dir(),
+            self.env.dirs(),
             &self.opts(),
             job,
             gh,
@@ -590,7 +590,7 @@ fn race(f: &Fixture, jobs: &[Job]) -> Vec<Result<PathBuf>> {
                     let clock = Cell::new(START);
                     barrier.wait();
                     task_queue::add(
-                        &f.env.config_dir(),
+                        f.env.dirs(),
                         &f.opts(),
                         job,
                         &gh,
@@ -726,7 +726,7 @@ fn a_queued_run_is_taken_by_the_loop() {
     };
     let mut out = Vec::new();
     let _ = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_loop::Options {
             repo_root: f.repo_root.clone(),
             issues: vec![999],
@@ -757,6 +757,10 @@ fn the_command_writes_the_job_and_prints_its_path() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", f.env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&f.env.config_dir()),
+        )
         .args(["task", "queue", "rm-merged"])
         .assert()
         .success()
@@ -780,6 +784,10 @@ fn the_command_refuses_a_harness_template_build_does_not_take() {
     let f = fixture();
     common::lathe_command()
         .env("SBXM_CONFIG_DIR", f.env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&f.env.config_dir()),
+        )
         .args([
             "task",
             "queue",
@@ -805,7 +813,7 @@ fn a_duplicate_queued_during_a_name_wait_is_refused() {
     let clock = Cell::new(START);
 
     let result = task_queue::add(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &f.opts(),
         &Job::RmMerged {},
         &gh,

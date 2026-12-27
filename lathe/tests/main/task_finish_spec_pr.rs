@@ -141,7 +141,7 @@ struct Started {
 fn start(f: &Fixture, spec: &Path, backend: &FakeBackend, github: &FakeGitHub) -> Started {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &start_options(f, spec.to_path_buf()),
         backend,
         github,
@@ -273,7 +273,7 @@ fn no_github_origin_is_refused_at_start() {
     opts.repo = None;
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &backend,
         &FakeGitHub::default(),
@@ -364,7 +364,7 @@ fn task_run_refuses_a_closed_issue_before_any_sandbox() {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -710,7 +710,7 @@ fn a_list_refuses_a_later_specs_closed_issue_before_the_first_target_starts() {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run_list(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &[RunTarget::Spec(first), RunTarget::Spec(second)],
         None,

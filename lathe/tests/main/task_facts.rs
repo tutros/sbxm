@@ -554,6 +554,10 @@ fn task_facts_cli_takes_since_until_and_json() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args([
             "task",
             "facts",
@@ -577,6 +581,10 @@ fn task_facts_cli_fails_on_a_bad_date() {
 
     common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "facts", "--since", "2026-11-31"])
         .assert()
         .failure();

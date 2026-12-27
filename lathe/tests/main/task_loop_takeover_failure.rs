@@ -356,7 +356,7 @@ fn run_loop(f: &Fixture, start: u64, me: u64, advance: bool) -> Run {
     let mut out = Vec::new();
     let mut warn = Vec::new();
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.repo_root.clone(),
             issues: Vec::new(),

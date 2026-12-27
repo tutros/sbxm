@@ -139,7 +139,7 @@ fn review_wait(f: &Fixture, on_poll: impl Fn(usize) + Send + Sync + 'static) {
         .with_issue_text(issue_text(41))
         .with_open_issues(vec![open_issue(41, &["should-fix"], "")]);
     let _ = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,

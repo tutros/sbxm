@@ -803,7 +803,10 @@ fn the_cli_writes_the_folder_then_submits_it() {
     let env = fixture();
     let sbxm = || {
         let mut cmd = common::lathe_command();
-        cmd.env("SBXM_CONFIG_DIR", env.config_dir());
+        cmd.env("SBXM_CONFIG_DIR", env.config_dir()).env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        );
         cmd
     };
 

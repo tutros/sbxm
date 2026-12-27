@@ -319,7 +319,7 @@ fn run_loop(script: &Script, env: TestEnv, issues: &[u32], cap: Option<u32>) -> 
     let stop = || false;
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &env.config_dir(),
+        env.dirs(),
         &Options {
             repo_root,
             issues: issues.to_vec(),

@@ -40,6 +40,7 @@ mod hint_cli;
 mod hint_config_dir;
 mod host_gate_slot;
 mod lathe_config;
+mod lathe_config_entry;
 mod lathe_template;
 mod main_stack;
 mod new_template;

@@ -304,7 +304,7 @@ fn run_loop(
     };
     let mut out = Vec::new();
     task_loop::run(
-        &env.config_dir(),
+        env.dirs(),
         &loop_opts(repo_root, &[]),
         &script,
         gh,
@@ -398,7 +398,7 @@ fn the_loop_skips_an_issue_with_both_labels_naming_them() {
 fn check(env: &common::Env, repo_root: &std::path::Path, gh: &FakeGitHub) -> (bool, String) {
     let mut out = Vec::new();
     let taken = task_loop::check(
-        &env.config_dir(),
+        env.dirs(),
         &loop_opts(repo_root, &[3]),
         gh,
         &Probe,
@@ -498,7 +498,7 @@ fn cloud_ready_backend() -> FakeBackend {
 fn fix(f: &common::task_fixture::Fixture, flag: Option<Location>, gh: &FakeGitHub) -> String {
     let backend = cloud_ready_backend();
     let result = task_fix::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_fix::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             pr: 7,
@@ -581,7 +581,7 @@ fn the_loops_resolve_of_a_cloud_tasks_pr_runs_in_the_cloud() {
     let backend = cloud_ready_backend();
     let host = FakeHostRunner::default();
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.env.tmp.path().join("target-repo"),
         repo: Some(REPO.into()),
         backend: &backend,
@@ -613,6 +613,7 @@ fn task_fix_cloud_and_local_conflict() {
     let tmp = tempfile::TempDir::new().unwrap();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", tmp.path())
+        .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(tmp.path()))
         .args(["task", "fix", "--pr", "7", "--cloud", "--local"])
         .assert()
         .failure()
@@ -845,7 +846,7 @@ fn run_low_disk(
     fs::create_dir_all(&state).unwrap();
     let backend = FakeBackend::default();
     let host = FakeHostRunner::default();
-    let config_dir = env.config_dir();
+    let config_dir = env.dirs().clone();
     let steps = LowDisk {
         calls: RefCell::new(Vec::new()),
         real: task_loop::TaskSteps {

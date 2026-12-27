@@ -60,6 +60,7 @@ fn sbxm(
     cmd.args(args)
         .current_dir(dir)
         .env("SBXM_CONFIG_DIR", config_dir)
+        .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(config_dir))
         .envs(env.iter().map(|(k, v)| (k, v)));
     if closed {
         let (reader, writer) = std::io::pipe().unwrap();

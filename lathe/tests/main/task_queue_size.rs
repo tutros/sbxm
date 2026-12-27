@@ -153,7 +153,7 @@ fn doubly_sized() -> FakeGitHub {
 /// Runs `task loop --check`; whether every issue would be taken, and its output.
 fn check(f: &Fixture, issues: &[u32], gh: &FakeGitHub) -> (Result<bool>, String) {
     let mut out = Vec::new();
-    let result = task_loop::check(&f.env.config_dir(), &opts(f, issues), gh, &Probe, &mut out);
+    let result = task_loop::check(f.env.dirs(), &opts(f, issues), gh, &Probe, &mut out);
     (result, String::from_utf8(out).unwrap())
 }
 
@@ -167,7 +167,7 @@ fn run_loop(f: &Fixture, issues: &[u32], gh: &FakeGitHub) -> (Vec<u32>, String) 
     };
     let mut out = Vec::new();
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts(f, issues),
         &script,
         gh,

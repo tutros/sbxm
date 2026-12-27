@@ -65,7 +65,7 @@ fn go(
     host: &FakeHostRunner,
 ) -> Out {
     let mut out = Vec::new();
-    let result = run(&f.env.config_dir(), opts, backend, probe, host, &mut out);
+    let result = run(f.env.dirs(), opts, backend, probe, host, &mut out);
     Out {
         result,
         out: String::from_utf8(out).unwrap(),

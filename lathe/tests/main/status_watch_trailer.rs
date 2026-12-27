@@ -36,6 +36,10 @@ fn status_watch_warns_while_it_is_still_running() {
             format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
         )
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .stdout(std::process::Stdio::null())
         .status();
     match status {

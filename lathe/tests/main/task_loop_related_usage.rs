@@ -402,7 +402,7 @@ fn run_loop(f: &Fixture, steps: &dyn Steps, gh: &FakeGitHub, issues: &[u32]) -> 
     };
     let mut out = Vec::new();
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.repo_root.clone(),
             issues: issues.to_vec(),
@@ -582,7 +582,7 @@ fn check_and_status_say_a_related_issue_waits() {
         wait: false,
     };
     let mut out = Vec::new();
-    task_loop::check(&f.env.config_dir(), &opts, &gh, &Probe, &mut out).unwrap();
+    task_loop::check(f.env.dirs(), &opts, &gh, &Probe, &mut out).unwrap();
     let check = String::from_utf8(out).unwrap();
     assert!(
         check.contains("#2 Fix 2: skip: waits for #1 (related)\n"),

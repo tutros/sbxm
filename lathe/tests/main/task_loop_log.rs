@@ -253,7 +253,7 @@ fn run_loop_for(f: &Fixture, script: &Script, gh: &FakeGitHub, repo: &str) -> Ru
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.repo_root.clone(),
             issues: Vec::new(),
@@ -428,7 +428,7 @@ fn a_loop_that_stops_on_an_error_still_posts_and_keeps_its_error() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.repo_root.clone(),
             issues: Vec::new(),

@@ -138,7 +138,7 @@ struct Out {
 fn go(f: &Fixture, backend: &FakeBackend, github: &FakeGitHub) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(f),
         backend,
         github,
@@ -189,7 +189,7 @@ fn a_fix_with_no_free_slot_and_no_wait_refuses_creating_nothing() {
     let backend = backend(&f, &head, || {});
 
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             disk: common::slot::full(&f.env, true),
             ..options(&f)
@@ -228,7 +228,7 @@ fn a_fix_with_a_deferred_harness_is_refused_without_waiting_for_the_slot() {
             let holder = common::slot::holder(&f.env).map(|h| h.token);
 
             let err = run(
-                &f.env.config_dir(),
+                f.env.dirs(),
                 &options,
                 &backend,
                 &github,
@@ -262,7 +262,7 @@ fn a_fix_holds_the_slot_while_it_runs_and_gives_it_back() {
     });
 
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             disk: common::slot::free(&f.env),
             ..options(&f)

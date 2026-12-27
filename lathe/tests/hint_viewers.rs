@@ -72,6 +72,10 @@ fn run_show_keeps_a_saved_answer_and_patch_as_saved() {
     ] {
         let output = sbxm()
             .env("SBXM_CONFIG_DIR", env.config_dir())
+            .env(
+                "LATHE_CONFIG_DIR",
+                crate::common::lathe_dir(&env.config_dir()),
+            )
             .args(args)
             .assert()
             .success()
@@ -121,6 +125,10 @@ fn task_logs_shows_a_stored_log_as_stored() {
     let output = sbxm()
         .current_dir(&elsewhere)
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "logs", "--issue", "41"])
         .assert()
         .success()
@@ -188,6 +196,10 @@ fn the_dashboard_log_column_shows_the_stored_line() {
     write(&dir.join("run.log"), &format!("{LOGGED}\n"));
     let output = sbxm()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["status"])
         .assert()
         .success()

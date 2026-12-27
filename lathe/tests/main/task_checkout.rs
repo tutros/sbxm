@@ -64,6 +64,10 @@ fn run_elsewhere(env: &Env, args: &[&str]) -> (PathBuf, String) {
     let output = common::lathe_command()
         .current_dir(&here)
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .arg("task")
         .args(args)
         .assert()

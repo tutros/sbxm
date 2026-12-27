@@ -42,6 +42,10 @@ fn a_failing_gates_command_appends_its_header_and_error_to_the_existing_log() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .current_dir(&repo_root)
         .args(["task", "gates", "--issue", "41"])
         .output()
@@ -74,6 +78,10 @@ fn a_second_invocation_that_fails_still_gets_its_own_header() {
     let gates = || {
         common::lathe_command()
             .env("SBXM_CONFIG_DIR", env.config_dir())
+            .env(
+                "LATHE_CONFIG_DIR",
+                crate::common::lathe_dir(&env.config_dir()),
+            )
             .current_dir(&repo_root)
             .args(["task", "gates", "--issue", "41"])
             .output()
@@ -113,6 +121,10 @@ fn a_command_whose_current_dir_vanishes_after_start_still_logs_its_error() {
 
     let child = StdCommand::new(common::lathe_exe())
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .current_dir(&repo_root)
         .args(["task", "gates", "--issue", "42"])
         .stdout(std::process::Stdio::piped())
@@ -131,19 +143,14 @@ fn a_command_whose_current_dir_vanishes_after_start_still_logs_its_error() {
     assert!(log.contains("Error: "), "{log}");
 }
 
-/// Issue 129, M-3: a targeted command whose task-log *construction* fails (not just a later
-/// append) must not look like the explicit no-target case, which stays silent on purpose. It
-/// warns once on the real stderr, naming the cause, instead of quietly falling back to the inert
-/// logger.
+/// Issue 812: a config that doesn't load stops the command before its task log is opened, so it
+/// is reported once, with no warning about the log.
 #[test]
-fn a_task_log_that_cannot_be_constructed_warns_once_on_real_stderr() {
+fn a_broken_config_is_reported_once_before_the_task_log_is_opened() {
     let env = Env::new();
-    // Breaks `task_log::open`'s own `GlobalConfig::load` deterministically, while the command's
-    // own identical load fails the same way, so the ordinary error is unaffected.
     fs::write(env.config_dir().join("config.toml"), "bogus_key = true\n").unwrap();
 
-    let output = common::lathe_command()
-        .env("SBXM_CONFIG_DIR", env.config_dir())
+    let output = common::lathe(&env.config_dir())
         .current_dir(env.tmp.path())
         .args(["task", "gates", "--issue", "41"])
         .output()
@@ -151,13 +158,9 @@ fn a_task_log_that_cannot_be_constructed_warns_once_on_real_stderr() {
 
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    let warnings: Vec<&str> = stderr
-        .lines()
-        .filter(|l| l.starts_with("warning:"))
-        .collect();
-    assert_eq!(warnings.len(), 1, "{stderr}");
-    assert!(warnings[0].contains("cannot open the task log"), "{stderr}");
-    assert!(stderr.contains("Error: "), "{stderr}");
+    assert!(!stderr.contains("warning:"), "{stderr}");
+    assert_eq!(stderr.matches("bogus_key = true").count(), 1, "{stderr}");
+    assert!(stderr.starts_with("Error: "), "{stderr}");
 }
 
 #[test]
@@ -167,6 +170,10 @@ fn a_cancelled_rm_without_a_terminal_appends_its_header_and_refusal_to_the_exist
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "rm", "--issue", "41"])
         .output()
         .unwrap();
@@ -204,6 +211,10 @@ fn an_unresolvable_spec_path_writes_no_log_for_review_or_finish() {
 
         let output = common::lathe_command()
             .env("SBXM_CONFIG_DIR", env.config_dir())
+            .env(
+                "LATHE_CONFIG_DIR",
+                crate::common::lathe_dir(&env.config_dir()),
+            )
             .current_dir(&repo_root)
             .args(["task", command, "--spec"])
             .arg(&missing)

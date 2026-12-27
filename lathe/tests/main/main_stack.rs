@@ -15,6 +15,7 @@ fn every_command_parses_within_a_one_mib_main_thread_stack() {
             .arg(format!("ulimit -s 1024 && exec \"$0\" {args}"))
             .arg(common::lathe_exe())
             .env("SBXM_CONFIG_DIR", tmp.path())
+            .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(tmp.path()))
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);

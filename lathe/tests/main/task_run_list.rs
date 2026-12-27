@@ -140,7 +140,7 @@ fn go(
 ) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run_list(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         targets,
         restart,
@@ -247,7 +247,7 @@ fn list_refusal(f: &Fixture, mut opts: ListOptions, no_wait: bool) -> String {
     let holder = common::slot::holder(&f.env).map(|h| h.token);
 
     let err = run_list(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &[Target::Issue(41), Target::Issue(42)],
         None,

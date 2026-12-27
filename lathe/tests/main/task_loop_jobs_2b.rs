@@ -365,7 +365,7 @@ fn spec_fixture(extra: &str) -> Fixture {
     fs::create_dir_all(&specs).unwrap();
     fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
     let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-    f.env.set_config(&format!("specs_dir = {value}"));
+    f.env.set_lathe_config(&format!("specs_dir = {value}"));
     f
 }
 
@@ -467,7 +467,7 @@ fn run_loop(f: &Fixture, script: &Script, gh: &FakeGitHub) -> Run {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &f.opts(),
         script,
         gh,

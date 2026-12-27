@@ -56,7 +56,7 @@ fn run_cloud(f: &Fixture, spec: PathBuf, disk: sbxm::disk::Guard, backend: &Fake
     opts.disk = disk;
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         backend,
@@ -221,7 +221,7 @@ fn a_cloud_task_start_with_no_free_cloud_slot_and_no_wait_refuses_creating_nothi
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &b,
         &FakeGitHub::default(),
@@ -241,7 +241,7 @@ fn a_cloud_task_start_with_no_free_cloud_slot_and_no_wait_refuses_creating_nothi
 fn resume(f: &Fixture, spec: PathBuf, disk: sbxm::disk::Guard, backend: &FakeBackend) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: lathe::commands::task_resume::Target::Spec(spec),
@@ -371,7 +371,7 @@ fn a_cloud_task_review_with_no_free_cloud_slot_and_no_wait_refuses_creating_noth
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = lathe::commands::task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &b,
         &FakeGitHub::default(),
@@ -415,7 +415,7 @@ fn started_cloud_issue(f: &Fixture) {
     let backend = cloud_backend_for(&cloud_fs(f), &["issue-41"], &[CLEAN], true);
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -429,7 +429,7 @@ fn started_cloud_issue(f: &Fixture) {
 
 fn gates(f: &Fixture, disk: sbxm::disk::Guard, backend: &FakeBackend) -> anyhow::Result<()> {
     lathe::commands::task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_gates::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,
@@ -485,7 +485,7 @@ fn a_cloud_fix_with_no_free_cloud_slot_and_no_wait_refuses_creating_nothing() {
         .with_pr_comments(7, vec![common::fix_task::posted_review(&head)]);
 
     let result = lathe::commands::task_fix::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_fix::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             pr: 7,
@@ -542,7 +542,7 @@ fn a_cloud_spec_run_with_a_bad_time_limit_says_so_before_the_cloud_slot() {
         opts.disk = cloud_slot::full(&f.env, no_wait);
 
         let result = lathe::commands::task_run::run_spec(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &opts,
             None,
             &b,
@@ -590,7 +590,7 @@ fn issue_run_options(f: &Fixture, disk: sbxm::disk::Guard) -> lathe::commands::t
 fn run_issue(f: &Fixture, opts: &lathe::commands::task_run::Options, backend: &FakeBackend) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         None,
         backend,
@@ -693,7 +693,7 @@ fn a_cloud_issue_start_with_a_bad_base_says_so_before_the_cloud_slot() {
     };
 
     let result = lathe::commands::task_start::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &b,
         &issue_github(),
@@ -721,7 +721,7 @@ fn a_cloud_fix_of_a_closed_pr_says_so_before_the_cloud_slot() {
         });
 
     let result = lathe::commands::task_fix::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_fix::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             pr: 7,
@@ -774,7 +774,7 @@ fn review_spec(
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         b,
         &FakeGitHub::default(),
@@ -826,7 +826,7 @@ fn a_cloud_pr_review_with_a_bad_base_says_so_before_the_cloud_slot() {
     };
 
     let result = lathe::commands::task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &backend,
         &FakeGitHub::default(),
@@ -856,7 +856,7 @@ fn a_push_only_resume_of_a_cloud_fix_takes_no_cloud_slot() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = lathe::commands::task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: lathe::commands::task_resume::Target::Pr(7),
@@ -916,7 +916,7 @@ fn fix_without_worker_login(
     let github = common::fix_task::github_at(head)
         .with_pr_comments(7, vec![common::fix_task::posted_review(head)]);
     let result = lathe::commands::task_fix::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_fix::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             pr: 7,
@@ -978,7 +978,7 @@ fn a_cloud_spec_start_without_its_worker_s_login_says_so_before_the_cloud_slot()
         };
 
         let result = lathe::commands::task_start::run_spec(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &opts,
             &b,
             &FakeGitHub::default(),
@@ -1026,7 +1026,7 @@ fn a_valid_cloud_fix_holds_one_cloud_slot_through_worker_and_review() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = lathe::commands::task_fix::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_fix::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             pr: 7,

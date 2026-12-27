@@ -84,7 +84,7 @@ fn run_cloud(
     opts.disk = disk;
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         backend,
@@ -287,7 +287,7 @@ fn a_local_tasks_host_gates_run_in_the_slot_it_holds_without_a_second_ticket() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = lathe::commands::task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &b,
@@ -333,7 +333,7 @@ fn task_gates_of_the_host_tier_with_no_wait_and_the_slot_held_is_refused_running
             disk,
         };
         lathe::commands::task_gates::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &opts,
             &backend,
             &Probe,
@@ -384,7 +384,7 @@ fn cloud_issue_gated(f: &Fixture) -> FakeBackend {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let started = lathe::commands::task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &b,
@@ -417,7 +417,7 @@ fn cloud_gates(
 ) -> Ran {
     let mut out = Vec::new();
     let result = lathe::commands::task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_gates::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,
@@ -529,7 +529,7 @@ fn a_cloud_issue_runs_host_gates_give_the_slot_back_before_the_review_goes_on() 
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = lathe::commands::task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &b,

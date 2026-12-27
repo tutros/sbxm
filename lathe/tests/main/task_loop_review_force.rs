@@ -39,7 +39,7 @@ fn reviewed_fixture() -> Fixture {
 /// secrets, so a review that runs stops at the reviewer's secret check, before any clone.
 fn review_job(f: &Fixture, github: &FakeGitHub) -> String {
     let (backend, host) = (FakeBackend::default(), FakeHostRunner::default());
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = TaskSteps {
         config_dir: &config_dir,
         repo_root: f.env.tmp.path().join("target-repo"),

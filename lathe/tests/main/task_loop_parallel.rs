@@ -690,7 +690,7 @@ pub(crate) mod several {
         };
         let mut out = Vec::new();
         let result = task_loop::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &Options {
                 repo_root: f.repo_root.clone(),
                 issues: issues.to_vec(),
@@ -1219,7 +1219,7 @@ pub(crate) mod several {
                 started: RefCell::default(),
                 ended: RefCell::default(),
             };
-            let config_dir = f.env.config_dir();
+            let config_dir = f.env.dirs().clone();
             let steps = Mixed {
                 real: TaskSteps {
                     config_dir: &config_dir,

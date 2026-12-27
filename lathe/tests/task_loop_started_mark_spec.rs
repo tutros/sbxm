@@ -72,7 +72,7 @@ fn the_loops_own_run_spec_step_marks_the_spec_task_it_starts() {
         });
     let github = FakeGitHub::default();
     let host = FakeHostRunner::default();
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     // The loop's checkout: a clone of `o/r` whose `origin/HEAD` names `main`.
     let repo_root = f.env.tmp.path().join("target-repo");
     common::git(&repo_root, &["init", "-q", "-b", "main"]);

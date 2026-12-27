@@ -3,6 +3,7 @@
 //! reported, not an error. A pull request: gates on a clean checkout of its head, one reviewer,
 //! and the review posted as a PR comment.
 
+use crate::settings::Dirs;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -106,7 +107,7 @@ fn gates_could_not_run_line(
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -134,7 +135,7 @@ pub fn run(
 
 #[allow(clippy::too_many_arguments)]
 fn run_unrecorded(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -217,7 +218,7 @@ fn run_unrecorded(
 /// here: a cloud sandbox uses neither (P11, decision 262(h)). A cloud review takes its cloud slot
 /// once its own checks have passed (issue 599): `pipeline::review_issue` and `review_pr` do.
 fn check_disk(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     location: Location,
     id: &str,
@@ -259,7 +260,7 @@ fn print_said(out: &mut dyn Write, warn: &mut dyn Write, prepared: &mut Prepared
 
 #[allow(clippy::too_many_arguments)]
 fn run_issue(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     config: &TaskConfig,
     number: u32,
@@ -489,7 +490,7 @@ pub(super) fn print_review<'a>(
 /// that may have changed or vanished since (issue #194 review finding M-1, repeat of the repeat).
 #[allow(clippy::too_many_arguments)]
 fn run_spec(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     config: &TaskConfig,
     path: &std::path::Path,
@@ -599,7 +600,7 @@ fn check_base(base: &str) -> Result<()> {
 
 #[allow(clippy::too_many_arguments)]
 fn run_pr(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     config: &TaskConfig,
     number: u32,

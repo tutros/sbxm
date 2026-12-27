@@ -50,6 +50,7 @@ fn the_binarys_block_loads_the_same_config_after_its_cd() {
     let output = Command::new(&exe)
         .current_dir(&here)
         .env("SBXM_CONFIG_DIR", "../config")
+        .env("LATHE_CONFIG_DIR", "../config/lathe")
         .args(["task", "gates", "--issue", "41"])
         .output()
         .unwrap();
@@ -62,6 +63,14 @@ fn the_binarys_block_loads_the_same_config_after_its_cd() {
     );
     assert!(
         block.contains(&Shell::Sh.set_config_dir(&here.join("../config").to_string_lossy())),
+        "{block}"
+    );
+    // Lathe's relative folder is printed the same way (issue 812).
+    assert!(
+        block.contains(&Shell::Sh.set_variable(
+            "LATHE_CONFIG_DIR",
+            &here.join("../config/lathe").to_string_lossy()
+        )),
         "{block}"
     );
 
@@ -80,6 +89,7 @@ fn the_binarys_block_loads_the_same_config_after_its_cd() {
         .arg(&script)
         .current_dir(&here)
         .env_remove("SBXM_CONFIG_DIR")
+        .env_remove("LATHE_CONFIG_DIR")
         .output()
         .unwrap();
     assert!(output.status.success(), "{script}\n{output:?}");

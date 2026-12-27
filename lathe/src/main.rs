@@ -12,6 +12,7 @@ use sbxm::{config, entry, screen};
 
 fn main() -> anyhow::Result<()> {
     hint::set_commands(factory::COMMANDS);
+    hint::set_config_variable(settings::DIR_ENV);
     // SAFETY: no thread has started: setting the hint list starts none.
     unsafe { entry::main(run) }
 }
@@ -42,13 +43,16 @@ fn run() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        Command::Template { command } => factory::template::run(
-            &config::config_dir()?,
-            command,
-            &SbxBackend::LOCAL,
-            &mut Local::new(screen::stdout()),
-            &mut Local::new(screen::stderr()),
-        ),
+        Command::Template { command } => {
+            factory::run::check_configs()?;
+            factory::template::run(
+                &config::config_dir()?,
+                command,
+                &SbxBackend::LOCAL,
+                &mut Local::new(screen::stdout()),
+                &mut Local::new(screen::stderr()),
+            )
+        }
     }
 }
 

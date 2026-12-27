@@ -38,12 +38,13 @@ use super::{
     task_run, template_build,
 };
 use crate::backend::{Location, SandboxBackend};
-use crate::config::{GlobalConfig, Placement};
+use crate::config::GlobalConfig;
 use crate::disk;
 use crate::github::{FailedJob, GitHubBackend, Issue, Mergeable, PrState, RunStatus, WorkflowRun};
 use crate::harness::Harness;
 use crate::notify::{self, Notification, Notifier, Shown};
 use crate::run::results::format_timestamp;
+use crate::settings::{Dirs, Placement};
 use crate::slot;
 use crate::task::config::{ShouldFix, TaskConfig};
 use crate::task::finish::check_own_folder;
@@ -837,7 +838,7 @@ enum Halt {
 }
 
 struct Loop<'a> {
-    config_dir: &'a Path,
+    config_dir: &'a Dirs,
     /// The checkout the loop runs from: a queued warm template build warms from it (issue 524).
     repo_root: PathBuf,
     base_dir: PathBuf,
@@ -2431,8 +2432,8 @@ impl Loop<'_> {
     /// base, gates, review) and finishes it as any spec job. One whose file isn't there any more
     /// is left, with a warning naming the command that continues it.
     fn queue_released_spec(&mut self, rec: &Record, warn: &mut dyn Write) -> Result<bool> {
-        let global = GlobalConfig::load(self.config_dir)?;
-        match crate::task::jobs::spec_of(self.config_dir, &global, &rec.id) {
+        GlobalConfig::load(self.config_dir)?;
+        match crate::task::jobs::spec_of(&self.config_dir.settings()?, &rec.id) {
             Some(file) => {
                 // `false` when its job is queued or running already: nothing new to run.
                 return crate::task::jobs::queue_release(&self.base_dir, &rec.id, &file);
@@ -4661,7 +4662,7 @@ fn first_line(text: &str) -> String {
 /// write: the config, the repo, the task folders, then the lock is taken.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     steps: &dyn Steps,
     github: &dyn GitHubBackend,
@@ -4674,10 +4675,10 @@ pub fn run(
 }
 
 /// [`run`], showing the user what needs them through `notifier` (issue 530, decision 311) unless
-/// `config.toml` sets `[notify] toasts = false`. Only `main` passes the real one.
+/// lathe's config sets `[notify] toasts = false`. Only `main` passes the real one.
 #[allow(clippy::too_many_arguments)]
 pub fn run_notifying(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     steps: &dyn Steps,
     github: &dyn GitHubBackend,
@@ -4702,7 +4703,7 @@ pub fn run_notifying(
 
 #[allow(clippy::too_many_arguments)]
 fn run_loop(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     steps: &dyn Steps,
     github: &dyn GitHubBackend,
@@ -4724,20 +4725,21 @@ fn run_loop(
     }
     let task_config = TaskConfig::load(&opts.repo_root)?;
     let global = GlobalConfig::load(config_dir)?;
-    check::needs_cloud_slots(&global)?;
+    let lathe = config_dir.settings()?;
+    check::needs_cloud_slots(&global, &lathe)?;
     let cloud_only = global.cloud_only();
     let default_location = pipeline::location_here(&global, None, &task_config)?;
     let roles = task_config.clone();
     let settings = task_config.task_loop;
     // Several children at once only with `cloud_slots` set (decision 321(5)); the local ones as
     // `sandbox_slots` allows, one when it is unset.
-    let slots = global.resources.cloud_slots.map(|cloud| parallel::Slots {
+    let slots = lathe.cloud_slots.map(|cloud| parallel::Slots {
         local: global.resources.sandbox_slots.unwrap_or(1),
         cloud,
-        placement: global.resources.placement,
+        placement: lathe.placement,
     });
-    let notifier = notifier.filter(|_| global.notify.toasts);
-    let cloud_slots = global.resources.cloud_slots;
+    let notifier = notifier.filter(|_| lathe.notify.toasts);
+    let cloud_slots = lathe.cloud_slots;
     let base_dir = global.base_dir;
     let repo = resolve_repo(opts.repo.as_deref(), &opts.repo_root)?;
     // As `task rm --merged` refuses it (decision 195): every task folder is read through it.
@@ -5539,7 +5541,7 @@ fn idle_note(
 /// The real phases: the `task` commands themselves, each teeing its output into its task's
 /// `run.log` as when run by hand.
 pub struct TaskSteps<'a> {
-    pub config_dir: &'a Path,
+    pub config_dir: &'a Dirs,
     pub repo_root: PathBuf,
     pub repo: Option<String>,
     pub backend: &'a dyn SandboxBackend,
@@ -5892,6 +5894,9 @@ impl TaskSteps<'_> {
     ) -> std::result::Result<Prepared, PhaseEnd> {
         let here = |e: anyhow::Error| PhaseEnd::Outcome(outcome::Outcome::of(&Err(e), ""));
         let base_dir = GlobalConfig::load(self.config_dir).map_err(here)?.base_dir;
+        // A child would stop at its start check, writing no outcome, so a config of lathe's
+        // that broke ends the phase here, as sbxm's does.
+        self.config_dir.settings().map_err(here)?;
         let dir = record::task_dir(&base_dir, &id);
         // Where a child whose task has no folder writes its outcome.
         let elsewhere = outcome::loop_file(&base_dir, &id);
@@ -5919,6 +5924,12 @@ impl TaskSteps<'_> {
             (
                 "SBXM_CONFIG_DIR".to_owned(),
                 self.config_dir.display().to_string(),
+            ),
+            // Always, also when the loop found both folders by default: a child with only
+            // sbxm's variable is refused.
+            (
+                crate::settings::DIR_ENV.to_owned(),
+                self.config_dir.lathe.display().to_string(),
             ),
             (
                 outcome::LOOP_FILE_ENV.to_owned(),

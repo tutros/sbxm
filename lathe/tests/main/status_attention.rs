@@ -435,6 +435,10 @@ fn the_dashboard_names_a_parked_tasks_checkout_and_config_dir_as_the_run_hints_d
     let output = common::lathe_command()
         .current_dir(&elsewhere)
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .arg("status")
         .assert()
         .success()
@@ -1207,7 +1211,7 @@ fn idle_waits_are_written(cloud_slots: Option<u32>) {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     task_loop::run(
-        &env.config_dir(),
+        env.dirs(),
         &opts,
         &steps,
         &gh,

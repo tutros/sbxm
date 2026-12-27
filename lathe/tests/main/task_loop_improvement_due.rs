@@ -107,7 +107,7 @@ fn fixture() -> Fixture {
     let f = Fixture { env, repo_root };
     fs::create_dir_all(f.specs()).unwrap();
     let value = toml::Value::String(f.specs().to_str().unwrap().to_owned());
-    f.env.set_config(&format!("specs_dir = {value}"));
+    f.env.set_lathe_config(&format!("specs_dir = {value}"));
     f
 }
 
@@ -241,7 +241,7 @@ fn run_loop_between(
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_loop::run_notifying(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &f.opts(),
         &NoSteps,
         gh,
@@ -628,7 +628,7 @@ fn task_loop_improvement_due_a_failed_read_is_tried_again_in_an_hour() {
 #[test]
 fn task_loop_improvement_due_without_specs_dir_queues_nothing_and_says_so() {
     let f = fixture();
-    let config = f.env.config_dir().join("config.toml");
+    let config = f.env.dirs().lathe.join("config.toml");
     let text = fs::read_to_string(&config).unwrap();
     let text: String = text
         .lines()

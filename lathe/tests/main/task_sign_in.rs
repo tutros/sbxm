@@ -131,7 +131,7 @@ struct Out {
 fn go(f: &Fixture, targets: &[Target], backend: &FakeBackend, github: &FakeGitHub) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run_list(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts(f),
         targets,
         None,

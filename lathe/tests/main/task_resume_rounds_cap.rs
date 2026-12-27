@@ -59,7 +59,7 @@ fn stopped(f: &Fixture) {
     let mut prepared = worked_task(f, &first);
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &first,
         probe: &Gone,
@@ -90,7 +90,7 @@ fn resume(f: &Fixture, rounds: u32, backend: &FakeBackend) -> String {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         backend,
         &lathe::github::fake::FakeGitHub::default(),

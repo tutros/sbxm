@@ -425,6 +425,10 @@ fn a_real_run_can_be_shown_right_after_it_finishes() {
 fn cli(env: &Env, args: &[&str]) -> assert_cmd::assert::Assert {
     common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(args)
         .assert()
 }

@@ -140,7 +140,7 @@ fn start_spec(
     let spec = common::task_fixture::spec_file(f, "Build a thing.\n");
     let mut out = Vec::new();
     let result = lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &spec_options(f, spec, location),
         backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -527,7 +527,7 @@ fn a_template_profile_is_built_from_its_kits_with_one_line_in_the_cloud() {
     let mut warn = Vec::new();
 
     lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &spec_options(&f, spec, Some(Location::Cloud)),
         &backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -610,7 +610,7 @@ fn a_cloud_start_that_fails_before_or_at_its_create_removes_no_sandbox() {
     let missing = f.env.tmp.path().join("no-such-repo");
     options.clone_source = Some(missing.to_string_lossy().into_owned());
     let result = lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options,
         &backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -744,7 +744,7 @@ fn a_worker_harness_whose_provider_has_no_cloud_login_is_refused() {
     options.worker_harness = Some(sbxm::harness::Harness::Antigravity);
 
     let result = lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options,
         &backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -798,7 +798,7 @@ fn a_codex_task_whose_profile_names_anthropic_needs_that_login_in_the_cloud_too(
         let mut options = spec_options(&f, spec, Some(Location::Cloud));
         options.worker_harness = Some(sbxm::harness::Harness::Codex);
         let result = lathe::commands::task_start::run_spec(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &options,
             backend,
             &lathe::github::fake::FakeGitHub::default(),
@@ -841,7 +841,7 @@ fn too_little_free_disk_refuses_a_local_start_but_not_a_cloud_one() {
             ..common::low_disk(&f.env)
         };
         let result = lathe::commands::task_start::run_spec(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &options,
             &backend,
             &lathe::github::fake::FakeGitHub::default(),
@@ -893,7 +893,7 @@ fn start_cloud_with_secrets(
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let waits = std::sync::Mutex::new(Vec::new());
     let result = lathe::commands::task_start::run_spec_with_seams(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &spec_options(f, spec, Some(Location::Cloud)),
         backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -1713,7 +1713,7 @@ fn a_malformed_or_misplaced_scoped_secret_is_refused_before_anything() {
     let backend = cloud_ready();
     let spec = common::task_fixture::spec_file(&f, "Build a thing.\n");
     let result = lathe::commands::task_start::run_spec_with_seams(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &spec_options(&f, spec, Some(Location::Local)),
         &backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -1743,7 +1743,7 @@ fn task_run_issue_local_overrides_a_cloud_config_for_the_start_too() {
     let backend = sbxm::backend::FakeBackend::with_secrets(&["anthropic", "openai"]);
     let github = lathe::github::fake::FakeGitHub::default();
     let result = task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,
@@ -2363,7 +2363,7 @@ fn a_strict_cloud_codex_worker_keeps_the_openai_hosts() {
 
     // The fake's worker leaves nothing to collect, so the start fails after the check passed.
     let _ = lathe::commands::task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options,
         &backend,
         &lathe::github::fake::FakeGitHub::default(),

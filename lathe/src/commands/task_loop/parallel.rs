@@ -35,8 +35,8 @@ use super::{
     wait_idle,
 };
 use crate::backend::Location;
-use crate::config::Placement;
 use crate::harness::Harness;
+use crate::settings::Placement;
 use crate::task::outcome;
 use crate::task::queue::{self, Outcome, READY_LABEL, Report, Skipped};
 use crate::task::record::{Process, Stage};

@@ -117,7 +117,7 @@ struct Out {
 fn start(f: &Fixture, backend: &FakeBackend, github: &FakeGitHub) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_start::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &start_options(f),
         backend,
         github,
@@ -199,7 +199,7 @@ fn a_run_by_hand_takes_the_label_off_too() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &b,
@@ -289,16 +289,7 @@ fn a_spec_task_makes_no_label_call() {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
-    task_start::run_spec(
-        &f.env.config_dir(),
-        &opts,
-        &b,
-        &gh,
-        &Probe,
-        &mut out,
-        &mut warn,
-    )
-    .unwrap();
+    task_start::run_spec(f.env.dirs(), &opts, &b, &gh, &Probe, &mut out, &mut warn).unwrap();
 
     assert_eq!(removals(&gh), 0, "{:?}", gh.calls());
 }
@@ -356,7 +347,7 @@ fn a_cloud_start_whose_warm_up_fails_still_takes_the_label_off() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = task_start::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &b,
         gh.as_ref(),
@@ -400,7 +391,7 @@ fn a_start_refused_before_its_record_keeps_the_label() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = task_start::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &b,
         gh.as_ref(),

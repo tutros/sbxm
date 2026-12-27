@@ -103,7 +103,7 @@ fn go(
 ) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         restart,
         backend,
@@ -297,7 +297,7 @@ fn a_host_gate_that_cannot_start_stops_before_any_reviewer() {
 
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(&f),
         None,
         &b,
@@ -660,7 +660,7 @@ fn restart_combined_failure_names_the_preparation_restore_folder_and_output_fail
     let mut warn = common::AlwaysFails;
 
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(&f),
         Some(&Restart {
             confirm: &Yes,
@@ -871,7 +871,7 @@ fn a_cloud_task_run_takes_no_slot_while_the_slot_is_full() {
     opts.disk = common::slot::full(&f.env, true);
 
     let result = lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &b,

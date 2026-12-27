@@ -57,10 +57,19 @@ fn frame(test: &TestEnv, env: &Env) -> String {
 fn the_real_env_reads_the_setting() {
     let test = TestEnv::new();
     let unset = GlobalConfig::load(&test.config_dir()).unwrap();
-    assert!(Env::real(&unset).slots.is_none());
+    assert!(
+        Env::real(&unset, &test.dirs().settings().unwrap())
+            .slots
+            .is_none()
+    );
     common::slot::set_slots(&test, 2);
     let set = GlobalConfig::load(&test.config_dir()).unwrap();
-    assert_eq!(Env::real(&set).slots.map(|(n, _)| n), Some(2));
+    assert_eq!(
+        Env::real(&set, &test.dirs().settings().unwrap())
+            .slots
+            .map(|(n, _)| n),
+        Some(2)
+    );
 }
 
 #[test]

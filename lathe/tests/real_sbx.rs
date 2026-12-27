@@ -793,7 +793,7 @@ fn run_kits_validate_against_real_sbx() {
 /// removed when the test ends, sandboxes included.
 struct RealTask {
     base_dir: PathBuf,
-    config_dir: PathBuf,
+    config_dir: lathe::settings::Dirs,
     target: PathBuf,
     origin: PathBuf,
     github: lathe::github::fake::FakeGitHub,
@@ -898,7 +898,16 @@ fn real_task_world(
         });
     RealTask {
         base_dir,
-        config_dir,
+        config_dir: {
+            // Lathe's own config, empty: every key is optional (issue 812).
+            let lathe = config_dir.join("lathe");
+            std::fs::create_dir_all(&lathe).unwrap();
+            std::fs::write(lathe.join("config.toml"), "").unwrap();
+            lathe::settings::Dirs {
+                sbxm: config_dir,
+                lathe,
+            }
+        },
         target,
         origin,
         github,

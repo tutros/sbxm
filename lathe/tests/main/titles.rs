@@ -717,7 +717,7 @@ mod looped {
         let stop = || clock.get() > START;
         let (mut out, mut warn) = (Vec::new(), Vec::new());
         task_loop::run(
-            &env.config_dir(),
+            env.dirs(),
             &Options {
                 repo_root: repo_root.clone(),
                 issues: Vec::new(),

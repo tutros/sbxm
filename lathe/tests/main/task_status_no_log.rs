@@ -41,6 +41,10 @@ fn working(base: &Path, number: u32) -> PathBuf {
 fn sbxm(env: &Env, args: &[&str]) -> std::process::Output {
     common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .current_dir(env.tmp.path())
         .args(args)
         .output()
