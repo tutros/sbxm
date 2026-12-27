@@ -103,6 +103,23 @@ fn every_key_is_read_from_the_file() {
 }
 
 #[test]
+fn one_review_slot_key_leaves_the_others_at_their_defaults() {
+    let settings = load("[review_slots]\nopenai = 2\n").unwrap();
+    assert_eq!(
+        Provider::ALL.map(|p| settings.review_slots.get(p)),
+        [2, 1, 3]
+    );
+}
+
+#[test]
+fn an_unknown_placement_is_refused_naming_the_two_values() {
+    let err = refusal("placement = \"fastest\"\n");
+    for word in ["fastest", "local-first", "cloud-first", "config.toml"] {
+        assert!(err.contains(word), "{word}: {err}");
+    }
+}
+
+#[test]
 fn zero_cloud_slots_is_refused_naming_the_file_and_the_flat_key() {
     let err = refusal("cloud_slots = 0\n");
     assert!(err.contains("cloud_slots = 0 in "), "{err}");

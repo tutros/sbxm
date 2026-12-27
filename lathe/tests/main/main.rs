@@ -14,6 +14,7 @@ mod cloud_slot_status;
 mod deferred_refusals;
 mod doctor;
 mod doctor_command;
+mod doctor_settings;
 mod doctor_task;
 mod eval_cosine;
 mod eval_jev;
