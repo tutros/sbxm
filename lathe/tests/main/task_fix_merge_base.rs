@@ -335,8 +335,8 @@ fn every_worker_prompt_keeps_new_tests_and_decisions_out_of_shared_ends() {
             assert!(text.contains(part), "{role:?}: {part}");
         }
     }
-    let skill =
-        include_str!("../../../.claude/skills/sdlc-issue-flow/SKILL.md").replace("\r\n", "\n");
+    let skill = common::repo_root().join(".claude/skills/sdlc-issue-flow/SKILL.md");
+    let skill = fs::read_to_string(skill).unwrap().replace("\r\n", "\n");
     for part in [
         "Decision 292: reserve the number of any decision the issue adds now",
         "never appended at the end of a shared\n  test file",
