@@ -128,3 +128,46 @@ fn sandbox_slots_stays() {
 
     assert_eq!(config.resources.sandbox_slots, Some(2));
 }
+
+/// `[resources]` could be written as an array, in the order of the fields it had: cpus, memory,
+/// sandbox_slots, cloud_slots, placement, review_slots. The last three moved, so an array that
+/// reaches them is refused like the keys are, never loaded without them.
+#[test]
+fn a_resources_array_that_reaches_the_moved_entries_is_refused() {
+    let moved = [
+        ("[resources] cloud_slots", "cloud_slots"),
+        ("[resources] placement", "placement"),
+        ("[resources.review_slots]", "[review_slots]"),
+    ];
+    let entries = [
+        "4",
+        "\"8g\"",
+        "1",
+        "2",
+        "\"local-first\"",
+        "{ openai = 4, google = 5, anthropic = 6 }",
+    ];
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("config.toml");
+    for length in 3..=6 {
+        let array = entries[..length].join(", ");
+        std::fs::write(
+            &path,
+            format!("base_dir = \"base\"\nresources = [{array}]\n"),
+        )
+        .unwrap();
+
+        let loaded = GlobalConfig::load(tmp.path());
+
+        if length == 3 {
+            assert_eq!(loaded.unwrap().resources.sandbox_slots, Some(1));
+            continue;
+        }
+        let err = format!("{:#}", loaded.unwrap_err());
+        let (present, absent) = moved.split_at(length - 3);
+        assert_moved(&err, &path.display().to_string(), present);
+        for (old, _) in absent {
+            assert!(!err.contains(old), "{length}: {err}");
+        }
+    }
+}

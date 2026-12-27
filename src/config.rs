@@ -195,12 +195,30 @@ const MOVED: [(Option<&str>, &str, &str, &str); 5] = [
     ),
 ];
 
+/// The entries of a `resources` written as an array, in the order of the fields it had before
+/// the moves.
+const RESOURCES_ARRAY: [&str; 6] = [
+    "cpus",
+    "memory",
+    "sandbox_slots",
+    "cloud_slots",
+    "placement",
+    "review_slots",
+];
+
 /// Refuses every moved setting in one message, whatever its value, so the user edits once. A
 /// text that isn't TOML is left to the parser to report.
 fn refuse_moved_keys(text: &str, path: &Path) -> Result<()> {
-    let Ok(table) = toml::from_str::<toml::Table>(text) else {
+    let Ok(mut table) = toml::from_str::<toml::Table>(text) else {
         return Ok(());
     };
+    // An array loads too, ignoring what follows the fields there are now, so it is read by
+    // position as the table it stands for.
+    if let Some(toml::Value::Array(entries)) = table.get("resources") {
+        let named = RESOURCES_ARRAY.map(str::to_owned).into_iter();
+        let resources = named.zip(entries.iter().cloned()).collect();
+        table.insert("resources".to_owned(), toml::Value::Table(resources));
+    }
     let found: Vec<String> = MOVED
         .iter()
         .filter(|(section, key, ..)| {
