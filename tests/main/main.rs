@@ -17,6 +17,7 @@ mod cloud_only;
 mod cloud_slot;
 mod cloud_slot_config;
 mod config_hash;
+mod config_hash_pin;
 mod config_init;
 mod config_profiles_dir;
 mod config_show;
