@@ -21,7 +21,7 @@ const NO_TURN_COMPLETED: &str = "no turn.completed event in the output";
 /// Whether a command run under `timeout -v` was stopped by it. 137 is also
 /// what an OOM kill returns, so the exit code alone can't say "timeout":
 /// `timeout -v` announces the signals it sends on stderr.
-pub(crate) fn hit_timeout(exit_code: Option<i32>, stderr: &str) -> bool {
+pub fn hit_timeout(exit_code: Option<i32>, stderr: &str) -> bool {
     matches!(exit_code, Some(124 | 137)) && timeout_lines(stderr)
 }
 

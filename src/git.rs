@@ -67,7 +67,7 @@ const NO_MAINTENANCE: [&str; 4] = ["-c", "maintenance.auto=false", "-c", "gc.aut
 /// `git <args>` with a hardened environment. `git_dir` and `work_tree` are
 /// passed as `--git-dir`/`--work-tree` when given; `cwd` is where it runs.
 /// Retries when git is refused access to a file (see [`retry`]).
-pub(crate) fn output(
+pub fn output(
     cwd: &Path,
     git_dir: Option<&Path>,
     work_tree: Option<&Path>,
@@ -156,7 +156,7 @@ fn is_git_variable(name: &OsStr) -> bool {
 
 /// Like [`output`], but a non-zero exit is an error carrying git's message,
 /// and the result is stdout as text.
-pub(crate) fn run(
+pub fn run(
     cwd: &Path,
     git_dir: Option<&Path>,
     work_tree: Option<&Path>,
@@ -208,7 +208,7 @@ fn failure_message(args: &[&str], out: &Output) -> String {
 /// that isn't valid UTF-8 even when it is given verbatim from a file (an `encoding` header other
 /// than UTF-8 means the original bytes need not be UTF-8 at all); `hash-object` stores exactly
 /// the bytes it is given.
-pub(crate) fn run_with_stdin(
+pub fn run_with_stdin(
     cwd: &Path,
     git_dir: Option<&Path>,
     work_tree: Option<&Path>,
@@ -226,7 +226,7 @@ pub(crate) fn run_with_stdin(
 /// caller that needs the raw [`Output`] to turn a failure into its own message rather than
 /// git's (`rewrite::move_branch`'s compare-and-swap via `git update-ref --stdin`, issue 244,
 /// expects this to fail sometimes and that is not an error worth git's own wording).
-pub(crate) fn output_with_stdin(
+pub fn output_with_stdin(
     cwd: &Path,
     git_dir: Option<&Path>,
     work_tree: Option<&Path>,
@@ -266,7 +266,7 @@ pub(crate) fn output_with_stdin(
 
 /// What `git cat-file --batch-check` says about one object.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Object {
+pub struct Object {
     /// The full object id the name resolved to (a peeled one for `<rev>^{tree}`).
     pub id: String,
     /// `commit`, `tree`, `blob` or `tag`.
@@ -280,7 +280,7 @@ pub(crate) struct Object {
 /// `rev-parse --verify a b`. The names go in on stdin, one per line, so none can be read as an
 /// option; a name that is empty or holds a line break (it would be read as two names) is refused
 /// before git starts. No names, no git start.
-pub(crate) fn check_objects(
+pub fn check_objects(
     cwd: &Path,
     git_dir: Option<&Path>,
     work_tree: Option<&Path>,
@@ -311,7 +311,7 @@ pub(crate) fn check_objects(
 /// `git cat-file --batch` (issue #444). A name that doesn't resolve fails the call, naming it.
 /// Names are checked and passed as for [`check_objects`]. No names, no git start. Callers that
 /// must bound memory check sizes first with [`check_objects`].
-pub(crate) fn read_objects(
+pub fn read_objects(
     cwd: &Path,
     git_dir: Option<&Path>,
     work_tree: Option<&Path>,
@@ -402,11 +402,7 @@ const USER_GIT_VARIABLES: [&str; 7] = [
 /// `git <args>` for the repo sbxm owns (`repo.git`) and for talking to GitHub, never for a
 /// repository an agent controls: the user's git config and credentials apply, because
 /// cloning, fetching and pushing need them (spec §6). `extra_env` is added last.
-pub(crate) fn user_output(
-    cwd: &Path,
-    args: &[&str],
-    extra_env: &[(&str, &OsStr)],
-) -> Result<Output> {
+pub fn user_output(cwd: &Path, args: &[&str], extra_env: &[(&str, &OsStr)]) -> Result<Output> {
     retry(TRIES, FIRST_DELAY, || {
         let mut cmd = user_command(cwd, args, extra_env, std::env::vars_os());
         output_with_timeout(&mut cmd, USER_GIT_TIMEOUT)
@@ -498,7 +494,7 @@ fn output_with_timeout(cmd: &mut Command, limit: Duration) -> Result<Output> {
 }
 
 /// Like [`user_output`], but a non-zero exit is an error carrying git's message.
-pub(crate) fn user_run(cwd: &Path, args: &[&str]) -> Result<String> {
+pub fn user_run(cwd: &Path, args: &[&str]) -> Result<String> {
     let out = user_output(cwd, args, &[])?;
     if !out.status.success() {
         bail!(

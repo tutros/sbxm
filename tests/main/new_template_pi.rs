@@ -81,8 +81,8 @@ fn build_pi_template(env: &Env, backend: &FakeBackend, build_profile: &str, prof
             ..Default::default()
         },
         backend,
-        &sbxm::task::record::SystemProbe,
-        &sbxm::task::TemplateTasks,
+        &sbxm::shared::process::SystemProbe,
+        &sbxm::template::UnreadTasks,
         &mut Vec::new(),
         &mut Vec::new(),
     )

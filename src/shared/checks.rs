@@ -83,7 +83,7 @@ pub fn run_checks(
 }
 
 /// `sh -c command` in `workdir` under the in-sandbox `timeout` (decision 114).
-pub(crate) fn timed_exec(workdir: &Path, timeout_secs: u64, command: &str) -> ExecSpec {
+pub fn timed_exec(workdir: &Path, timeout_secs: u64, command: &str) -> ExecSpec {
     ExecSpec {
         workdir: Some(workdir.to_path_buf()),
         argv: [

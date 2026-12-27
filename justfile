@@ -1,6 +1,6 @@
 # Representative sbxm commands. Run `just` to list the recipes.
 # Recipes run sbxm through `cargo run`, so they always use the current code.
-# Run `just install` for a plain `sbxm` command on your PATH.
+# Run `just install` for plain `sbxm` and `lathe` commands on your PATH.
 
 set shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
@@ -70,24 +70,24 @@ demo project="just-demo":
 # ---- Running tasks -----------------------------------------------------------
 
 # Long task runs use a recorded build of sbxm, not `cargo run` (docs/workflow.md): set SBXM_TASK_BIN
-# to it (an .exe or a wrapper script); without it, the `sbxm` on PATH runs. PowerShell reads the
+# to it (an .exe or a wrapper script); without it, the `lathe` on PATH runs. PowerShell reads the
 # variable itself, so a path with a quote or a space in it is never pasted into the command.
 
-# Run `sbxm task loop` over the ready-for-worker issues, from this checkout; extra flags pass through.
+# Run `lathe task loop` over the ready-for-worker issues, from this checkout; extra flags pass through.
 task-loop *flags:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'sbxm' }) task loop {{flags}}
+    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task loop {{flags}}
 
 # Show every task at once, e.g. `just status --watch`.
 status *flags:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'sbxm' }) status {{flags}}
+    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) status {{flags}}
 
 # Print one task's run.log, e.g. `just logs --issue 574` (also `--pr N`, `--spec FILE`).
 logs *flags:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'sbxm' }) task logs {{flags}}
+    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task logs {{flags}}
 
 # Queue a job for the loop, e.g. `just queue run --issue 594` or `just queue spec --file NAME`.
 queue *args:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'sbxm' }) task queue {{args}}
+    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task queue {{args}}
 
 # Register the scheduled task `sbxm task loop`, which runs the loop at logon (decision 310; scripts/loop-trigger.ps1).
 loop-register:
@@ -99,7 +99,7 @@ loop-start:
 
 # Stop the loop: after its current task, or within 5 minutes while it waits.
 loop-stop:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'sbxm' }) task loop --stop
+    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task loop --stop
 
 # Rebuild both warm templates of a profile from this checkout, claude then codex, one at a time.
 templates profile="sbxm-dev":
@@ -133,15 +133,15 @@ check:
 
 # Run the tests against the real sbx (needs `sbx login` and a base dir not on C:).
 real-test base_dir='H:\sbxm-it':
-    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --test real_sbx -- --ignored
+    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --workspace --no-fail-fast --test real_sbx -- --ignored
 
 # Run the real sbx tests on one thread, for slow machines where the parallel run clashes (issue 775).
 real-test-serial base_dir='H:\sbxm-it':
-    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --test real_sbx -- --ignored --test-threads=1
+    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --workspace --no-fail-fast --test real_sbx -- --ignored --test-threads=1
 
-# Run the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see tests/real_sbx_cloud.rs).
+# Run the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see tests/real_sbx_cloud.rs and lathe/tests/real_sbx_cloud.rs).
 real-test-cloud base_dir='H:\sbxm-it':
-    $env:SBXM_REAL_CLOUD = '1'; $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --test real_sbx_cloud -- --ignored
+    $env:SBXM_REAL_CLOUD = '1'; $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --workspace --no-fail-fast --test real_sbx_cloud -- --ignored
 
 # Compare the pinned Pi and Antigravity kit tags in src/harness.rs with the newest dated tag on Docker Hub (M2a P8). Changes nothing; re-pinning is a manual step.
 kit-tags:
@@ -151,6 +151,7 @@ kit-tags:
 deploy-profiles:
     ./scripts/deploy-profiles.ps1 -ProfilesDirCommand { cargo run --quiet -- config profiles-dir }
 
-# Install `sbxm` on your PATH from this checkout.
+# Install `sbxm` and `lathe` on your PATH from this checkout.
 install:
     cargo install --path .
+    cargo install --path lathe

@@ -14,7 +14,6 @@ use sbxm::commands::stop;
 use sbxm::confirm::Confirm;
 use sbxm::harness::Harness;
 use sbxm::project;
-use sbxm::task::record::spec_id_for_canonical;
 
 fn running(name: &str) -> SandboxInfo {
     SandboxInfo {
@@ -99,16 +98,6 @@ fn new_refuses_each_reserved_prefix_before_any_sbx_call() {
 }
 
 #[test]
-fn only_the_exact_prefix_is_reserved() {
-    for name in ["tasks", "task", "runner", "my-task", "ready", "template"] {
-        let env = Env::new();
-        let backend = FakeBackend::default();
-        env.run(name, &backend).unwrap();
-        assert_eq!(backend.creates().len(), 1, "{name}");
-    }
-}
-
-#[test]
 fn open_refuses_a_reserved_prefix_before_any_sbx_call() {
     let env = Env::new();
     let backend = FakeBackend::default().failing_list();
@@ -177,40 +166,6 @@ fn rm_stop_and_config_show_still_find_a_project_with_a_reserved_prefix() {
 }
 
 #[test]
-fn spec_ids_of_files_with_a_reserved_prefix_still_work() {
-    for (file, start) in [
-        ("run-eval.md", "spec-run-eval-"),
-        ("task-notes.md", "spec-task-notes-"),
-    ] {
-        let path = std::env::temp_dir().join(file);
-        let (id, _) = spec_id_for_canonical(&path).unwrap();
-        assert!(id.starts_with(start), "{id}");
-    }
-}
-
-// ---- Review of issue 770, round 1 ----
-
-#[test]
-fn a_running_project_named_by_a_bare_reserved_word_is_listed_as_running() {
-    for name in ["task", "run", "ready", "template"] {
-        let env = Env::new();
-        env.run(name, &FakeBackend::default()).unwrap();
-        let sandbox = format!("sbxm-{name}-claude");
-        let backend = FakeBackend::with_sandboxes(vec![running(&sandbox)]);
-
-        let entries = list::entries(&env.config_dir(), &backend).unwrap();
-
-        assert_eq!(entries.len(), 1, "{name}");
-        assert_eq!(entries[0].project, name);
-        assert_eq!(entries[0].problem, None, "{name}");
-        assert!(
-            list::render_json(&entries).contains(r#""status": "running""#),
-            "{name}"
-        );
-    }
-}
-
-#[test]
 fn an_old_project_with_a_reserved_prefix_is_not_listed_with_or_without_its_sandbox() {
     for present in [true, false] {
         let env = old_project("task-legacy");
@@ -248,4 +203,36 @@ fn stop_of_an_unknown_reserved_name_does_not_suggest_new() {
         "{message}"
     );
     assert!(!message.contains("sbxm new"), "{message}");
+}
+
+#[test]
+fn only_the_exact_prefix_is_reserved() {
+    for name in ["tasks", "task", "runner", "my-task", "ready", "template"] {
+        let env = Env::new();
+        let backend = FakeBackend::default();
+        env.run(name, &backend).unwrap();
+        assert_eq!(backend.creates().len(), 1, "{name}");
+    }
+}
+
+// ---- Review of issue 770, round 1 ----
+
+#[test]
+fn a_running_project_named_by_a_bare_reserved_word_is_listed_as_running() {
+    for name in ["task", "run", "ready", "template"] {
+        let env = Env::new();
+        env.run(name, &FakeBackend::default()).unwrap();
+        let sandbox = format!("sbxm-{name}-claude");
+        let backend = FakeBackend::with_sandboxes(vec![running(&sandbox)]);
+
+        let entries = list::entries(&env.config_dir(), &backend).unwrap();
+
+        assert_eq!(entries.len(), 1, "{name}");
+        assert_eq!(entries[0].project, name);
+        assert_eq!(entries[0].problem, None, "{name}");
+        assert!(
+            list::render_json(&entries).contains(r#""status": "running""#),
+            "{name}"
+        );
+    }
 }

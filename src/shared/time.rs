@@ -73,7 +73,7 @@ pub fn date_from_days(days: u64) -> String {
 /// count since 1970-01-01 for a civil `(year, month, day)`, which may be negative for a date
 /// before the epoch. Used to parse a stamp sbxm itself wrote, so it doesn't validate `month`/`day`
 /// ranges beyond what the arithmetic needs.
-pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = year - i64::from(month <= 2);
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let year_of_era = y - era * 400;

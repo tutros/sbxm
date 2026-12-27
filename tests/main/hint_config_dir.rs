@@ -2,16 +2,11 @@
 //! command. A relative value is printed as the effective absolute dir when the block's `cd` goes
 //! elsewhere, and as given when it resolves to the same directory either way.
 
-#[cfg(unix)]
-use crate::common;
-
 use std::ffi::OsString;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::{path::Path, process::Command};
 
-#[cfg(unix)]
-use common::Env;
 use sbxm::hint::{self, Context, Shell};
 
 const HEADER: &str = "to run the commands above as this one ran, first:\n";
@@ -201,76 +196,4 @@ fn the_printed_lines_select_the_same_config_when_the_cd_is_the_working_directory
         Some(Shell::Sh.set_config_dir("./cfg"))
     );
     assert_eq!(run_block(&ctx, &t.repo), "in start\n");
-}
-
-/// The review's reproduction (PR #588, Q-1) through the binary: a task command run with a relative
-/// `SBXM_CONFIG_DIR` away from the task's checkout prints a block whose lines, run as printed,
-/// load the same config (here `config profiles-dir` reads it), not `no config at ../config`.
-#[cfg(unix)]
-#[test]
-fn the_binarys_block_loads_the_same_config_after_its_cd() {
-    use sbxm::task::record::{self, Kind, NewTask, Process};
-    let env = Env::new();
-    let root = std::fs::canonicalize(env.tmp.path()).unwrap();
-    let checkout = root.join("the repo");
-    let here = root.join("elsewhere");
-    std::fs::create_dir_all(&checkout).unwrap();
-    std::fs::create_dir_all(&here).unwrap();
-    let mut task = record::Record::new(
-        &NewTask {
-            kind: Kind::Issue,
-            number: 41,
-            repo: "o/r",
-            title: "t",
-            base: "main",
-            branch: "b",
-            config_hash: "h",
-            id: None,
-        },
-        1_790_000_000,
-        Process::new(777_777, 1_790_000_000),
-    );
-    task.checkout = Some(checkout.to_string_lossy().into_owned());
-    record::write(&record::task_dir(&env.base_dir(), &task.id), &task).unwrap();
-
-    let exe = assert_cmd::cargo::cargo_bin("sbxm");
-    let output = Command::new(&exe)
-        .current_dir(&here)
-        .env("SBXM_CONFIG_DIR", "../config")
-        .args(["task", "gates", "--issue", "41"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    let block = &stderr[stderr.find(HEADER).expect(&stderr)..];
-    assert!(
-        block.contains(&Shell::Sh.cd(&checkout.to_string_lossy())),
-        "{block}"
-    );
-    assert!(
-        block.contains(&Shell::Sh.set_config_dir(&here.join("../config").to_string_lossy())),
-        "{block}"
-    );
-
-    let mut script: String = block
-        .lines()
-        .skip(1)
-        .map(|l| format!("{}\n", l.trim_start()))
-        .collect();
-    script.push_str(&format!(
-        "{} config profiles-dir\n",
-        Shell::Sh.quote(&exe.to_string_lossy())
-    ));
-    let output = Command::new("sh")
-        .arg("-c")
-        .arg(&script)
-        .current_dir(&here)
-        .env_remove("SBXM_CONFIG_DIR")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{script}\n{output:?}");
-    assert_eq!(
-        std::fs::canonicalize(String::from_utf8(output.stdout).unwrap().trim()).unwrap(),
-        std::fs::canonicalize(env.profiles_dir()).unwrap()
-    );
 }

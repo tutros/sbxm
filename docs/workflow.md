@@ -15,9 +15,9 @@ with only warns) and a running Docker Desktop, which builds sbxm's kits on your 
    Linux, `sandbox_state_dir` for the sandbox drive), and a `warn` line is a problem that doesn't fail `doctor` yet
    (the sandbox drive under `min_free_disk`). `doctor` also creates the `sbxm` buildx builder when it's missing.
 4. Store the provider secrets in `sbx` (`sbx secret ls`): `anthropic` for Claude, `openai` for Codex (also the default
-   reviewer for a Claude worker), `google` for Antigravity. For `sbxm task`, run `gh auth setup-git` once.
+   reviewer for a Claude worker), `google` for Antigravity. For `lathe task`, run `gh auth setup-git` once.
    For interactive Antigravity you can sign in inside the sandbox instead: `antigravity_auth = "login"` in
-   `config.toml` (see "Antigravity, interactive" below); `sbxm run` and `sbxm task` still need `google`, and
+   `config.toml` (see "Antigravity, interactive" below); `lathe run` and `lathe task` still need `google`, and
    login mode refuses while `google` is stored globally, since `sbx` would inject it into the sandbox anyway.
 5. `just deploy-profiles` copies the repo's `profiles/*` into the folder `sbxm config profiles-dir` reports. It replaces
    whole profiles, so deploy from an up-to-date `main`: a profile change that is still on an open PR is lost if you
@@ -44,7 +44,7 @@ is at most 24 hours. README, *Kits and the cloud*, has the details.
   sandbox_slots = 0 in <path>`). `list`, `stop`, `rm` and `task rm` keep working.
 - `template build`, `template ls` and `template rm` are refused whatever the slot count, with another message:
   templates are not on `sbx` 0.55 yet (#752).
-- `task loop` refuses to start without `cloud_slots`, and skips `run-local` issues (`sbxm status` says why).
+- `task loop` refuses to start without `cloud_slots`, and skips `run-local` issues (`lathe status` says why).
 - `doctor` checks each profile's `secrets.services` against the cloud's global secrets.
 
 README, *The sandbox slots*, has every detail.
@@ -77,7 +77,7 @@ sbxm open demo --harness antigravity    # later: the same sandbox, still signed 
 With `antigravity_auth = "login"` the sign-in lives inside the sandbox, and `agy` refreshes its own token: sbxm stores
 none (decision 281). It lasts as long as the sandbox, across `open`, `stop` and `open`; a fresh `new` or an
 `open --rebuild` makes a new sandbox and needs a fresh sign-in. With the default `"api-key"`, `new`/`open` need the
-`google` secret and `agy` uses it as an API key instead. `sbxm run` and `sbxm task` always need `google`: their
+`google` secret and `agy` uses it as an API key instead. `lathe run` and `lathe task` always need `google`: their
 sandboxes are throwaway and unattended, so nobody can sign in to them. The `mcp-gateway` workaround of issue 287 runs
 only before headless runs; an interactive attach starts `agy` as the kit leaves it.
 
@@ -94,13 +94,14 @@ lathe template rm sbxm-dev              # refused while a sandbox or task uses i
 
 `sbxm template build|ls|rm` do the same without `--warm`, but `sbxm` reads no task record: `ls` doesn't count the
 tasks, and while there is any task `rm` refuses and `build` keeps the previous template (README, *Templates*).
-`cargo install --path lathe` installs `lathe`.
+`cargo install --path lathe` installs `lathe`, which also runs tasks and comparisons (`lathe task`, `lathe run`,
+`lathe status`; the `sbxm` commands of those names only say they moved).
 
 A profile opts in with `[template]` (README, *Templates*). From then on every sandbox of that profile — `new`, `open`,
-every `sbxm task` sandbox, `sbxm run`'s contestants and judge — starts from the template and gets only
+every `lathe task` sandbox, `lathe run`'s contestants and judge — starts from the template and gets only
 `[template].allow`. When the template is stale or missing, a `strict` profile refuses and names the command to run.
 One case needs no command (decision 290): when `main`'s lock files changed since a strict warm template was built, the
-first `sbxm task` sandbox that needs it rebuilds it from a clean checkout of `main`'s tip and goes on (about 4.5 min
+first `lathe task` sandbox that needs it rebuilds it from a clean checkout of `main`'s tip and goes on (about 4.5 min
 per harness), and a second task needing it meanwhile waits for that build. A task whose own branch changes the lock
 files stops instead, with a "Needs a decision" hand-back (decision 291): add the crate to `main` in a small PR of its
 own, merge it, then resume the task. A non-strict profile warns and installs as before. `sbxm doctor` lists the templates and warns about stale ones, missing images and templates
@@ -109,10 +110,10 @@ over 14 days old (the agent inside is frozen at the version it was saved with; r
 ## Use case 2: compare agents on one task
 
 ```
-sbxm run init run.toml               # starter run-config: Claude against Codex
-sbxm run run.toml                    # one throwaway sandbox per contestant and repeat
-sbxm run show <run-id> [--diff]      # read a saved run
-sbxm run review <run-id> [--submit]  # score it yourself under blind labels, then save the scores
+lathe run init run.toml               # starter run-config: Claude against Codex
+lathe run run.toml                    # one throwaway sandbox per contestant and repeat
+lathe run show <run-id> [--diff]      # read a saved run
+lathe run review <run-id> [--submit]  # score it yourself under blind labels, then save the scores
 ```
 
 Each contestant (harness, model, optional profile) gets a fresh copy of an optional seed folder. The answer, the diff
@@ -121,33 +122,33 @@ executable checks (`[[eval.checks]]`, exit 0 passes), an LLM judge with a rubric
 cosine similarity between text answers (`[eval.cosine]`, which loads the model from local files named by `model_dir`;
 decision 166). A ranking is computed in code from the judge's scores.
 
-## Use case 3: GitHub issues to pull requests (`sbxm task`)
+## Use case 3: GitHub issues to pull requests (`lathe task`)
 
 ```
-sbxm task init                         # writes sbxm-task.toml: worker, reviewer, profile, gates
-sbxm task ready-check --issue 63       # is the issue ready for a worker? one line per rule; exit 1 on a fail
-sbxm task ready-check --issue 63 --judge   # then a model's advice in a model-only sandbox, with its cost
-sbxm task start --issue 63             # worker in its own sandbox; commits collected; gates run
-sbxm task status                       # stage, status, commits ahead, result/review present
-sbxm status --watch                    # a live dashboard over every task (decision 171, part 4 of 6):
+lathe task init                         # writes sbxm-task.toml: worker, reviewer, profile, gates
+lathe task ready-check --issue 63       # is the issue ready for a worker? one line per rule; exit 1 on a fail
+lathe task ready-check --issue 63 --judge   # then a model's advice in a model-only sandbox, with its cost
+lathe task start --issue 63             # worker in its own sandbox; commits collected; gates run
+lathe task status                       # stage, status, commits ahead, result/review present
+lathe status --watch                    # a live dashboard over every task (decision 171, part 4 of 6):
                                        # stage, status, time (in stage, or the total once ended), commits ahead, must-fix findings
                                        # left, PR link, last run.log line; redraws every 2s on a terminal
-sbxm task review --issue 63            # gates, independent review, fix rounds up to [worker] fix_rounds
-sbxm task finish --issue 63            # push the branch and open the PR ("Fixes #63"), and post the
+lathe task review --issue 63            # gates, independent review, fix rounds up to [worker] fix_rounds
+lathe task finish --issue 63            # push the branch and open the PR ("Fixes #63"), and post the
                                        # in-task review on it as its review; for an issue of an open
                                        # PR: push to that PR's branch and comment on the PR
-sbxm task review --pr 69               # independent review of any PR of this repo, posted as a comment
+lathe task review --pr 69               # independent review of any PR of this repo, posted as a comment
                                        # (refused for a head the in-task review covered; --force)
-sbxm task file-findings --pr 69        # dry run; add --create to file the findings as issues
-sbxm task rm --issue 63                # after the merge: sandboxes, clones and record (asks first)
-sbxm task rm --merged --dry-run        # list every task whose PR (or spec branch) is merged
-sbxm task rm --merged                  # ...then remove them all in one go, archiving first
-sbxm task run --issue 63               # start and review in one go; stops before finish
-sbxm task run --spec idea.md           # the same for a spec task; no GitHub call anywhere
-sbxm task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one after another
+lathe task file-findings --pr 69        # dry run; add --create to file the findings as issues
+lathe task rm --issue 63                # after the merge: sandboxes, clones and record (asks first)
+lathe task rm --merged --dry-run        # list every task whose PR (or spec branch) is merged
+lathe task rm --merged                  # ...then remove them all in one go, archiving first
+lathe task run --issue 63               # start and review in one go; stops before finish
+lathe task run --spec idea.md           # the same for a spec task; no GitHub call anywhere
+lathe task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one after another
 ```
 
-- **Ready for a worker (issue 725):** `sbxm task ready-check --issue N` checks an issue against the readiness rules
+- **Ready for a worker (issue 725):** `lathe task ready-check --issue N` checks an issue against the readiness rules
   before you label it `ready-for-worker`, and the loop checks them again before it starts the issue. They fail an
   issue without exactly one `size:*` label and a `**Size:**` line naming the same size, without a `**Depends on:**`
   line (`none`, or `#N` numbers then any text), with an empty `**Real check:**` line, with something left open (an
@@ -157,7 +158,7 @@ sbxm task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one aft
   paths, and on the PRs merged since the label was added that changed a path the body names (decision 295: re-check
   the issue against them). `task loop` and `task loop --check` pass over an issue that fails a rule with the rule's
   reason, and say its warns without holding it back; `--json` gives the verdicts as one object.
-- **A model's advice (issue 726, decision 331(2)):** `sbxm task ready-check --issue N --judge` runs the rules, then
+- **A model's advice (issue 726, decision 331(2)):** `lathe task ready-check --issue N --judge` runs the rules, then
   one model call on what code can't judge: points left open in the prose (each quoted), whether the issue needs
   boundary cases (decision 244) and which, the acceptance list against the answers, a proposed `**Files:**` line, and
   whether the size fits. The issue body, the default branch's paths and the open PRs' changed files are read on the
@@ -174,9 +175,9 @@ sbxm task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one aft
   failed or interrupted task from its stage, keeping its clone and commits.
 - **Trust boundary:** the worker has no GitHub access and the host never runs git inside an agent's folder. Commits are
   collected through a verified `git bundle` into a host-owned repo, onto a separate ref for the agent's own,
-  unrewritten commits; before gates, review or finish see them, `sbxm` rewrites every one of those commits onto the
+  unrewritten commits; before gates, review or finish see them, `lathe` rewrites every one of those commits onto the
   delivered branch with any closing reference or mention neutralised, rebuilding them unsigned; a commit over 1 MiB
-  (header plus message) is refused instead (decision 198). Only `sbxm` pushes.
+  (header plus message) is refused instead (decision 198). Only `lathe` pushes.
 - **Independence:** a worker never reviews its own change; the reviewer's harness differs from the worker's by default.
 - **Limits to know:**
   - A `ready` task cannot be reviewed again with `task review --issue`; one that stopped (`stopped` in `task.json`)
@@ -187,7 +188,7 @@ sbxm task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one aft
     runs `task review --pr N` again, which reviews the new head in place, keeping the earlier rounds (decision 190;
     an unchanged head with its `sbxm/review` status is refused unless `--force`; issue 586).
   - **A stuck PR task recovers with `task review --pr N` itself (decision 282, issue 379):** after a failed
-    preparation, or gates or a review whose `sbxm` process is gone, it keeps the task folder, fetches the PR's head
+    preparation, or gates or a review whose `lathe` process is gone, it keeps the task folder, fetches the PR's head
     again (making `repo.git` again if needed), removes the reviewer sandbox and clone the interrupted run left, and
     runs the gates and the reviewer as the next round, every earlier `review-<n>.md` kept. A review that completed
     but was never recorded `ready` runs the reviewer again. No `task rm --pr N` first; while the process that
@@ -241,7 +242,7 @@ sbxm task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one aft
   - **An issue can name a real check its PR needs (issue 547, decision 273):** a line `**Real check:** <what to
     run; what counts as a pass>` in the issue body (at the start of a line, outside a code fence; `none` in any case
     means none) keeps `task loop` from arming the PR, at any risk, until the PR's head has the status
-    `sbxm/real-check` = `success`. Run the check, then `sbxm task real-check --pr N --pass "<note>"` (or `--fail`);
+    `sbxm/real-check` = `success`. Run the check, then `lathe task real-check --pr N --pass "<note>"` (or `--fail`);
     a later push moves the head, so run and post it again. Until the loop re-checks waiting PRs (#550), merge by hand
     after the check.
   - **The issue gets a summary of the in-task rounds (issue 430):** `task finish` posts one comment on the issue
@@ -344,12 +345,12 @@ sbxm task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one aft
   `repo.git`, the worker merges it in its sandbox from `.sbxm-task/base.bundle` (`prompts/merge-base.md`; a
   conflict resolved keeping both sides, as `task fix` does), the gates run again, then its one review; a cloud worker
   sandbox gone by then is made again from the saved branch, as `task resume` makes it. A merge the worker hands back
-  stops the task `held`/`failed` for you: merge in the worker's clone, then `sbxm task resume --issue N`. A task run
+  stops the task `held`/`failed` for you: merge in the worker's clone, then `lathe task resume --issue N`. A task run
   by hand is never held (decision 296's check stays for it). A queued `spec` job's task is held the same way: its
   job ends `stopped` with the hold's line, and once released the loop queues its spec again
   (`queue/release-<id>.json`, the file found in `specs_dir` by the task's id), whose job resumes it (`task resume
   --spec`) and finishes it, after a restart too; another job of the same spec while the task still waits ends
-  `skipped`, its hold kept. `sbxm status` names a held task's waits under the table
+  `skipped`, its hold kept. `lathe status` names a held task's waits under the table
   (`issue-9 held: waits on #12 (PR, awaits your merge)`), the loop's log row lists each hold among its stops with its
   minutes, and `task facts` has `held (min)` and `hold conflict` for the next retro.
 
@@ -365,22 +366,22 @@ sbxm task run --issue 210 --issue 202 --spec sdlc/specs/x.md   # a list, one aft
   a log-fix leaves the PR awaiting you, said once with a row in the loop's log. One log-fix per PR, ever, counted
   from the task folders (a fix task of the PR whose folder holds `check-log.md`), so a restart doesn't try again. A second failure on `main` writes `<base_dir>\.sbxm\loop-pause.json`
   (the commit, the run, who merged it, when): while it is there the loop still runs tasks and opens PRs, but arms
-  nothing, a resolve's re-arm included, and disarms every loop PR that has auto-merge armed. `sbxm status` shows it in
-  the Loop section. Only you lift it, after looking at `main`: `sbxm task loop --clear-pause` (it says what it
+  nothing, a resolve's re-arm included, and disarms every loop PR that has auto-merge armed. `lathe status` shows it in
+  the Loop section. Only you lift it, after looking at `main`: `lathe task loop --clear-pause` (it says what it
   removed). A pause file that can't be read counts as a pause, with a warning.
 - Medium-risk PRs (decision 316, issue 550): the loop re-checks its unarmed PRs between tasks and arms a clean
   medium one at its veto window's end (two hours from its head's `sbxm/review` success) or at once on a `go`
   label; `hold` keeps it unarmed and disarms it if armed. Each merge of one it armed gets a comment on the open
   `medium-trial` issue; at 10 the loop stops arming medium PRs until the retro decides. For a break the loop
-  can't see (a merged medium PR that needed a fix): `sbxm task loop --pause-medium "PR #N needed a fix"`, which
+  can't see (a merged medium PR that needed a fix): `lathe task loop --pause-medium "PR #N needed a fix"`, which
   stops medium arming only and posts a break comment; `--clear-pause` lifts it with the red-`main` pause.
 
 ### The same tasks in Docker Cloud Sandboxes (milestone 4)
 
 ```
-sbxm task run --spec idea.md --cloud   # this task's sandboxes in the cloud; the task remembers it
-sbxm task review --pr 69 --local       # this review here, whatever [sandbox] location says
-sbxm status                            # the tasks, the running cloud sandboxes and their time left, the local sandboxes
+lathe task run --spec idea.md --cloud   # this task's sandboxes in the cloud; the task remembers it
+lathe task review --pr 69 --local       # this review here, whatever [sandbox] location says
+lathe status                            # the tasks, the running cloud sandboxes and their time left, the local sandboxes
                                        # with their owner (task, run, project or orphan), state and age, the comparison runs,
                                        # the Loop (running or not, its task, the PRs awaiting you, the queue; decision 294),
                                        # then the free space of base_dir's drive and the sandbox state drive (issue 92)
@@ -397,7 +398,7 @@ children. Unless a label pins it, `[resources] placement = "cloud-first"` (issue
 and issue 735) sends the largest queued issue to a free cloud slot and the smallest to the free local slot;
 `placement = "local-first"` is the off switch, each new issue in the first free slot, local first. An issue whose
 place is full keeps its place while the next that fits starts, and either way an issue labeled `priority:high` goes
-before the others (issue 486). `sbxm status` lists each
+before the others (issue 486). `lathe status` lists each
 running child with its slot, and the loop's log row names it (`Slot`). Unset `cloud_slots` to go back to one task
 at a time.
 Tasks on this repo run in the cloud (proven end to end on 2026-11-11, issue #350) with `cloud_shape = "large"` or
@@ -443,7 +444,7 @@ sandbox's own policy, so it runs after `create` and before any agent, and remove
     "CARGO_TARGET_DIR=$HOME/target cargo test",
   ]
   ```
-  `sbxm doctor`, run in a repo whose `sbxm-task.toml` says `location = "cloud"`, warns about each sandbox gate that
+  `lathe doctor`, run in a repo whose `sbxm-task.toml` says `location = "cloud"`, warns about each sandbox gate that
   still names `/tmp`.
 - **How long a cloud sandbox lives (decisions 259, 263).** Each is created with `--ttl` (at most 24 hours, the longest `sbx`
   takes) and `--on-timeout delete`.
@@ -457,12 +458,12 @@ sandbox's own policy, so it runs after `create` and before any agent, and remove
   a later review's fix round makes it again from a bundle of the branch when needed. A reviewer sandbox lives for one
   round, with the reviewer's time limit + 30 minutes. A removal that fails with "temporarily unavailable" is retried
   after 5, 10 and 20 s. The TTL is the backstop for a running sandbox only: a stopped one (as a held task's) never
-  expires and stays until the task is released or removed. `sbxm status` lists what is still running, and `sbxm
+  expires and stays until the task is released or removed. `lathe status` lists what is still running, and `sbxm
   doctor` also lists the stopped `sbxm-` cloud sandboxes, with the `sbx --cloud rm <name>` command for each.
   Every sandbox's lifetime is in `task.json`'s `sandboxes` and in `run.log`, so a retro can add up the hours (read
   them before a plain `task rm`, which deletes them; `task rm --merged` archives them).
 - **A cloud create sbxm never heard return is left to you (decision 268).** A cloud sandbox is a task's own only
-  once its create returned and `task.json` saved its entry. An `sbxm` killed after starting a create (Ctrl-C, a
+  once its create returned and `task.json` saved its entry. A `lathe` killed after starting a create (Ctrl-C, a
   crash, the machine going down) leaves it **ambiguous**: names are deterministic, so sbxm can't tell its own sandbox
   from one another caller made under the same name. `task resume`, `task gates`, `task review` (a fix round too), `task finish`, `task rm`, `--restart` and `task
   rm --merged` all leave that sandbox and the secrets scoped to its name alone, and refuse to delete or archive the
@@ -490,7 +491,7 @@ sandbox's own policy, so it runs after `create` and before any agent, and remove
 
 ## Fix an open PR (or a task's branch) with a worker
 
-`sbxm task fix --pr N` fixes the must-fix findings of your latest sbxm review of PR N in a sandbox, and **merges the
+`lathe task fix --pr N` fixes the must-fix findings of your latest sbxm review of PR N in a sandbox, and **merges the
 base first** (decision 292): open PRs conflict with each other once one merges, and every such conflict so far was
 mechanical (keep both sides whole, or merge a README row word by word). The worker merges `main`, resolves, then the
 gates run (a resolution that breaks a test gets a fix round), the result is pushed as a fast-forward, and the in-task
@@ -500,16 +501,16 @@ the end of a shared test file; the worker prompts and `sdlc-issue-flow` carry bo
 have no rule: they merge word by word. Avoiding tasks whose files overlap an open PR's is not built; its trigger is a
 worker's merge of the base failing its gates twice in one week.
 
-A failed check needs no review: `sbxm task fix --pr N --check-run <run-id>` (decision 300) gives the worker the
+A failed check needs no review: `lathe task fix --pr N --check-run <run-id>` (decision 300) gives the worker the
 failed run's log instead, the last 64 KiB in all split between its failed jobs, as `.sbxm-task/check-log.md`, which
 its prompt names as data, never instructions. The run must be a failed run of the PR's current head (`gh run list
 --repo <repo> --commit <head>` lists them); anything else is refused before a task is made. `task loop` runs it once
 per PR after a second failure.
 
 A `task fix` that was cut off (the host ran low on memory, the runner stopped) leaves its task `fix-N-<head>`
-interrupted (issue 485). `sbxm task resume --pr N` continues the one made for the PR's current head and pushes its
-result as `task fix` would; once the PR has moved on, `sbxm task rm --pr N` removes it (with the review task and
-every other fix task of the PR; one with unpushed commits only with `--force`) and `sbxm task fix --pr N` starts
+interrupted (issue 485). `lathe task resume --pr N` continues the one made for the PR's current head and pushes its
+result as `task fix` would; once the PR has moved on, `lathe task rm --pr N` removes it (with the review task and
+every other fix task of the PR; one with unpushed commits only with `--force`) and `lathe task fix --pr N` starts
 the new head's. No task folder needs deleting by hand.
 
 Without a review to fix (a branch of your own, or a task's), use a spec:
@@ -523,23 +524,23 @@ A worker can fix a PR's review finding from a spec. The branch to fix must be wh
    and `--base` can't find a branch that only exists in your checkout or in a task's `repo.git`.
 3. Write a complete spec file. A worker can't ask or look anything up, so put in it every fact it needs (the finding,
    the files, the expected behavior, the boundary cases, the checks).
-4. `sbxm task run --spec FILE --base <branch>`. Without `--base`, a spec task starts from the checkout's
+4. `lathe task run --spec FILE --base <branch>`. Without `--base`, a spec task starts from the checkout's
    `origin/HEAD` (the default branch), not from the branch you have checked out, and finds nothing to fix.
-5. `sbxm task finish --spec FILE` (the `local` sink keeps the result in the task's `repo.git` and prints the
+5. `lathe task finish --spec FILE` (the `local` sink keeps the result in the task's `repo.git` and prints the
    `git fetch` command; this repo's `pr` sink opens a new PR instead, which is not what this flow wants: set
    `[finish] sink = "local"` in your checkout's `sbxm-task.toml` for it, without committing that).
 6. Fetch the branch from the task's `repo.git` with that command, check the diff, fast-forward the PR branch to it
    and push.
-7. `sbxm task review --pr N` reviews the new head.
+7. `lathe task review --pr N` reviews the new head.
 
 ## Queue a job
 
-To have a long command run without your terminal or a watcher in the agent's session, queue a job with `sbxm task
+To have a long command run without your terminal or a watcher in the agent's session, queue a job with `lathe task
 queue` (issue 529): `run --issue N`, `review --pr N`, `fix --pr N [--check-run ID]`, `rm-merged`, `spec --file NAME`
 or `template <profile> [--harness h] [--warm]` (`template`: not available on `sbx` 0.55 yet, #752; with `--warm` it runs only in `lathe task loop`). It makes the loop's checks at once (below) and refuses with the reason,
 writing nothing, as it does a job of the same kind and target already in `queue/` or `queue/running/`; else it
 writes the file as described next and prints its path. It is one command an allow rule can name. By hand, write a job
-file to `<base_dir>/.sbxm/queue/` and let `sbxm task loop` run it (decision 309): `{"kind": "review", "pr": N}`, `{"kind":
+file to `<base_dir>/.sbxm/queue/` and let `lathe task loop` run it (decision 309): `{"kind": "review", "pr": N}`, `{"kind":
 "fix", "pr": N}` (optionally `"check_run": ID`), `{"kind": "run", "issue": N}`, `{"kind": "rm-merged"}`, `{"kind":
 "spec", "file": "<name>.md"}` (a plain file name in `specs_dir`, set in `config.toml`; finished and armed like an
 issue's task when it ends ready with 0 must-fix, else `stopped` with its next command) or `{"kind": "template",
@@ -550,14 +551,15 @@ file. The loop runs every queued job before its next issue, oldest first, and wr
 not in `specs_dir`, a `template` of a profile without `[template]`, a `review` or `fix` of a PR sbxm didn't open, or a
 `run` of an issue `task loop --check` would skip is refused, running nothing. A job a stopped loop left in
 `queue/running/` is reported `interrupted` with the command that continues its task, and never re-run; queue a new
-file to run it again. With nothing queued and no ready issue a loop without `--wait` stops, so start `sbxm task loop`
+file to run it again. With nothing queued and no ready issue a loop without `--wait` stops, so start `lathe task loop`
 after queuing, or keep one running with the scheduled start below.
 
 ## The loop at logon
 
 `scripts/loop-trigger.ps1` (decision 310, issue 527) keeps a loop running without your terminal or the agent's
-session: a Task Scheduler job at your logon runs `sbxm task loop --wait` in a checkout of its own, through a wrapper of
-the binary you built, and waits for job files and labelled issues.
+session: a Task Scheduler job at your logon runs `lathe task loop --wait` in a checkout of its own, through a wrapper of
+the binary you built, and waits for job files and labelled issues. That binary is `lathe` (the script's `-Sbxm` keeps its
+name): an `sbxm` built since the factory moved says `task` moved and exits 1.
 
 1. Register it once: `./scripts/loop-trigger.ps1 -Register -Checkout H:\sbxm-e2e\loop-checkout -Sbxm
    H:\sbxm-e2e\sbxm.ps1` (again replaces it). Keep the checkout free of local changes: a start refuses one that has
@@ -571,9 +573,9 @@ the binary you built, and waits for job files and labelled issues.
    after it still finds them. The trigger waits for the loop's own process, not its tasks' (issue 676), and the
    loop's output is in files, not a window: `<UTC yyyyMMdd-HHmmss>-loop.out.log` and `...-loop.err.log` in `-LogDir`
    (default `H:\sbxm-e2e\loop-trigger-logs`), whose paths it prints at each start.
-3. Stop it with `sbxm task loop --stop`: it stops after the current task, or within 5 minutes while it waits (5
+3. Stop it with `lathe task loop --stop`: it stops after the current task, or within 5 minutes while it waits (5
    seconds while its next task waits for a sandbox slot, creating nothing), and comes back at the next logon.
-4. Remove it with `./scripts/loop-trigger.ps1 -Unregister`, then `sbxm task loop --stop` for the one running.
+4. Remove it with `./scripts/loop-trigger.ps1 -Unregister`, then `lathe task loop --stop` for the one running.
 5. While it runs you hear from it through toasts (decision 311, issue 530), only when it needs you: a PR awaiting
    your merge (medium or high risk, a draft, or a low risk with checks not run; issue 555), a queued job that
    failed, stopped, was refused or interrupted, a stop that needs you, `main` red pausing auto-merge, a task's
@@ -582,12 +584,12 @@ the binary you built, and waits for job files and labelled issues.
 6. It also tells you when a retro is due (decision 330(4), issue 714): at an idle wait, at most once an hour, it
    counts the PRs merged since the end of the `Window:` line of the newest `sdlc/retros/*-retro.md` on the default
    branch (from the day after, UTC). At 10 or more (or with no retro record) it comments once on the open `loop-log`
-   issue, shows a toast once a day and `sbxm status` shows `retro due: N PRs since <end>`, until a newer retro record
+   issue, shows a toast once a day and `lathe status` shows `retro due: N PRs since <end>`, until a newer retro record
    lands on the default branch. A retro needs you, so the loop only reminds; run it with the `sdlc-retro` skill.
 7. At the same waits it queues an improvement review (decision 330(2) and (3), issue 715) once 20 PRs merged since
    the newest `sdlc/reviews/*-improvement-*.md` on the default branch: a spec job for the area of
    `sdlc/reviews/areas.md` whose newest review is oldest, its spec written to `specs_dir` from
-   `prompts/improvement-review.md` with the run data since that review (`sbxm task facts` and the loop-log rows, at
+   `prompts/improvement-review.md` with the run data since that review (`lathe task facts` and the loop-log rows, at
    most 30 KB). Its findings are should-fix and questions only, at most 10. When its PR merges a toast says
    `Improvement review <slug> merged: sort its N findings`: sort them in a session, filing each or not. Change the
    areas with a docs PR to `areas.md`; the loop needs `specs_dir` set to queue the job.
@@ -610,7 +612,7 @@ the binary you built, and waits for job files and labelled issues.
 
 Work in a sandbox needs no approval of single commands; work an agent session does on the host asks for each one.
 So keep the host side thin: fix review findings with `task resume --rounds N` instead of by hand, and run docs and
-state changes as spec tasks. What has to stay on the host is what calls `sbx` or publishes: the `sbxm task`
+state changes as spec tasks. What has to stay on the host is what calls `sbx` or publishes: the `lathe task`
 commands themselves, pushes, PRs, issues and profile deploys. The repo's `.claude/settings.json` allows these
 commands without a prompt, for the Bash and the PowerShell tool: `gh issue view`, `gh issue list`, `gh pr view`,
 `gh pr list`, `gh pr diff`, `gh pr checks`, `sbx ls` and `sbx template ls`. No `git` command is in the list: `git
@@ -618,7 +620,7 @@ log`, `git diff` and `git show` can write a file with `--output=<file>`, `git st
 a rule cannot exclude an option (Claude Code already runs the read-only forms of `git` in Bash without asking).
 Anything that publishes, deletes, writes or starts a sandbox still asks.
 
-The `sbxm` commands that only report (`status`, `task states`, `task logs`, `task facts`, `list`, `config show`,
+The `sbxm` and `lathe` commands that only report (`status`, `task states`, `task logs`, `task facts`, `list`, `config show`,
 `config profiles-dir`, `run show`) are not in that file (decision 192): a recorded build's file name changes with
 every build and each call sets `SBXM_CONFIG_DIR` first, so a rule would need a wildcard in the middle of the command. Allow them on your own
 machine instead: a small wrapper script at a fixed path that sets the config dir and calls the current recorded
@@ -630,12 +632,12 @@ that look like reports are left out on purpose and keep asking: `doctor`, becaus
 check creates and removes a file in the base dir, its kit check writes and removes kits in the temp dir, and it
 creates the `sbxm` buildx builder when it's missing), and
 `task status` (decision 192 (b), taken while it appended its output to the `run.log` of each task it shows; since
-issue 576 it only reads, and `sbxm status` shows the same tasks).
+issue 576 it only reads, and `lathe status` shows the same tasks).
 
 ## Practical notes
 
 - **Which config and which binary.** `task` commands only see the tasks of the config dir they were started with
-  (`SBXM_CONFIG_DIR`). If you run long jobs, use a recorded build of `sbxm` (commit, `--locked`, hash) rather than
+  (`SBXM_CONFIG_DIR`). If you run long jobs, use a recorded build of `lathe` (commit, `--locked`, hash) rather than
   whatever is on `PATH`, so a result can be traced to the code that produced it.
 - **Disk.** `base_dir` only decides where the *workspace* lives. Each sandbox's own disk (about 20 GB for `/`, plus a
   Docker volume) lives in `sbx`'s state folder on the system drive, and `sbx` has no setting to move it. A debug build
@@ -665,10 +667,10 @@ issue 576 it only reads, and `sbxm status` shows the same tasks).
 - **Templates take disk too.** Each is 1 to 3 GB on the same drive as the sandboxes. A build removes the template it
   replaces unless a sandbox or task still records it (`sbxm` also keeps it while there is any task); `lathe template ls` shows who does.
 - **Tests after a hand fix.** A hand fix on a task's branch was not gated in a sandbox, so run the checks on the
-  host: `cargo fmt --check`, clippy (with `--workspace`), and the tests the change touches (`cargo test --test main <file>::`, plus the unit
+  host: `cargo fmt --check`, clippy (with `--workspace`), and the tests the change touches (`cargo test --workspace --test main <file>::`, plus the unit
   tests of a changed module). Plain `cargo test` or `cargo clippy` skips `lathe/`: add `--workspace`. The full `cargo test --workspace` takes about 12 minutes on Windows; run it when the change is
   Windows-specific (paths, file locks, process handling), when it makes a command fail where it used to succeed (then
   grep every test that calls the command first), or when no sandbox gate will run on the result. The PR review's
   sandbox gates run the full suite on Linux in either case.
-- **Reading logs on Windows.** Files written by `sbxm` are UTF-8 without a BOM. Windows PowerShell 5.1 reads them as
+- **Reading logs on Windows.** Files written by `lathe` are UTF-8 without a BOM. Windows PowerShell 5.1 reads them as
   ANSI (`✓` shows as `âœ“`); use `Get-Content -Encoding utf8` or PowerShell 7.

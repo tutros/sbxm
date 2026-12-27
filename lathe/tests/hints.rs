@@ -6,7 +6,7 @@ use sbxm::hint::{self, Shell};
 
 #[test]
 fn only_the_factorys_commands_are_rewritten() {
-    hint::set_commands(sbxm::factory::COMMANDS);
+    hint::set_commands(lathe::factory::COMMANDS);
     let exe = std::env::current_exe().unwrap();
     let program = Shell::HOST.program(&exe.to_string_lossy());
 

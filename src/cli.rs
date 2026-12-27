@@ -2,10 +2,6 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 
-pub use crate::factory::cli::{
-    FactoryCommand, GateTier, QueueCommand, RunArgs, RunCommand, RunTarget, TaskCommand,
-    location_flag, run_target_order,
-};
 use crate::harness::Harness;
 
 /// Per-project Docker Sandboxes from a shared, versioned config.
@@ -87,9 +83,15 @@ pub enum Command {
     },
     /// Check sbx, the config and the base dir; exits non-zero if any check fails.
     Doctor,
-    /// The factory's commands: `run`, `task` and `status`.
-    #[command(flatten)]
-    Factory(FactoryCommand),
+    /// Moved to lathe: run `lathe task`.
+    #[command(hide = true, disable_help_flag = true)]
+    Task(Moved),
+    /// Moved to lathe: run `lathe run`.
+    #[command(hide = true, disable_help_flag = true)]
+    Run(Moved),
+    /// Moved to lathe: run `lathe status`.
+    #[command(hide = true, disable_help_flag = true)]
+    Status(Moved),
     /// Manage sbxm configuration.
     Config {
         #[command(subcommand)]
@@ -100,6 +102,13 @@ pub enum Command {
         #[command(subcommand)]
         command: TemplateCommand,
     },
+}
+
+/// Whatever followed a command that moved to lathe: taken, so that nothing is refused first.
+#[derive(Debug, clap::Args)]
+pub struct Moved {
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    pub args: Vec<std::ffi::OsString>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -158,55 +167,4 @@ pub enum TemplateCommand {
         #[arg(long, value_enum, default_value_t)]
         harness: Harness,
     },
-}
-
-#[cfg(test)]
-mod run_target_order_tests {
-    use super::{Cli, RunTarget, run_target_order};
-    use clap::{CommandFactory, FromArgMatches};
-    use std::path::PathBuf;
-
-    fn order(args: &[&str]) -> Vec<RunTarget> {
-        let mut argv = vec!["sbxm", "task", "run"];
-        argv.extend_from_slice(args);
-        let matches = Cli::command().try_get_matches_from(argv).unwrap();
-        // The parsed `Cli` isn't used; this only checks that the matches parse the way `main`
-        // expects before reading the order back from them.
-        Cli::from_arg_matches(&matches).unwrap();
-        run_target_order(&matches)
-    }
-
-    /// Decision 193, point 6: run in the order written, whichever flag each one used.
-    #[test]
-    fn issues_then_a_spec_stay_in_that_order() {
-        let got = order(&["--issue", "210", "--issue", "202", "--spec", "x.md"]);
-        assert_eq!(
-            got,
-            vec![
-                RunTarget::Issue(210),
-                RunTarget::Issue(202),
-                RunTarget::Spec(PathBuf::from("x.md")),
-            ]
-        );
-    }
-
-    /// The written order holds even when the flags interleave across kinds, not just when every
-    /// `--issue` is grouped before every `--spec`.
-    #[test]
-    fn interleaved_flags_keep_their_written_order() {
-        let got = order(&["--spec", "a.md", "--issue", "5", "--spec", "b.md"]);
-        assert_eq!(
-            got,
-            vec![
-                RunTarget::Spec(PathBuf::from("a.md")),
-                RunTarget::Issue(5),
-                RunTarget::Spec(PathBuf::from("b.md")),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_single_issue_is_a_one_target_list() {
-        assert_eq!(order(&["--issue", "41"]), vec![RunTarget::Issue(41)]);
-    }
 }

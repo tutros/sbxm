@@ -39,7 +39,7 @@ pub fn read_file_in(workspace: &Path, folder: &str, name: &str, cap: u64) -> Res
 /// nothing about it: the folder must resolve to a real folder inside the workspace (not a link out
 /// of it) and the file must be a plain file, checked on the open handle. `Ok(None)` when the
 /// folder or file doesn't exist.
-pub(crate) fn open_file_in(
+pub fn open_file_in(
     workspace: &Path,
     folder_name: &str,
     name: &str,

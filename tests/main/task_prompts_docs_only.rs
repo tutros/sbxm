@@ -7,24 +7,7 @@
 use std::fs;
 use std::path::Path;
 
-use sbxm::task::config::Prompts;
-use sbxm::task::prompts::{self, Role};
-
 const DOCS_TESTS: &str = "cargo test --test main docs_";
-
-fn worker_prompt() -> String {
-    let template = prompts::template(Role::Worker, &Prompts::default()).unwrap();
-    let values = [
-        ("number", "41"),
-        ("repo", "o/r"),
-        ("branch", "issue-41"),
-        ("base", "main"),
-        ("branch_context", "which started from main."),
-        ("gates_sandbox", "- `cargo test`"),
-        ("closing_line", "Fixes #41."),
-    ];
-    prompts::render(&template.name, &template.text, &values).unwrap()
-}
 
 fn skill() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -57,16 +40,6 @@ fn assert_states_the_docs_only_rule(name: &str, text: &str) {
 }
 
 #[test]
-fn the_worker_prompt_states_the_documentation_only_check() {
-    assert_states_the_docs_only_rule("worker.md", &worker_prompt());
-}
-
-#[test]
 fn the_sdlc_implementation_skill_states_the_same_documentation_only_check() {
     assert_states_the_docs_only_rule("SKILL.md", &skill());
-}
-
-#[test]
-fn the_worker_prompt_still_gives_the_full_gate_list_for_any_other_change() {
-    assert!(worker_prompt().contains("- `cargo test`"));
 }
