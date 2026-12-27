@@ -288,6 +288,34 @@ fn a_run_the_check_would_skip_is_refused_with_its_reason() {
     }
 }
 
+// --- run: the cloud limit of lathe's config (issue 812) ---
+
+#[test]
+fn a_run_cloud_issue_is_queued_only_with_cloud_slots_in_lathes_file() {
+    let f = fixture();
+    let gh = github(
+        vec![ready_open_issue(
+            3,
+            &[READY, "size:S", "run-cloud"],
+            ANSWERED,
+        )],
+        &[],
+    );
+    let job = Job::Run { issue: 3 };
+
+    let e = refused(&f, &job, &gh);
+    assert!(
+        e.contains("run-cloud needs cloud_slots in lathe's config.toml"),
+        "{e}"
+    );
+
+    f.env.set_lathe_config("cloud_slots = 1");
+    let (result, out, _) = f.add(&job, &gh);
+
+    result.expect(&out);
+    assert_eq!(f.names(&f.queue()).len(), 1, "{out}");
+}
+
 // --- review and fix: a PR sbxm opened, still open ---
 
 #[test]

@@ -112,6 +112,20 @@ fn one_review_slot_key_leaves_the_others_at_their_defaults() {
 }
 
 #[test]
+fn each_provider_keeps_both_ends_of_the_review_slot_range() {
+    for (key, provider) in [
+        ("openai", Provider::OpenAi),
+        ("google", Provider::Google),
+        ("anthropic", Provider::Anthropic),
+    ] {
+        for count in [1, u32::MAX] {
+            let settings = load(&format!("[review_slots]\n{key} = {count}\n")).unwrap();
+            assert_eq!(settings.review_slots.get(provider), count, "{key}");
+        }
+    }
+}
+
+#[test]
 fn an_unknown_placement_is_refused_naming_the_two_values() {
     let err = refusal("placement = \"fastest\"\n");
     for word in ["fastest", "local-first", "cloud-first", "config.toml"] {
