@@ -3,8 +3,8 @@
 //! `sbxm-task.toml` too (issue 808).
 
 use clap::{CommandFactory, FromArgMatches};
-use lathe::cli::{Cli, Command};
-use lathe::{factory, task};
+use lathe::cli::{Cli, Command, ConfigCommand};
+use lathe::{factory, settings, task};
 use sbxm::backend::SbxBackend;
 use sbxm::commands::doctor;
 use sbxm::hint::{self, Local};
@@ -22,6 +22,13 @@ fn run() -> anyhow::Result<()> {
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     match cli.command {
         Command::Factory(command) => factory::run::run(command, &matches),
+        Command::Config {
+            command: ConfigCommand::Init,
+        } => {
+            let path = settings::init(&settings::config_dir()?)?;
+            screen::println(&format!("Wrote {}", path.display()));
+            Ok(())
+        }
         Command::Doctor => {
             let host = doctor::Host::real();
             let mut report = doctor::run(&config::config_dir()?, &SbxBackend::LOCAL, &host);

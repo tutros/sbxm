@@ -23,7 +23,12 @@ fn task_states_prints_what_sbxm_prints() {
 #[test]
 fn commands_lathe_lacks_are_unknown() {
     let tmp = TempDir::new().unwrap();
-    for args in [&["config", "show"][..], &["new", "x"], &["list"]] {
+    // `config` is lathe's own since issue 812, with `init` alone: there is no `config show`.
+    for (args, unknown) in [
+        (&["config", "show"][..], "show"),
+        (&["new", "x"], "new"),
+        (&["list"], "list"),
+    ] {
         let output = lathe(tmp.path())
             .args(args)
             .assert()
@@ -33,7 +38,7 @@ fn commands_lathe_lacks_are_unknown() {
 
         let stderr = text(&output.stderr);
         assert!(
-            stderr.contains(&format!("unrecognized subcommand '{}'", args[0])),
+            stderr.contains(&format!("unrecognized subcommand '{unknown}'")),
             "{args:?}: {stderr}"
         );
     }

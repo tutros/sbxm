@@ -17,13 +17,25 @@ pub struct Cli {
 pub enum Command {
     #[command(flatten)]
     Factory(FactoryCommand),
-    /// Check sbx, the config and the base dir; exits non-zero if any check fails.
+    /// Manage lathe's own config.toml.
+    Config {
+        #[command(subcommand)]
+        command: ConfigCommand,
+    },
+    /// Check sbx, the configs and the base dir; exits non-zero if any check fails.
     Doctor,
     /// Build and manage prebuilt sandbox templates of a profile.
     Template {
         #[command(subcommand)]
         command: TemplateCommand,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ConfigCommand {
+    /// Write a starter config.toml in LATHE_CONFIG_DIR, else ~/.config/lathe; refuses to
+    /// overwrite.
+    Init,
 }
 
 #[cfg(test)]
