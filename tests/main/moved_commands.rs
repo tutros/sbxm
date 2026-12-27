@@ -71,3 +71,40 @@ fn help_hides_the_moved_commands() {
         assert!(!help.contains(&format!("\n  {command}")), "{help}");
     }
 }
+
+/// Review M-2: a `task loop` child's log (`SBXM_LOOP_CHILD_LOG`) is not opened for a moved
+/// command. The message is on stderr, and the path stays as it was: absent, or an existing file.
+#[test]
+fn a_moved_command_leaves_a_loop_childs_log_alone() {
+    for command in ["task", "run", "status"] {
+        for existing in [None, Some("from before\n")] {
+            let dir = TempDir::new().unwrap();
+            let log = dir.path().join("child.log");
+            if let Some(text) = existing {
+                std::fs::write(&log, text).unwrap();
+            }
+
+            let output = Command::cargo_bin("sbxm")
+                .unwrap()
+                .env("SBXM_CONFIG_DIR", dir.path())
+                .env(sbxm::screen::LOG_ENV, &log)
+                .args([command, "--help"])
+                .assert()
+                .code(1)
+                .get_output()
+                .clone();
+
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                stderr.starts_with(&format!("`sbxm {command}` moved to lathe")),
+                "{command} {existing:?}: {stderr:?}"
+            );
+            assert!(output.stdout.is_empty(), "{command} {existing:?}");
+            assert_eq!(
+                std::fs::read_to_string(&log).ok().as_deref(),
+                existing,
+                "{command}"
+            );
+        }
+    }
+}

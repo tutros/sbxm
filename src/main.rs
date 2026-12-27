@@ -14,7 +14,17 @@ use sbxm::shared::process::SystemProbe;
 use sbxm::template::UnreadTasks;
 
 fn main() -> anyhow::Result<()> {
-    // SAFETY: the first thing `main` does, so no other thread is running.
+    // Answered before `entry::main`, which opens the log a `task loop` child is named: a moved
+    // command writes nothing (issue 808). The command is the first argument, `sbxm` having no
+    // option that goes before it.
+    let first = std::env::args_os().nth(1);
+    if let Some(command) = ["task", "run", "status"]
+        .into_iter()
+        .find(|command| first.as_deref() == Some(command.as_ref()))
+    {
+        moved(command)
+    }
+    // SAFETY: nothing above started a thread.
     unsafe { entry::main(run) }
 }
 
