@@ -1,7 +1,8 @@
 # sbxm state diagrams
 
-Drawn from the code on `main` (a8ee1f1), 2026-11-02. Sources: `src/cli.rs`, `src/task/machine.rs` (the
-task state table), `src/task/record.rs`, `src/task/pipeline.rs`, `src/commands/*.rs`. `sbxm task states`
+Drawn from the code on `main` (a8ee1f1), 2026-11-02. Sources: `src/cli.rs`, `lathe/src/cli.rs`, `lathe/src/task/machine.rs` (the
+task state table), `lathe/src/task/record.rs`, `lathe/src/task/pipeline.rs`, `src/commands/*.rs`,
+`lathe/src/commands/*.rs`. `lathe task states`
 prints the task table itself.
 
 ## 1. Invocations
@@ -10,10 +11,12 @@ prints the task table itself.
 flowchart LR
   sbxm([sbxm]) --> L[Sandbox lifecycle<br/>new · open · list · stop · rm]
   sbxm --> C[config init · show · profiles-dir]
-  sbxm --> D[doctor · status --watch]
+  sbxm --> D[doctor]
   sbxm --> T[template build · ls · rm]
-  sbxm --> R[run &lt;config&gt; · run init · run show]
-  sbxm --> K[task ...]
+  lathe([lathe]) --> D2[doctor · status --watch]
+  lathe --> T2[template build · ls · rm]
+  lathe --> R[run &lt;config&gt; · run init · run show]
+  lathe --> K[task ...]
   K --> K1[init]
   K --> K2[start --issue/--spec]
   K --> K3[review --issue/--pr/--spec]
@@ -51,7 +54,7 @@ stateDiagram-v2
   Purged --> [*]
 ```
 
-## 3. Task record: stage × status (`src/task/machine.rs`)
+## 3. Task record: stage × status (`lathe/src/task/machine.rs`)
 
 Every stage carries a status: `prepared` {running, failed}; `working`/`fixing` {running, completed,
 timed-out, failed}; `gating` {running, passed, gates-failed}; `reviewing` {running, completed, failed};
@@ -110,7 +113,7 @@ stateDiagram-v2
 
 `task gates` re-runs gates from `working`/`fixing` done or any ended `gating`. `task rm` is allowed from
 any state that is not running (or running but interrupted). Issue and spec tasks have no dead ends
-(`tests/main/task_machine.rs`). Neither does a PR task since issue #379 (decision 282): `review --pr` itself moves
+(`lathe/tests/main/task_machine.rs`). Neither does a PR task since issue #379 (decision 282): `review --pr` itself moves
 it on from prepared/failed, gating interrupted and reviewing interrupted (head fetched again, leftover reviewer
 removed, gates then reviewer) and from reviewing completed (the reviewer again).
 
@@ -164,11 +167,11 @@ flowchart TD
   MERGED([task rm --merged]) --> ARCH
 ```
 
-## 6. Comparison run (`sbxm run <config>`)
+## 6. Comparison run (`lathe run <config>`)
 
 ```mermaid
 flowchart TD
-  S([sbxm run config]) --> V{RunConfig::load<br/>+ preflight: seed, profiles,<br/>secrets, cosine model, disk}
+  S([lathe run config]) --> V{RunConfig::load<br/>+ preflight: seed, profiles,<br/>secrets, cosine model, disk}
   V -- error --> E1([exit 1, nothing written])
   V --> ID[reserve run id, write run.json<br/>+ run-config.toml, build kits]
   ID --> WAVE[repeat k: pairs in parallel]

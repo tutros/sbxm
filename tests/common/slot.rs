@@ -85,15 +85,6 @@ pub fn gate(env: &Env, no_wait: bool) -> Gate {
     }
 }
 
-/// A disk guard with [`gate`], one slot set and free.
-pub fn free(env: &Env) -> sbxm::disk::Guard {
-    set_slots(env, 1);
-    sbxm::disk::Guard {
-        slot: gate(env, false),
-        ..Default::default()
-    }
-}
-
 /// A disk guard with [`gate`], one slot set and held by another live command ([`HOLDER`]).
 pub fn full(env: &Env, no_wait: bool) -> sbxm::disk::Guard {
     set_slots(env, 1);
@@ -110,14 +101,6 @@ pub fn full(env: &Env, no_wait: bool) -> sbxm::disk::Guard {
         slot: gate(env, no_wait),
         ..Default::default()
     }
-}
-
-/// [`full`], whose holder ends at the first wait.
-pub fn full_until_first_wait(env: &Env) -> sbxm::disk::Guard {
-    let mut guard = full(env, false);
-    let path = slot_file(env);
-    guard.slot.sleep = Arc::new(move |_| std::fs::remove_file(&path).unwrap());
-    guard
 }
 
 /// The start of a `--no-wait` refusal of [`full`].

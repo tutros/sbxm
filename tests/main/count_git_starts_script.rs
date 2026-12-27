@@ -174,12 +174,12 @@ fn a_file_of_the_main_binary_runs_its_module() {
         stdout(&out)
     );
     assert!(
-        args.contains("--test main -- --list --format terse task_merged::"),
+        args.contains("--workspace --test main -- --list --format terse task_merged::"),
         "{args}"
     );
     assert!(
         args.lines()
-            .any(|line| line == "test --test main task_merged::"),
+            .any(|line| line == "test --workspace --test main task_merged::"),
         "{args}"
     );
 }
@@ -190,7 +190,23 @@ fn a_file_that_is_a_binary_of_its_own_runs_that_binary() {
 
     assert!(out.status.success(), "{}", stdout(&out));
     assert!(
-        args.lines().any(|line| line == "test --test hint"),
+        args.lines()
+            .any(|line| line == "test --workspace --test hint"),
+        "{args}"
+    );
+    assert!(!args.contains("--test main"), "{args}");
+}
+
+/// Issue 808: the script finds a test file in either crate; `hint_viewers` is a binary of
+/// `lathe`'s only.
+#[test]
+fn a_file_that_is_a_binary_of_lathes_runs_that_binary() {
+    let (out, args) = run_test("hint_viewers", 2, 1, 1, Some("395"), false);
+
+    assert!(out.status.success(), "{}", stdout(&out));
+    assert!(
+        args.lines()
+            .any(|line| line == "test --workspace --test hint_viewers"),
         "{args}"
     );
     assert!(!args.contains("--test main"), "{args}");

@@ -15,27 +15,6 @@ pub const TRACE_LINES: usize = 400;
 /// Set in the child process [`run_traced`] starts.
 const CHILD: &str = "SBXM_TEST_TRACED_RUN";
 
-/// Whether this process is the child of a [`run_traced`]: the test body runs here.
-pub fn in_traced_run() -> bool {
-    std::env::var_os(CHILD).is_some()
-}
-
-/// In a traced run, runs `body`; otherwise runs test `name` (the calling test's own name, with its
-/// module: `task_template_behind_main::...` in the one test binary, issue 473) as a traced run
-/// and panics with its failure.
-pub fn traced(name: &str, body: impl FnOnce()) {
-    if in_traced_run() {
-        body();
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    if let Err(failure) = run_traced_in(dir.path(), name) {
-        // Kept, so the trace file the failure names is still there to read in full.
-        let _ = dir.keep();
-        panic!("{failure}");
-    }
-}
-
 /// Runs test `name` of the current test binary in a child process with git's trace in a file of
 /// its own. `Err` is the failure to show: the child's output, then the trace's last lines.
 /// The trace file goes in a temp dir removed afterwards.

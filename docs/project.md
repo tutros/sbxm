@@ -4,8 +4,8 @@ This file is the one place for the project's goals and current state; `AGENTS.md
 
 ## Goals (user-confirmed 2026-10-05)
 
-1. **Software factory:** launch sandboxes with a profile (kits) to produce or change code from a PRD/spec, a GitHub issue or a review. The task source is pluggable. Command: `sbxm task`.
-2. **Comparisons:** run 2-4 contestants (harness x model x profile) on the same task and evaluate them. Command: `sbxm run`.
+1. **Software factory:** launch sandboxes with a profile (kits) to produce or change code from a PRD/spec, a GitHub issue or a review. The task source is pluggable. Command: `lathe task`.
+2. **Comparisons:** run 2-4 contestants (harness x model x profile) on the same task and evaluate them. Command: `lathe run`.
 
 Plus the lifecycle commands (`new`, `open`, `list`, `stop`, `rm`, `config`, `doctor`). What sbxm is and the constraints it follows: `README.md`, and `AGENTS.md`, "Architectural constraints".
 
@@ -17,7 +17,7 @@ Plus the lifecycle commands (`new`, `open`, `list`, `stop`, `rm`, `config`, `doc
 - **Direction set 2026-12-01 (decisions 344-352):** milestone 6 (`sbx` 0.54, now 0.55.2 [360]) is built by hand on this machine, cloud only here, local checks on the user's second PC [344]. After it, the software factory splits out as `lathe` (`tutros/lathe`, sbxm as its sandbox library) [345], with a Postgres database as its record [346] and many machines as peers [347]-[350]; single-machine mode stays the default [351]; the order is [352].
 - **Milestone 6 round 3 and spike S19 part 2 (2026-12-07 and 2026-12-08, decisions 353-361):** milestone 6 now targets `sbx` 0.55.2 [360] (Docker refuses 0.54's cloud kit launches); cloud network allows go per sandbox as `--allow-network` under an account-wide deny-all [361]; `sandbox_slots = 0` means cloud only [353][354]; claude and codex only, templates out [357][358]. The plan: `sdlc/milestone-6.md`.
 - **Milestone 6 (#740): sbxm on `sbx` 0.55.2.** It delivers v3 kits, cloud network allows passed as `--allow-network` under the account's deny-all, sbxm's own `sbxm` buildx builder, a 24-hour cap on cloud TTLs, and cloud-only PCs (`sandbox_slots = 0`). Deferred: templates and strict profiles (#752), Pi and Antigravity (#753), Jev (#754). Next: the switch-over checklist in `sdlc/milestone-6.md`, section 6.
-- **Milestone 7, planned 2026-12-24 (decisions 375-383): split the factory out as `lathe`.** The plan: `sdlc/milestone-7.md`. First a workspace in this repo, then the extraction to `tutros/lathe`. Slices 1 and 2 are merged; slice 3 is split into 3a (`lathe template`, sbxm's refusal; #805) and 3b (the moves). Next: 3b, once #805 merges.
+- **Milestone 7, planned 2026-12-24 (decisions 375-383): split the factory out as `lathe`.** The plan: `sdlc/milestone-7.md`. First a workspace in this repo, then the extraction to `tutros/lathe`. Slices 1 and 2 are merged; slice 3 is split into 3a (`lathe template`, sbxm's refusal; #805) and 3b (the moves). 3b (#808) moves the factory and its tests to `lathe/`; next: slice 4.
 - **Directions, not yet planned:** a model router fed by task records (#419), GitHub's merge queue and verified decision records (#540) (each with its trigger in #405 or its issue).
 - **The live backlog and the work in flight:** issue #405. Gaps found while using `sbxm task`: `sdlc/evals-workflow-notes.md`.
 
@@ -29,7 +29,7 @@ Plus the lifecycle commands (`new`, `open`, `list`, `stop`, `rm`, `config`, `doc
 | Any design question | `sdlc/decisions/` (numbered, one file each; never depart silently: a new decision is a new file in `sdlc/decisions/`, numbered one above the highest file or as its issue reserved) and `sdlc/decisions.md` (the rounds and spikes) |
 | `sbxm task` behavior | `sdlc/spec-m2b.md`, `sdlc/prd-m2b.md` |
 | Templates milestone | `sdlc/milestone-3.md`, decisions 199-218 and 221, `sdlc/spikes/S11.md` |
-| Task state machine | `sdlc/specs/task-state-machine.md`, `sdlc/spikes/state-table.md`, `src/task/machine.rs` |
+| Task state machine | `sdlc/specs/task-state-machine.md`, `sdlc/spikes/state-table.md`, `lathe/src/task/machine.rs` |
 | How the commands fit together | `docs/workflow.md`; `README.md` is user-facing, keep it in step with behavior |
 | Past reviews, spikes | `sdlc/reviews/`, `sdlc/spikes/` |
 | Open work | `gh issue list`, `gh pr list` (repo `tutros/sbxm`; review findings are issues) |

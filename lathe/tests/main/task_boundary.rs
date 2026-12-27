@@ -1,7 +1,6 @@
-//! Issues 539 and 800: the dependency between the software factory and the sandbox side runs one
-//! way, factory -> sandbox. No sandbox-side source file names a factory module; what both sides
-//! need lives in `src/shared/` (or `src/backend/`), and `src/main.rs` or the factory side hands
-//! in anything else.
+//! Issues 539 and 800: `run`, `eval` and `github` never name `crate::task`; `task` hands in what
+//! they need. The rule for the sandbox side naming no factory module is Cargo's since issue 808:
+//! sbxm can't depend on this crate. The reading of source files it used is still checked here.
 
 use std::path::{Path, PathBuf};
 
@@ -87,10 +86,6 @@ fn sandbox_side_of(src: &Path) -> Vec<PathBuf> {
     });
     files.sort();
     files
-}
-
-fn sandbox_side() -> Vec<PathBuf> {
-    sandbox_side_of(&src())
 }
 
 /// `module:line` for each line of `files` (under `src`) that `naming` finds in its code.
@@ -395,17 +390,6 @@ fn naming_task(text: &str) -> Vec<usize> {
 /// [`naming_factory`] for a file at `parts` under `src/`.
 fn naming_factory_in(parts: &[&str], text: &str) -> Vec<usize> {
     naming_factory(&parts.iter().collect::<PathBuf>(), text)
-}
-
-#[test]
-fn task_boundary_no_sandbox_side_file_names_a_factory_module() {
-    let offending = offending(&src(), &sandbox_side(), naming_factory);
-
-    assert!(
-        offending.is_empty(),
-        "the sandbox side must not name factory code (issues 539, 800); move the helper to \
-         src/shared/ or hand the data in: {offending:#?}"
-    );
 }
 
 /// The narrower rule of issue 539, for the factory modules it covered.
@@ -740,5 +724,5 @@ fn task_boundary_leaves_top_level_files_out() {
         !naming_task(&text).is_empty(),
         "status/tasks.rs names crate::task"
     );
-    assert!(!sandbox_side().contains(&status));
+    assert!(!sandbox_side_of(&src()).contains(&status));
 }

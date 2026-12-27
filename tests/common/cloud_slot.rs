@@ -3,7 +3,6 @@
 //! [`super::slot::gate`]'s, whose cloud folder sits next to its sandbox slots folder.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use sbxm::shared::process::Process;
 use sbxm::slot::Holder;
@@ -70,15 +69,6 @@ pub fn queue(env: &Env) -> Vec<String> {
     }
 }
 
-/// A disk guard whose gate never waits, one cloud slot set and free.
-pub fn free(env: &Env) -> sbxm::disk::Guard {
-    set_cloud_slots(env, 1);
-    sbxm::disk::Guard {
-        slot: gate(env, false),
-        ..Default::default()
-    }
-}
-
 /// A disk guard whose gate never waits, one cloud slot set and held by another live command
 /// ([`HOLDER`]).
 pub fn full(env: &Env, no_wait: bool) -> sbxm::disk::Guard {
@@ -100,14 +90,6 @@ pub fn full(env: &Env, no_wait: bool) -> sbxm::disk::Guard {
         slot: gate(env, no_wait),
         ..Default::default()
     }
-}
-
-/// [`full`], whose holder ends at the first wait.
-pub fn full_until_first_wait(env: &Env) -> sbxm::disk::Guard {
-    let mut guard = full(env, false);
-    let path = cloud_slot_file(env);
-    guard.slot.sleep = Arc::new(move |_| std::fs::remove_file(&path).unwrap());
-    guard
 }
 
 /// The start of a `--no-wait` refusal of [`full`].
