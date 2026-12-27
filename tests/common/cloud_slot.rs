@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sbxm::shared::process::Process;
 use sbxm::slot::Holder;
-use sbxm::task::record::Process;
 
 use super::Env;
 use super::slot::{HOLDER_PID, gate};

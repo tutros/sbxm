@@ -12,7 +12,7 @@ use assert_cmd::Command;
 use sbxm::backend::{FakeBackend, SandboxBackend};
 use sbxm::commands::{template_build, template_ls, template_rm};
 use sbxm::harness::Harness;
-use sbxm::task::record::SystemProbe;
+use sbxm::shared::process::SystemProbe;
 use sbxm::template::{Record, UnreadTasks};
 
 const OTHER: &str = "sbxm-other-claude:0123456789ab-20231114t2213";
@@ -295,7 +295,7 @@ fn build_warm_is_refused_with_a_pointer_to_lathe() {
         let output = Command::cargo_bin("sbxm")
             .unwrap()
             .env("SBXM_CONFIG_DIR", &config_dir)
-            .env(sbxm::task::outcome::LOOP_FILE_ENV, &outcome)
+            .env("SBXM_LOOP_OUTCOME", &outcome)
             .args(["template", "build", "default", "--warm", "repo"])
             .args(extra)
             .output()

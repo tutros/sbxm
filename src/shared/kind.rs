@@ -23,7 +23,7 @@ pub enum Kind {
 impl Kind {
     /// The start of a task id of this kind (`issue-5`), and the first key of the order tasks are
     /// listed in.
-    pub(crate) fn prefix(self) -> &'static str {
+    pub fn prefix(self) -> &'static str {
         match self {
             Self::Issue => "issue",
             Self::Pr => "pr",

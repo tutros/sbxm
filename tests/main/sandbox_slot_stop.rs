@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use common::Env;
 use sbxm::config::GlobalConfig;
+use sbxm::shared::process::{Process, ProcessProbe};
 use sbxm::slot::{self, Gate, Holder, Registry};
-use sbxm::task::record::{Process, ProcessProbe};
 
 /// This process started at 1000, the holder at 2000; every other pid is gone.
 struct Probe;

@@ -1,5 +1,5 @@
 use anyhow::bail;
-use clap::{CommandFactory, FromArgMatches};
+use clap::Parser;
 
 use sbxm::backend::SbxBackend;
 use sbxm::cli::{Cli, Command, ConfigCommand, TemplateCommand};
@@ -7,11 +7,10 @@ use sbxm::commands;
 use sbxm::config;
 use sbxm::confirm::Terminal;
 use sbxm::entry::{self, exit, say};
-use sbxm::factory;
 use sbxm::harness::Harness;
 use sbxm::hint::{self, Local};
 use sbxm::screen;
-use sbxm::task;
+use sbxm::shared::process::SystemProbe;
 use sbxm::template::UnreadTasks;
 
 fn main() -> anyhow::Result<()> {
@@ -20,11 +19,7 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn run() -> anyhow::Result<()> {
-    // `Cli::parse()` sugars over this, but `task run`'s list needs the raw matches too: clap's
-    // derive API has no field that carries the relative order of two different repeated flags
-    // (`--issue`/`--spec`), so it's read back from them directly (`cli::run_target_order`).
-    let matches = Cli::command().get_matches();
-    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    let cli = Cli::parse();
     match cli.command {
         Command::New {
             project,
@@ -94,9 +89,7 @@ fn run() -> anyhow::Result<()> {
         ),
         Command::Doctor => {
             let host = commands::doctor::Host::real();
-            let mut report =
-                commands::doctor::run(&config::config_dir()?, &SbxBackend::LOCAL, &host);
-            task::doctor::check_cloud_use(&mut report, host.current_dir.as_deref());
+            let report = commands::doctor::run(&config::config_dir()?, &SbxBackend::LOCAL, &host);
             say(&report.render());
             if report.failed() {
                 if let Some(block) = hint::take_block() {
@@ -106,7 +99,9 @@ fn run() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        Command::Factory(command) => factory::run::run(command, &matches),
+        Command::Task(_) => moved("task"),
+        Command::Run(_) => moved("run"),
+        Command::Status(_) => moved("status"),
         Command::Template {
             command:
                 TemplateCommand::Build {
@@ -128,28 +123,20 @@ fn run() -> anyhow::Result<()> {
                      <repo>`"
                 );
             }
-            let config_dir = config::config_dir()?;
-            // A loop's child writes how it ended where the loop named (issue 633).
-            task::outcome::recorded(
+            commands::template_build::run(
+                &config::config_dir()?,
+                &commands::template_build::Options {
+                    profile,
+                    harness,
+                    disk: sbxm::disk::Guard::real(ignore_disk).no_wait(no_wait),
+                    now: None,
+                    warm: None,
+                },
+                &SbxBackend::LOCAL,
+                &SystemProbe,
+                &UnreadTasks,
                 &mut Local::new(screen::stdout()),
                 &mut Local::new(screen::stderr()),
-                |_, out, warn| {
-                    commands::template_build::run(
-                        &config_dir,
-                        &commands::template_build::Options {
-                            profile,
-                            harness,
-                            disk: sbxm::disk::Guard::real(ignore_disk).no_wait(no_wait),
-                            now: None,
-                            warm: None,
-                        },
-                        &SbxBackend::LOCAL,
-                        &sbxm::task::record::SystemProbe,
-                        &UnreadTasks,
-                        out,
-                        warn,
-                    )
-                },
             )
         }
         Command::Template {
@@ -204,4 +191,13 @@ fn run() -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+/// `sbxm <command>` moved to `lathe` (issue 808, decision 371): say so and exit 1, before
+/// anything is read or written. Printed as written: `hint` would name `sbxm` by its path.
+fn moved(command: &str) -> ! {
+    screen::eprint(&format!(
+        "`sbxm {command}` moved to lathe: run `lathe {command}` with the same arguments\n"
+    ));
+    exit(1)
 }

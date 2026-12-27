@@ -290,16 +290,3 @@ fn the_powershell_lines_run_as_written() {
         "{script}"
     );
 }
-
-#[test]
-fn a_posted_pr_comment_keeps_the_bare_sbxm() {
-    // The comment `task finish` posts names a command in backticks, as a hint would; the rewrite
-    // is only applied by the local writers, never to what is posted.
-    let posted = sbxm::task::review::in_task_pr_comment(7, "abc1234", "", "no findings");
-    assert!(
-        posted.contains("(this PR's head when `sbxm task finish` opened it)"),
-        "{posted}"
-    );
-    assert!(hint::local(&posted).contains(" task finish` opened it"));
-    assert!(!hint::local(&posted).contains("`sbxm task finish`"));
-}

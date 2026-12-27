@@ -1,32 +1,14 @@
-//! `lathe`, the software factory's binary (milestone 7): `task`, `run` and `status`, with the
-//! arguments and behavior `sbxm` gives them, from the code in sbxm's library (issue 802), and
-//! `template`, which checks the tasks too (issue 805).
+//! `lathe`, the software factory's binary (milestone 7): `task`, `run` and `status` (issue 802),
+//! `template`, which checks the tasks too (issue 805), and `doctor`, which checks the repo's
+//! `sbxm-task.toml` too (issue 808).
 
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches};
+use lathe::cli::{Cli, Command};
+use lathe::{factory, task};
 use sbxm::backend::SbxBackend;
-use sbxm::cli::TemplateCommand;
-use sbxm::factory::{self, cli::FactoryCommand};
+use sbxm::commands::doctor;
 use sbxm::hint::{self, Local};
 use sbxm::{config, entry, screen};
-
-/// The software factory: carry GitHub issues and PRs through agents in sbxm's sandboxes.
-#[derive(Debug, Parser)]
-#[command(name = "lathe", bin_name = "lathe", version)]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Debug, Subcommand)]
-enum Command {
-    #[command(flatten)]
-    Factory(FactoryCommand),
-    /// Build and manage prebuilt sandbox templates of a profile.
-    Template {
-        #[command(subcommand)]
-        command: TemplateCommand,
-    },
-}
 
 fn main() -> anyhow::Result<()> {
     hint::set_commands(factory::COMMANDS);
@@ -40,6 +22,19 @@ fn run() -> anyhow::Result<()> {
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     match cli.command {
         Command::Factory(command) => factory::run::run(command, &matches),
+        Command::Doctor => {
+            let host = doctor::Host::real();
+            let mut report = doctor::run(&config::config_dir()?, &SbxBackend::LOCAL, &host);
+            task::doctor::check_cloud_use(&mut report, host.current_dir.as_deref());
+            entry::say(&report.render());
+            if report.failed() {
+                if let Some(block) = hint::take_block() {
+                    screen::eprint(&block);
+                }
+                entry::exit(1);
+            }
+            Ok(())
+        }
         Command::Template { command } => factory::template::run(
             &config::config_dir()?,
             command,

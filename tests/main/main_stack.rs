@@ -6,7 +6,7 @@
 #[test]
 fn every_command_parses_within_a_one_mib_main_thread_stack() {
     let tmp = tempfile::TempDir::new().unwrap();
-    for args in ["--help", "list", "task --help"] {
+    for args in ["--help", "list"] {
         let output = std::process::Command::new("sh")
             .arg("-c")
             .arg(format!("ulimit -s 1024 && exec \"$0\" {args}"))

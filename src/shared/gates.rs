@@ -12,11 +12,11 @@ use crate::shared::checks::Check;
 use crate::shared::checks::run_checks;
 
 /// `[gates] timeout` when absent, and each `template build --warm` step's limit.
-pub(crate) const DEFAULT_GATE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+pub const DEFAULT_GATE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 /// Put in front of every sandbox gate command: `sbx exec` reads no login profile, so a toolchain
 /// the profile installs under `~/.cargo` (Rust) isn't on the PATH without it.
-pub(crate) const CARGO_ENV: &str = "[ -f \"$HOME/.cargo/env\" ] && . \"$HOME/.cargo/env\"; ";
+pub const CARGO_ENV: &str = "[ -f \"$HOME/.cargo/env\" ] && . \"$HOME/.cargo/env\"; ";
 
 /// One gate command's result, as `task.json` records it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

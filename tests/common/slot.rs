@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sbxm::shared::process::{Process, ProcessProbe};
 use sbxm::slot::{Gate, Holder, Registry};
-use sbxm::task::record::{Process, ProcessProbe};
 
 use super::Env;
 

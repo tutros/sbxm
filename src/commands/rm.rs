@@ -119,11 +119,7 @@ pub fn run(
 /// `sbx rm` fails for a sandbox that's already gone, which is the outcome
 /// `rm` wants, so a failure only counts if `sbx ls` still lists the sandbox. `sbx`'s lines go to
 /// the screen and `log`.
-pub(crate) fn remove_sandbox(
-    backend: &dyn SandboxBackend,
-    sandbox: &str,
-    log: SbxLog,
-) -> Result<()> {
+pub fn remove_sandbox(backend: &dyn SandboxBackend, sandbox: &str, log: SbxLog) -> Result<()> {
     let Err(err) = backend.remove(sandbox, log) else {
         return Ok(());
     };

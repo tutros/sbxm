@@ -726,9 +726,20 @@ dependencies = [
  "anyhow",
  "assert_cmd",
  "clap",
+ "ctrlc",
+ "fastembed",
+ "fs4",
+ "insta",
+ "regex",
  "sbxm",
+ "serde",
+ "serde_json",
+ "serde_norway",
+ "sha2",
+ "sysinfo",
  "tempfile",
  "toml",
+ "unicode-width",
 ]
 
 [[package]]
@@ -1336,7 +1347,6 @@ dependencies = [
  "clap",
  "ctrlc",
  "dirs",
- "fastembed",
  "fs4",
  "insta",
  "regex",
@@ -1347,7 +1357,6 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "toml",
- "unicode-width",
 ]
 
 [[package]]

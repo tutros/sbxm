@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{CommandFactory, FromArgMatches};
-use sbxm::factory::cli::{RunTarget, run_target_order};
+use lathe::factory::cli::{RunTarget, run_target_order};
 
 use super::Cli;
 
@@ -21,7 +21,7 @@ fn its_commands_are_the_factorys() {
         .get_subcommands()
         .map(|c| c.get_name().to_owned())
         .collect();
-    let mut listed: Vec<String> = sbxm::factory::COMMANDS
+    let mut listed: Vec<String> = lathe::factory::COMMANDS
         .iter()
         .map(|c| (*c).to_owned())
         .collect();

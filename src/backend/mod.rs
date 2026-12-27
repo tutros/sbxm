@@ -26,7 +26,7 @@ pub const BUILDER: &str = "sbxm";
 
 /// The provider OAuth logins the cloud stores (`sbx secret set <provider> --oauth --cloud`), the
 /// only secrets with a value source in the cloud (P8 (a), decision 262(f)); `google` isn't one.
-pub(crate) const CLOUD_OAUTH_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
+pub const CLOUD_OAUTH_PROVIDERS: [&str; 2] = ["anthropic", "openai"];
 
 /// Whether a failing `sbx` call's words say it isn't signed in to Docker (issue 445, answer 1):
 /// `sbx ls --json` run with stdin closed says `Not authenticated to Docker`, and every call once

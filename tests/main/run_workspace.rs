@@ -4,11 +4,9 @@
 
 use crate::common;
 
+use sbxm::seed;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-use sbxm::run::diff;
-use sbxm::seed;
 use tempfile::TempDir;
 
 const HOSTILE_GIT_CHILD: &str = "SBXM_HOSTILE_GIT_CHILD";
@@ -104,33 +102,6 @@ impl Fixture {
     fn seeded(&self) -> String {
         seed::seed_contestant(&self.seed(), &self.workspace(), &self.git_dir()).unwrap()
     }
-}
-
-// ---- seeding -------------------------------------------------------------
-
-#[test]
-fn seeding_copies_the_files_into_a_repo_with_one_baseline_commit() {
-    let f = Fixture::new();
-
-    let id = f.seeded();
-
-    let ws = f.workspace();
-    assert_eq!(
-        std::fs::read_to_string(ws.join("a.txt")).unwrap(),
-        "alpha\n"
-    );
-    assert_eq!(
-        std::fs::read_to_string(ws.join("sub/b.txt")).unwrap(),
-        "bravo\n"
-    );
-    assert_eq!(git(&ws, &["rev-list", "--count", "HEAD"]), "1");
-    assert_eq!(git(&ws, &["ls-files"]).lines().count(), 2);
-    assert_eq!(id.len(), 40);
-    assert!(id.chars().all(|c| c.is_ascii_hexdigit()), "{id}");
-    // The agent's repo and the host's baseline agree on the commit.
-    assert_eq!(git(&ws, &["rev-parse", "HEAD"]), id);
-    // The working tree starts clean.
-    assert_eq!(git(&ws, &["status", "--porcelain"]), "");
 }
 
 #[test]
@@ -261,267 +232,29 @@ fn a_seed_that_is_not_a_directory_is_refused() {
     assert!(!f.workspace().exists());
 }
 
-// ---- diff, seeded ----------------------------------------------------------
+// ---- seeding -------------------------------------------------------------
 
 #[test]
-fn a_seeded_diff_shows_modified_new_and_deleted_files() {
+fn seeding_copies_the_files_into_a_repo_with_one_baseline_commit() {
     let f = Fixture::new();
+
     let id = f.seeded();
+
     let ws = f.workspace();
-    write(&ws.join("a.txt"), "alpha changed\n");
-    write(&ws.join("new.txt"), "brand new\n");
-    std::fs::remove_file(ws.join("sub/b.txt")).unwrap();
-
-    let patch = diff::seeded(&f.git_dir(), &ws, &id).unwrap().patch;
-
-    assert!(patch.contains("diff --git a/a.txt b/a.txt"), "{patch}");
-    assert!(patch.contains("+alpha changed"), "{patch}");
-    assert!(
-        patch.contains("diff --git a/new.txt b/new.txt") && patch.contains("new file mode"),
-        "{patch}"
-    );
-    assert!(
-        patch.contains("diff --git a/sub/b.txt b/sub/b.txt") && patch.contains("deleted file mode"),
-        "{patch}"
-    );
-}
-
-#[test]
-fn inherited_git_config_never_runs_during_seeded_diff() {
-    if !in_hostile_git_child("run_workspace::inherited_git_config_never_runs_during_seeded_diff") {
-        return;
-    }
-
-    let f = Fixture::new();
-    let id = f.seeded();
-    let ws = f.workspace();
-    write(&ws.join(".gitattributes"), "* filter=probe\n");
-    write(&ws.join("new.txt"), "new\n");
-
-    let patch = diff::seeded(&f.git_dir(), &ws, &id).unwrap().patch;
-
-    assert!(patch.contains("diff --git a/new.txt b/new.txt"), "{patch}");
-}
-
-#[test]
-fn a_seeded_diff_still_shows_everything_after_the_agent_commits() {
-    let f = Fixture::new();
-    let id = f.seeded();
-    let ws = f.workspace();
-    write(&ws.join("new.txt"), "brand new\n");
-    write(&ws.join("a.txt"), "alpha changed\n");
-    git(&ws, &["add", "-A"]);
-    git(&ws, &["commit", "-q", "-m", "agent work"]);
-    write(&ws.join("later.txt"), "uncommitted\n");
-
-    let patch = diff::seeded(&f.git_dir(), &ws, &id).unwrap().patch;
-
-    for expected in ["new.txt", "a.txt", "later.txt"] {
-        assert!(
-            patch.contains(&format!("diff --git a/{expected} b/{expected}")),
-            "{expected}: {patch}"
-        );
-    }
-}
-
-#[test]
-fn a_seeded_diff_survives_the_agent_deleting_or_rewriting_git() {
-    let f = Fixture::new();
-    let id = f.seeded();
-    let ws = f.workspace();
-    write(&ws.join("new.txt"), "x\n");
-    std::fs::remove_dir_all(ws.join(".git")).unwrap();
-
-    let patch = diff::seeded(&f.git_dir(), &ws, &id).unwrap().patch;
-
-    assert!(patch.contains("diff --git a/new.txt b/new.txt"), "{patch}");
-    assert!(!patch.contains(".git/"), "{patch}");
-}
-
-#[test]
-fn an_agent_planted_git_config_never_runs_on_the_host() {
-    let f = Fixture::new();
-    let id = f.seeded();
-    let ws = f.workspace();
-    write(&ws.join("new.txt"), "x\n");
-    let marker = f.tmp.path().join("PWNED");
-    let hook = format!(
-        "echo pwned > \"{}\"",
-        marker.to_string_lossy().replace(char::from(92), "/")
-    );
-    // Every code-running hook a hostile `.git/config` can carry.
-    let config = format!(
-        "[core]\n\tfsmonitor = {hook}\n\thooksPath = .git/evil\n\teditor = {hook}\n\tpager = {hook}\n\
-         [diff]\n\texternal = {hook}\n[diff \"x\"]\n\ttextconv = {hook}\n\
-         [filter \"x\"]\n\tclean = {hook}\n\tsmudge = {hook}\n"
-    );
-    std::fs::write(ws.join(".git/config"), config).unwrap();
-    write(&ws.join(".gitattributes"), "* filter=x diff=x\n");
-    write(&ws.join(".git/evil/pre-commit"), "#!/bin/sh\ntouch PWNED\n");
-
-    let patch = diff::seeded(&f.git_dir(), &ws, &id).unwrap().patch;
-
-    assert!(
-        !marker.exists(),
-        "a planted config ran a command on the host"
-    );
-    assert!(patch.contains("new.txt"), "{patch}");
-}
-
-#[test]
-fn ignored_files_are_left_out_of_a_seeded_diff_and_other_new_files_are_in() {
-    let f = Fixture::new();
-    let seed = f.seed();
-    write(&seed.join(".gitignore"), "*.log\n");
-    let id = f.seeded();
-    let ws = f.workspace();
-    write(&ws.join("debug.log"), "noise\n");
-    write(&ws.join("real.txt"), "signal\n");
-
-    let patch = diff::seeded(&f.git_dir(), &ws, &id).unwrap().patch;
-
-    assert!(
-        patch.contains("real.txt") && !patch.contains("debug.log"),
-        "{patch}"
-    );
-}
-
-#[test]
-fn an_unchanged_seeded_workspace_has_an_empty_diff() {
-    let f = Fixture::new();
-    let id = f.seeded();
-
     assert_eq!(
-        diff::seeded(&f.git_dir(), &f.workspace(), &id)
-            .unwrap()
-            .patch,
-        ""
+        std::fs::read_to_string(ws.join("a.txt")).unwrap(),
+        "alpha\n"
     );
-}
-
-#[test]
-fn a_binary_file_is_reported_not_dumped() {
-    let f = Fixture::new();
-    let id = f.seeded();
-    std::fs::write(
-        f.workspace().join("blob.bin"),
-        [0u8, 159, 146, 150, 0, 1, 2],
-    )
-    .unwrap();
-
-    let patch = diff::seeded(&f.git_dir(), &f.workspace(), &id)
-        .unwrap()
-        .patch;
-
-    assert!(patch.contains("Binary files"), "{patch}");
-}
-
-// ---- diff, unseeded ----------------------------------------------------------
-
-fn unseeded_workspace(f: &Fixture) -> PathBuf {
-    let ws = f.workspace();
-    std::fs::create_dir_all(&ws).unwrap();
-    ws
-}
-
-#[test]
-fn an_unseeded_diff_lists_every_new_file_with_clean_paths() {
-    let f = Fixture::new();
-    let ws = unseeded_workspace(&f);
-    write(&ws.join("a.txt"), "alpha\n");
-    write(&ws.join("sub/b.txt"), "bravo\n");
-
-    let patch = diff::unseeded(&ws).unwrap().patch;
-
-    assert!(patch.contains("diff --git a/a.txt b/a.txt"), "{patch}");
-    assert!(
-        patch.contains("diff --git a/sub/b.txt b/sub/b.txt"),
-        "{patch}"
+    assert_eq!(
+        std::fs::read_to_string(ws.join("sub/b.txt")).unwrap(),
+        "bravo\n"
     );
-    assert!(
-        patch.contains("+alpha") && patch.contains("+bravo"),
-        "{patch}"
-    );
-    // No temp-dir or snapshot names leak into the paths.
-    assert!(
-        !patch.contains("workspace/") && !patch.contains("snap"),
-        "{patch}"
-    );
-}
-
-#[test]
-fn inherited_git_config_never_runs_during_unseeded_diff() {
-    if !in_hostile_git_child("run_workspace::inherited_git_config_never_runs_during_unseeded_diff")
-    {
-        return;
-    }
-
-    let f = Fixture::new();
-    let ws = unseeded_workspace(&f);
-    write(&ws.join(".gitattributes"), "* filter=probe\n");
-    write(&ws.join("new.txt"), "new\n");
-
-    let patch = diff::unseeded(&ws).unwrap().patch;
-
-    assert!(patch.contains("diff --git a/new.txt b/new.txt"), "{patch}");
-}
-
-#[test]
-fn an_empty_unseeded_workspace_has_an_empty_diff_and_no_error() {
-    let f = Fixture::new();
-    let ws = unseeded_workspace(&f);
-
-    assert_eq!(diff::unseeded(&ws).unwrap().patch, "");
-}
-
-#[test]
-fn a_git_repo_the_agent_made_is_left_out_of_an_unseeded_diff() {
-    let f = Fixture::new();
-    let ws = unseeded_workspace(&f);
-    write(&ws.join("app.txt"), "the work\n");
-    git(&ws, &["init", "-q"]);
-    git(&ws, &["add", "-A"]);
-    git(&ws, &["commit", "-q", "-m", "agent commit"]);
-    write(&ws.join("vendor/inner/x.txt"), "nested\n");
-    git(&ws.join("vendor/inner"), &["init", "-q"]);
-
-    let patch = diff::unseeded(&ws).unwrap().patch;
-
-    assert!(patch.contains("diff --git a/app.txt b/app.txt"), "{patch}");
-    assert!(patch.contains("vendor/inner/x.txt"), "{patch}");
-    assert!(
-        !patch.contains(".git/") && !patch.contains("/.git"),
-        "{patch}"
-    );
-}
-
-#[test]
-fn links_in_an_unseeded_workspace_are_skipped_and_never_followed() {
-    let f = Fixture::new();
-    let ws = unseeded_workspace(&f);
-    write(&ws.join("real.txt"), "real\n");
-    let outside = f.tmp.path().join("outside");
-    write(&outside.join("secret.txt"), "TOP-SECRET-HOST-DATA\n");
-    common::dir_link(&ws.join("linked"), &outside);
-
-    let result = diff::unseeded(&ws).unwrap();
-
-    assert!(result.patch.contains("real.txt"));
-    assert!(
-        !result.patch.contains("TOP-SECRET-HOST-DATA"),
-        "{}",
-        result.patch
-    );
-    assert_eq!(result.skipped, [PathBuf::from("linked")]);
-}
-
-#[test]
-fn a_missing_workspace_is_an_error() {
-    let f = Fixture::new();
-
-    let err = diff::unseeded(&f.tmp.path().join("gone"))
-        .unwrap_err()
-        .to_string();
-
-    assert!(err.contains("gone"), "{err}");
+    assert_eq!(git(&ws, &["rev-list", "--count", "HEAD"]), "1");
+    assert_eq!(git(&ws, &["ls-files"]).lines().count(), 2);
+    assert_eq!(id.len(), 40);
+    assert!(id.chars().all(|c| c.is_ascii_hexdigit()), "{id}");
+    // The agent's repo and the host's baseline agree on the commit.
+    assert_eq!(git(&ws, &["rev-parse", "HEAD"]), id);
+    // The working tree starts clean.
+    assert_eq!(git(&ws, &["status", "--porcelain"]), "");
 }

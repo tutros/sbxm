@@ -9,7 +9,7 @@ use crate::shared::time::parse_timestamp;
 const PREFIX: &str = "sbxm-";
 
 /// A missing value (a shape or expiry the cloud didn't report).
-pub(crate) const DASH: &str = "-";
+pub const DASH: &str = "-";
 
 /// What the cloud's list said.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,7 +91,7 @@ pub fn time_left(sandbox: &SandboxDetail, now: u64) -> Left {
 pub const NEVER: &str = "never expires";
 
 /// An `sbx` timestamp in Unix seconds, with or without fractional seconds (dropped).
-pub(crate) fn instant(text: &str) -> Option<u64> {
+pub fn instant(text: &str) -> Option<u64> {
     match text.split_once('.') {
         Some((whole, fraction)) => {
             let digits = fraction.strip_suffix('Z')?;
