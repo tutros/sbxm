@@ -1,11 +1,66 @@
-//! What `sbxm doctor` checks for `sbxm task`: the sandbox side names no factory code (issue
-//! 800), so `src/main.rs` runs these after the sandbox checks.
+//! What `lathe doctor` checks after sbxm's own checks: lathe's config and the cloud account's
+//! network mode (issue 812), then the `/tmp` gates of a cloud repo (issue 800). The sandbox side
+//! names no factory code.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
 
 use super::config::{self, TaskConfig};
-use crate::backend::Location;
+use crate::backend::{Location, SandboxBackend};
 use crate::commands::doctor::Report;
+use crate::settings::Settings;
+
+/// Lathe's config, from the folder `lathe_dir` names (`Err`: why it names none), then the check
+/// of the cloud account that depends on it, which is left out when the config doesn't load. Run
+/// after [`crate::commands::doctor::run`], into its report; like the other checks, it needs sbxm's
+/// config to have loaded.
+pub fn check_settings(
+    report: &mut Report,
+    lathe_dir: Result<PathBuf>,
+    backend: &dyn SandboxBackend,
+) {
+    if !report.config_loaded() {
+        return;
+    }
+    let settings = match lathe_dir.and_then(|dir| Settings::load(&dir)) {
+        Ok(settings) => settings,
+        Err(err) => {
+            report.fail(format!("config: {err:#}"));
+            return;
+        }
+    };
+    report.pass(format!("config {}", settings.path.display()));
+    check_cloud_policy(report, &settings, backend);
+}
+
+/// The cloud account's network mode must be deny-all (milestone 6, P8): sbxm's per-sandbox
+/// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC whose loop
+/// runs no cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
+fn check_cloud_policy(report: &mut Report, settings: &Settings, backend: &dyn SandboxBackend) {
+    const WHAT: &str = "cloud account network policy";
+    if settings.cloud_slots.is_none() {
+        report.skip(format!(
+            "{WHAT}: cloud_slots isn't set in {}, so the loop runs no cloud tasks; set it to \
+             check that the account is deny-all, or check by hand with \
+             `sbx --cloud policy ls --json`",
+            settings.path.display()
+        ));
+        return;
+    }
+    match backend.located(Location::Cloud).cloud_policy_mode() {
+        Ok(mode) if mode == "deny-all" => report.pass(format!("{WHAT} is deny-all")),
+        Ok(mode) => report.fail(format!(
+            "{WHAT} is {mode}, not deny-all, so cloud sandboxes reach hosts sbxm never allowed; \
+             set it with `sbx --cloud policy init deny-all` (it applies to every cloud sandbox \
+             of the account)"
+        )),
+        Err(err) => report.fail(format!(
+            "{WHAT} can't be read ({err:#}); check `sbx --cloud policy ls --json`, or log in \
+             with `sbx login`"
+        )),
+    }
+}
 
 /// A cloud repo's sandbox gates that name `/tmp` (P13 (a) with (i), decision 262): the current
 /// directory's `sbxm-task.toml` says `location = "cloud"`. The file is read only for this: one

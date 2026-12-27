@@ -33,6 +33,7 @@ fn run() -> anyhow::Result<()> {
         Command::Doctor => {
             let host = doctor::Host::real();
             let mut report = doctor::run(&config::config_dir()?, &SbxBackend::LOCAL, &host);
+            task::doctor::check_settings(&mut report, settings::config_dir(), &SbxBackend::LOCAL);
             task::doctor::check_cloud_use(&mut report, host.current_dir.as_deref());
             entry::say(&report.render());
             if report.failed() {

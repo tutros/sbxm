@@ -48,17 +48,10 @@ pub struct GlobalConfig {
     /// Where `sbx` keeps its sandboxes, overriding the platform default (decision 194).
     #[serde(default)]
     pub sandbox_state_dir: Option<PathBuf>,
-    /// The folder of the spec files a queued `spec` job names by file name (issue 524); unset
-    /// refuses every spec job.
-    #[serde(default)]
-    pub specs_dir: Option<PathBuf>,
     /// How an interactive Antigravity sandbox signs in (decision 281, issue 384). Account-level,
     /// so it's not in the config hash.
     #[serde(default)]
     pub antigravity_auth: AntigravityAuth,
-    /// `[notify]`: the loop's toasts (issue 530, decision 311).
-    #[serde(default)]
-    pub notify: Notify,
     /// Written by `config init` before decision 76 but never read; refused
     /// by [`GlobalConfig::load`] rather than silently ignored.
     #[serde(default)]
@@ -80,25 +73,6 @@ pub enum AntigravityAuth {
     Login,
 }
 
-/// `[notify]` of `config.toml` (issue 530, decision 311).
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Notify {
-    /// `toasts = false` turns the loop's toasts off on this machine; on when unset.
-    #[serde(default = "yes")]
-    pub toasts: bool,
-}
-
-impl Default for Notify {
-    fn default() -> Self {
-        Self { toasts: true }
-    }
-}
-
-fn yes() -> bool {
-    true
-}
-
 fn default_profile_name() -> String {
     "default".into()
 }
@@ -113,79 +87,6 @@ pub struct Resources {
     /// sandbox, so not part of any config hash.
     #[serde(default, skip_serializing)]
     pub sandbox_slots: Option<u32>,
-    /// How many commands that create a cloud sandbox may run on this machine at once (decisions
-    /// 304 and 317, issue 599); unset means no limit. Not per sandbox, so not part of any config
-    /// hash.
-    #[serde(default, skip_serializing)]
-    pub cloud_slots: Option<u32>,
-    /// Where the loop starts its next issue while `cloud_slots` is set (issue 648). Not per
-    /// sandbox, so not part of any config hash.
-    #[serde(default, skip_serializing)]
-    pub placement: Placement,
-    /// `[resources.review_slots]`: how many reviews per provider may run on this machine at
-    /// once (issue 757). Not per sandbox, so not part of any config hash.
-    #[serde(default, skip_serializing)]
-    pub review_slots: ReviewSlots,
-}
-
-/// `[resources.review_slots]` (issue 757): one count per provider, read as given so a 0 or a
-/// negative number can be refused naming its key ([`GlobalConfig::load`]). Unset keys keep their
-/// defaults: OpenAI and Google a basic pro subscription's one, Anthropic a large one's three.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct ReviewSlots {
-    pub openai: i64,
-    pub google: i64,
-    pub anthropic: i64,
-}
-
-impl ReviewSlots {
-    /// The count for `provider`; at least 1, as [`GlobalConfig::load`] refuses less.
-    pub fn get(&self, provider: crate::slot::Provider) -> u32 {
-        use crate::slot::Provider;
-        let count = match provider {
-            Provider::OpenAi => self.openai,
-            Provider::Google => self.google,
-            Provider::Anthropic => self.anthropic,
-        };
-        // [`GlobalConfig::load`] refused a count outside 1 to `u32::MAX`; only a value built by
-        // hand can be outside it, and gets the default's one.
-        u32::try_from(count).ok().filter(|&n| n > 0).unwrap_or(1)
-    }
-}
-
-impl Default for ReviewSlots {
-    fn default() -> Self {
-        ReviewSlots {
-            openai: 1,
-            google: 1,
-            anthropic: 3,
-        }
-    }
-}
-
-/// `[resources] placement`: which free slot the loop fills first with the next issue (issue
-/// 648); only read while `cloud_slots` is set. Unset means `cloud-first` (decision 326, issue
-/// 735); `local-first` is the off switch.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Placement {
-    /// The first free slot, local first, takes the first issue in the queue's order (decision
-    /// 317(4)).
-    LocalFirst,
-    /// A free cloud slot takes the largest issue that may run there, a free local slot the
-    /// first in the queue's order.
-    #[default]
-    CloudFirst,
-}
-
-impl Placement {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Placement::LocalFirst => "local-first",
-            Placement::CloudFirst => "cloud-first",
-        }
-    }
 }
 
 impl GlobalConfig {
@@ -199,6 +100,7 @@ impl GlobalConfig {
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?;
+        refuse_moved_keys(&text, &path)?;
         let mut config: Self =
             toml::from_str(&text).with_context(|| format!("invalid config {}", path.display()))?;
         if config.default_harness.is_some() {
@@ -218,37 +120,11 @@ impl GlobalConfig {
                 )
             })?,
         };
-        if config.resources.cloud_slots == Some(0) {
-            bail!(
-                "cloud_slots = 0 in [resources] of {} leaves no command a cloud sandbox; set 1 or \
-                 more, or delete the line for no limit",
-                path.display()
-            );
-        }
-        let review = &config.resources.review_slots;
-        for (key, count) in [
-            ("openai", review.openai),
-            ("google", review.google),
-            ("anthropic", review.anthropic),
-        ] {
-            if !(1..=i64::from(u32::MAX)).contains(&count) {
-                bail!(
-                    "{key} = {count} in [resources.review_slots] of {} is out of range; set a number from 1 to {}, or delete the line for the default",
-                    path.display(),
-                    u32::MAX
-                );
-            }
-        }
         config
             .profiles_dir
             .get_or_insert_with(|| config_dir.join("profiles"));
         config.path = path;
         Ok(config)
-    }
-
-    /// How many reviews of `provider` may run on this machine at once (issue 757).
-    pub fn review_slots(&self, provider: crate::slot::Provider) -> u32 {
-        self.resources.review_slots.get(provider)
     }
 
     /// [`config_hash`] of `profile_name` merged with `project`'s
@@ -292,6 +168,59 @@ impl GlobalConfig {
             .as_deref()
             .expect("profiles_dir is set by GlobalConfig::load")
     }
+}
+
+/// The settings that moved to lathe's `config.toml` (issue 812, decision 378 (1)): the table
+/// each was in (`None`: the top level), its key, how a message names it, and its place there.
+const MOVED: [(Option<&str>, &str, &str, &str); 5] = [
+    (None, "specs_dir", "specs_dir", "specs_dir"),
+    (None, "notify", "[notify]", "[notify]"),
+    (
+        Some("resources"),
+        "cloud_slots",
+        "[resources] cloud_slots",
+        "cloud_slots",
+    ),
+    (
+        Some("resources"),
+        "placement",
+        "[resources] placement",
+        "placement",
+    ),
+    (
+        Some("resources"),
+        "review_slots",
+        "[resources.review_slots]",
+        "[review_slots]",
+    ),
+];
+
+/// Refuses every moved setting in one message, whatever its value, so the user edits once. A
+/// text that isn't TOML is left to the parser to report.
+fn refuse_moved_keys(text: &str, path: &Path) -> Result<()> {
+    let Ok(table) = toml::from_str::<toml::Table>(text) else {
+        return Ok(());
+    };
+    let found: Vec<String> = MOVED
+        .iter()
+        .filter(|(section, key, ..)| {
+            let section = match section {
+                Some(name) => table.get(*name).and_then(toml::Value::as_table),
+                None => Some(&table),
+            };
+            section.is_some_and(|section| section.contains_key(*key))
+        })
+        .map(|(_, _, old, new)| format!("{old} -> {new}"))
+        .collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "{} has settings that moved to lathe's config, ~/.config/lathe/config.toml (or \
+         config.toml in LATHE_CONFIG_DIR): {}; move each there and delete it here",
+        path.display(),
+        found.join(", ")
+    );
 }
 
 /// `<profiles_dir>/<name>/profile.toml`. Unknown keys are errors, so a typo
@@ -1014,9 +943,6 @@ mod agent_kit_tests {
             cpus: 4,
             memory: "8g".into(),
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         };
         let hash = |kit| config_hash_with_kit("default", &profile, &resources, Harness::Pi, kit);
 
@@ -1032,9 +958,6 @@ mod agent_kit_tests {
             cpus: 4,
             memory: "8g".into(),
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         };
         for harness in [Harness::Pi, Harness::Antigravity] {
             let toml = hash_input_toml("default", &profile, &resources, harness, false).unwrap();
@@ -1050,9 +973,6 @@ mod agent_kit_tests {
             cpus: 4,
             memory: "8g".into(),
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         };
         for harness in [Harness::Claude, Harness::Codex] {
             let toml = hash_input_toml("default", &profile, &resources, harness, false).unwrap();

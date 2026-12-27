@@ -1,7 +1,6 @@
 //! Shared test helpers. Each test crate uses only some of them.
 #![allow(dead_code)]
 
-pub mod cloud_slot;
 pub mod git_trace;
 pub mod slot;
 

@@ -2449,9 +2449,6 @@ fn worker_resources(record: &Record, worker: &Agent) -> Result<Resources> {
             cpus,
             memory,
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         }),
         _ => Err(anyhow::anyhow!(
             "task {}'s record has no saved sandbox resources (it predates issue 118's resume \
@@ -2490,9 +2487,6 @@ fn current_resources(env: &TaskEnv, record: &Record) -> Result<Resources> {
         cpus: overrides.cpus.unwrap_or(global.resources.cpus),
         memory: overrides.memory.unwrap_or(global.resources.memory),
         sandbox_slots: None,
-        cloud_slots: None,
-        placement: Default::default(),
-        review_slots: Default::default(),
     })
 }
 

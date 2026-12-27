@@ -213,12 +213,11 @@ fn child() {
             sigint_self();
         }
         "review_over" => {
-            let config = config(&f);
             hold(&review_pool(&f));
             let free = review_pool(&f).join("slot-1.json");
             let gate = gate(&f, move |_| std::fs::remove_file(&free).unwrap());
             let _slot = slot::take_review(
-                config.review_slots(slot::Provider::OpenAi),
+                1,
                 &gate,
                 sbxm::harness::Harness::Codex,
                 Some("issue-41"),
