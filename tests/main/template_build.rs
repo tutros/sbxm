@@ -136,10 +136,14 @@ fn no_free_slot_with_no_wait_is_refused_before_any_write() {
 fn the_cli_runs_template_build_and_reports_a_refusal() {
     let env = Env::new();
     env.write_profile("default", OPTED_IN);
+    // Issue 808, exception 4: `sbxm` writes no loop outcome; `lathe template build` does.
+    let dir = tempfile::TempDir::new().unwrap();
+    let outcome = dir.path().join("outcome.json");
 
     let output = Command::cargo_bin("sbxm")
         .unwrap()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env("SBXM_LOOP_OUTCOME", &outcome)
         .args(["template", "build", "default", "--harness", "antigravity"])
         .output()
         .unwrap();
@@ -150,6 +154,7 @@ fn the_cli_runs_template_build_and_reports_a_refusal() {
         stderr.contains("is not on sbx 0.55 yet; follow-up #752"),
         "{stderr}"
     );
+    assert!(!outcome.exists());
 }
 
 // Step 4.2: a cold build, end to end.
