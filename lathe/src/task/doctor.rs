@@ -34,25 +34,36 @@ pub fn check_settings(
     check_cloud_policy(report, &settings, backend);
 }
 
-/// The cloud account's network mode must be deny-all (milestone 6, P8): sbxm's per-sandbox
-/// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC whose loop
-/// runs no cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
 /// Why lathe's config didn't load, on one line as every check is. The TOML parser's own text
-/// spreads the place, a source excerpt and the reason over several.
+/// spreads the place, a source excerpt and the reason over several; the excerpt's source line is
+/// kept, since it names the setting.
 fn one_line(err: &anyhow::Error) -> String {
     let Some(parse) = err.downcast_ref::<toml::de::Error>() else {
         return format!("{err:#}");
     };
     let text = parse.to_string();
     let place = text.lines().next().unwrap_or_default();
+    // The excerpt's source line is the one numbered before its `|`.
+    let source = text
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once('|'))
+        .find(|(number, _)| number.trim().parse::<usize>().is_ok())
+        .map(|(_, source)| source.trim())
+        .filter(|source| !source.is_empty())
+        .map(|source| format!(", in `{source}`"))
+        .unwrap_or_default();
     let reason: Vec<&str> = parse.message().lines().collect();
     format!(
-        "{err}: {place}: {}; fix that setting, or move the file aside and run \
+        "{err}: {place}{source}: {}; fix that setting, or move the file aside and run \
          `lathe config init` for one that lists every setting",
         reason.join(" ")
     )
 }
 
+/// The cloud account's network mode must be deny-all (milestone 6, P8): sbxm's per-sandbox
+/// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC whose loop
+/// runs no cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
 fn check_cloud_policy(report: &mut Report, settings: &Settings, backend: &dyn SandboxBackend) {
     const WHAT: &str = "cloud account network policy";
     if settings.cloud_slots.is_none() {

@@ -121,14 +121,36 @@ fn a_mode_that_cannot_be_read_fails() {
 #[test]
 fn a_missing_or_broken_config_is_one_fail_line_and_leaves_the_account_check_out() {
     const EDIT: &str = "fix that setting, or move the file aside and run `lathe config init`";
-    for (contents, reason, remedy) in [
-        (None, "no config at", "run `lathe config init` first"),
-        (Some("cloud_slots = 0"), "cloud_slots = 0", "set 1 or more"),
-        (Some("cloud_slots ="), "line 1, column 14", EDIT),
-        (Some("cloud_slots = \"two\""), "expected u32", EDIT),
+    for (contents, reasons, remedy) in [
+        (
+            None,
+            &["no config at"] as &[&str],
+            "run `lathe config init` first",
+        ),
+        (
+            Some("cloud_slots = 0"),
+            &["cloud_slots = 0"],
+            "set 1 or more",
+        ),
+        (Some("cloud_slots ="), &["line 1, column 14"], EDIT),
+        (
+            Some("cloud_slots = \"two\""),
+            &["in `cloud_slots = \"two\"`", "expected u32"],
+            EDIT,
+        ),
+        (
+            Some("placement = \"fastest\""),
+            &["in `placement = \"fastest\"`", "unknown variant"],
+            EDIT,
+        ),
+        (
+            Some("cloud_slots = 1\n[review_slots]\nopenai = \"x\""),
+            &["in `openai = \"x\"`"],
+            EDIT,
+        ),
         (
             Some("[resources]\ncloud_slots = 1"),
-            "unknown field `resources`",
+            &["unknown field `resources`"],
             EDIT,
         ),
     ] {
@@ -153,9 +175,33 @@ fn a_missing_or_broken_config_is_one_fail_line_and_leaves_the_account_check_out(
         };
         assert!(line.starts_with("FAIL config: "), "{line}");
         assert!(line.contains(&path.display().to_string()), "{line}");
-        assert!(line.contains(reason), "{reason}: {line}");
+        for reason in reasons {
+            assert!(line.contains(reason), "{reason}: {line}");
+        }
         assert!(line.contains(remedy), "{remedy}: {line}");
     }
+}
+
+/// The line quoted from the file: whole, `|` characters included, and left out when it is empty
+/// (a string still open at the end of the file).
+#[test]
+fn a_parse_error_quotes_the_whole_source_line_and_none_when_it_is_empty() {
+    let env = Env::new();
+    let failure = |contents: &str| {
+        std::fs::write(env.dirs().lathe.join("config.toml"), contents).unwrap();
+        let text = report(&env, &FakeBackend::default()).render();
+        lines(&text, "FAIL config: ").join("\n")
+    };
+
+    let line = failure("placement = \"a|b\" # c|d");
+    assert!(
+        line.contains(", in `placement = \"a|b\" # c|d`: unknown variant"),
+        "{line}"
+    );
+
+    let line = failure("placement = \"\"\"\n\n");
+    assert!(line.contains("TOML parse error at line "), "{line}");
+    assert!(!line.contains(", in `"), "{line}");
 }
 
 #[test]
