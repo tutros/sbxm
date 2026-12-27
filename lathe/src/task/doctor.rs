@@ -26,7 +26,7 @@ pub fn check_settings(
     let settings = match lathe_dir.and_then(|dir| Settings::load(&dir)) {
         Ok(settings) => settings,
         Err(err) => {
-            report.fail(format!("config: {err:#}"));
+            report.fail(format!("config: {}", one_line(&err)));
             return;
         }
     };
@@ -37,6 +37,22 @@ pub fn check_settings(
 /// The cloud account's network mode must be deny-all (milestone 6, P8): sbxm's per-sandbox
 /// allows only narrow egress under it. Checked only with `cloud_slots` set, since a PC whose loop
 /// runs no cloud tasks may have no cloud login; one skip line otherwise. `doctor` changes nothing.
+/// Why lathe's config didn't load, on one line as every check is. The TOML parser's own text
+/// spreads the place, a source excerpt and the reason over several.
+fn one_line(err: &anyhow::Error) -> String {
+    let Some(parse) = err.downcast_ref::<toml::de::Error>() else {
+        return format!("{err:#}");
+    };
+    let text = parse.to_string();
+    let place = text.lines().next().unwrap_or_default();
+    let reason: Vec<&str> = parse.message().lines().collect();
+    format!(
+        "{err}: {place}: {}; fix that setting, or move the file aside and run \
+         `lathe config init` for one that lists every setting",
+        reason.join(" ")
+    )
+}
+
 fn check_cloud_policy(report: &mut Report, settings: &Settings, backend: &dyn SandboxBackend) {
     const WHAT: &str = "cloud account network policy";
     if settings.cloud_slots.is_none() {

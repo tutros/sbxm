@@ -120,11 +120,17 @@ fn a_mode_that_cannot_be_read_fails() {
 
 #[test]
 fn a_missing_or_broken_config_is_one_fail_line_and_leaves_the_account_check_out() {
-    for (contents, reason) in [
-        (None, "run `lathe config init` first"),
-        (Some("cloud_slots = 0\n"), "cloud_slots = 0"),
-        (Some("cloud_slots ="), "invalid config"),
-        (Some("[resources]\ncloud_slots = 1\n"), "resources"),
+    const EDIT: &str = "fix that setting, or move the file aside and run `lathe config init`";
+    for (contents, reason, remedy) in [
+        (None, "no config at", "run `lathe config init` first"),
+        (Some("cloud_slots = 0"), "cloud_slots = 0", "set 1 or more"),
+        (Some("cloud_slots ="), "line 1, column 14", EDIT),
+        (Some("cloud_slots = \"two\""), "expected u32", EDIT),
+        (
+            Some("[resources]\ncloud_slots = 1"),
+            "unknown field `resources`",
+            EDIT,
+        ),
     ] {
         let env = Env::new();
         let path = env.dirs().lathe.join("config.toml");
@@ -132,18 +138,23 @@ fn a_missing_or_broken_config_is_one_fail_line_and_leaves_the_account_check_out(
             Some(contents) => std::fs::write(&path, contents).unwrap(),
             None => std::fs::remove_file(&path).unwrap(),
         }
+        // What sbxm's checks print, before lathe adds its own.
+        let before = report_with(&env, Err(anyhow!("x")), &FakeBackend::default()).render();
+        let before: Vec<&str> = before.lines().filter(|l| *l != "FAIL config: x").collect();
 
         let report = report(&env, &FakeBackend::default());
 
         let text = report.render();
         assert!(report.failed(), "{text}");
-        let failed: Vec<&str> = text.lines().filter(|l| l.starts_with("FAIL ")).collect();
-        assert_eq!(failed.len(), 1, "{text}");
-        assert!(failed[0].starts_with("FAIL config: "), "{text}");
-        assert!(text.contains(reason), "{reason}: {text}");
-        assert!(!text.contains("network policy"), "{text}");
-        // sbxm's checks still ran.
-        assert!(!lines(&text, "sbx daemon answers").is_empty(), "{text}");
+        let all: Vec<&str> = text.lines().collect();
+        assert_eq!(all[..before.len()], before, "{text}");
+        let [line] = all[before.len()..] else {
+            panic!("one added line: {text}");
+        };
+        assert!(line.starts_with("FAIL config: "), "{line}");
+        assert!(line.contains(&path.display().to_string()), "{line}");
+        assert!(line.contains(reason), "{reason}: {line}");
+        assert!(line.contains(remedy), "{remedy}: {line}");
     }
 }
 
