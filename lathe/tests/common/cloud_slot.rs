@@ -112,5 +112,5 @@ pub fn full_until_first_wait(env: &Env) -> sbxm::disk::Guard {
 
 /// The start of a `--no-wait` refusal of [`full`].
 pub fn refusal() -> String {
-    format!("no free cloud slot (cloud_slots = 1 in config.toml): held by {HOLDER}")
+    format!("no free cloud slot (cloud_slots = 1 in lathe's config.toml): held by {HOLDER}")
 }

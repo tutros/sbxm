@@ -218,7 +218,7 @@ fn child() {
             let free = review_pool(&f).join("slot-1.json");
             let gate = gate(&f, move |_| std::fs::remove_file(&free).unwrap());
             let _slot = slot::take_review(
-                &config,
+                config.review_slots(slot::Provider::OpenAi),
                 &gate,
                 sbxm::harness::Harness::Codex,
                 Some("issue-41"),

@@ -115,7 +115,7 @@ fn queue(dir: &Path) -> Vec<String> {
 
 fn take(config: &GlobalConfig, gate: &Gate, harness: Harness) -> anyhow::Result<slot::Slot> {
     slot::take_review(
-        config,
+        config.review_slots(slot::Provider::of(harness)),
         gate,
         harness,
         Some("issue-9"),
@@ -182,7 +182,7 @@ fn with_openai_at_one_a_second_codex_review_waits_but_a_claude_review_does_not()
     });
     let mut warn = Vec::new();
     let codex = slot::take_review(
-        &config,
+        config.review_slots(slot::Provider::OpenAi),
         &codex_gate,
         Harness::Codex,
         None,
@@ -243,7 +243,7 @@ fn a_holder_that_died_is_taken_over_with_one_line() {
     let (gate, sleeps) = gate(&env, vec![], |_| panic!("a dead holder doesn't hold"));
     let mut warn = Vec::new();
     let held = slot::take_review(
-        &config,
+        config.review_slots(slot::Provider::OpenAi),
         &gate,
         Harness::Codex,
         None,
@@ -299,7 +299,7 @@ fn no_wait_with_no_free_review_slot_refuses_naming_the_setting_and_the_holder() 
     let err = format!("{:#}", take(&config, &gate, Harness::Codex).unwrap_err());
     assert!(
         err.starts_with(
-            "no free review slot ([resources.review_slots] openai = 1 in config.toml): held by sbxm task run --issue 7"
+            "no free review slot ([review_slots] openai = 1 in lathe's config.toml): held by sbxm task run --issue 7"
         ),
         "{err}"
     );
@@ -332,7 +332,7 @@ fn the_review_status_line_counts_the_slots_in_use_and_names_a_waiting_review() {
         panic!("a read waited")
     });
     assert_eq!(
-        slot::review_status_line(&config.resources.review_slots, &gate),
+        slot::review_status_line(|p| config.review_slots(p), &gate),
         "review slots: openai 1 of 1, google 0 of 1, anthropic 0 of 3; waiting: issue-8 (openai)"
     );
 }
@@ -427,7 +427,7 @@ fn an_empty_pool_at_the_counters_maximum_reports_none_used_and_admits_a_review()
     );
     let (gate, _) = gate(&env, vec![], |_| panic!("an empty pool doesn't wait"));
     assert_eq!(
-        slot::review_status_line(&config.resources.review_slots, &gate),
+        slot::review_status_line(|p| config.review_slots(p), &gate),
         format!("review slots: openai 0 of 1, google 0 of 1, anthropic 0 of {max}")
     );
     let held = take(&config, &gate, Harness::Claude).unwrap();
@@ -454,7 +454,7 @@ fn a_pool_at_the_counters_maximum_with_slots_held_takes_the_first_free_index() {
         panic!("slots are free")
     });
     assert_eq!(
-        slot::review_status_line(&config.resources.review_slots, &gate),
+        slot::review_status_line(|p| config.review_slots(p), &gate),
         format!("review slots: openai 0 of 1, google 0 of 1, anthropic 2 of {max}")
     );
     let held = take(&config, &gate, Harness::Claude).unwrap();
@@ -481,7 +481,7 @@ fn status_keeps_a_live_holder_visible_when_another_slot_file_is_not_utf8() {
     }
     let (gate, _) = gate(&env, vec![(A, 2000)], |_| panic!("status waited"));
 
-    let review = slot::review_status_line(&config.resources.review_slots, &gate);
+    let review = slot::review_status_line(|p| config.review_slots(p), &gate);
     let local = slot::status_line(3, &gate);
     let cloud = slot::cloud_status_line(3, &gate);
 
@@ -511,7 +511,7 @@ fn status_counts_a_holder_once_when_two_file_names_map_to_its_slot() {
     }
     let (gate, _) = gate(&env, vec![(A, 2000)], |_| panic!("status waited"));
 
-    let review = slot::review_status_line(&config.resources.review_slots, &gate);
+    let review = slot::review_status_line(|p| config.review_slots(p), &gate);
     let local = slot::status_line(1, &gate);
     let cloud = slot::cloud_status_line(1, &gate);
 

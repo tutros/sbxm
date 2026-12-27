@@ -401,7 +401,12 @@ pub fn take_cloud_slot(env: &TaskEnv, record: &Record) -> Result<crate::slot::Sl
         say: env.progress,
         line: Vec::new(),
     };
-    crate::slot::take_cloud(&global, &env.disk.slot, Some(&record.id), &mut lines)
+    crate::slot::take_cloud(
+        global.resources.cloud_slots,
+        &env.disk.slot,
+        Some(&record.id),
+        &mut lines,
+    )
 }
 
 /// The machine's sandbox slot for a cloud task's host-tier gates (decision 317(5)), held until
@@ -447,7 +452,8 @@ pub fn take_cloud_slot_checked(
     if makes.reviewer {
         check_reviewer_inputs(config_dir, backend, config, Location::Cloud)?;
     }
-    crate::slot::take_cloud(&GlobalConfig::load(config_dir)?, &guard.slot, task, warn)
+    let count = GlobalConfig::load(config_dir)?.resources.cloud_slots;
+    crate::slot::take_cloud(count, &guard.slot, task, warn)
 }
 
 /// The machine's review slot of the reviewer's provider (issue 757): waits in arrival order while
@@ -463,8 +469,9 @@ fn take_review_slot(env: &TaskEnv, record: &Record, resume: &str) -> Result<crat
         say: env.progress,
         line: Vec::new(),
     };
+    let provider = crate::slot::Provider::of(env.config.reviewer.harness);
     crate::slot::take_review(
-        &global,
+        global.review_slots(provider),
         &env.disk.slot,
         env.config.reviewer.harness,
         Some(&record.id),

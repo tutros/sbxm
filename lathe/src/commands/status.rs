@@ -184,7 +184,10 @@ pub fn run_with(
             frame.section(&format!("{}\n", slot::cloud_status_line(*count, gate)))?;
         }
         if let Some((counts, gate)) = &env.review_slots {
-            frame.section(&format!("{}\n", slot::review_status_line(counts, gate)))?;
+            frame.section(&format!(
+                "{}\n",
+                slot::review_status_line(|p| counts.get(p), gate)
+            ))?;
         }
         let drives = footer::read(base, &env.disk);
         frame.section(&footer::render(&drives, env.disk.min_free_disk, width))?;

@@ -20,12 +20,12 @@
 //! request ([`Gate::stop`], issue 570): a stop gives up the ticket, or the slot just taken, and
 //! the command fails with [`Stopped`], having created nothing.
 //!
-//! `[resources] cloud_slots = N` (issue 599, decision 317) limits the commands that create a
+//! `cloud_slots = N` in lathe's config (issue 599, decision 317; its count is the caller's) limits the commands that create a
 //! cloud sandbox the same way, in a pool of its own ([`Pool::Cloud`], taken with [`take_cloud`]):
 //! its own folder next to the sandbox slots' ([`cloud_slots_dir`]), and its own held slot per
 //! thread, so a cloud command and a local one never wait on each other.
 //!
-//! `[resources.review_slots]` (issue 757, decision 371) limits the reviews of one provider the same
+//! `[review_slots]` in lathe's config (issue 757, decision 371; the count is the caller's) limits the reviews of one provider the same
 //! way, a pool per provider ([`Pool::Review`], taken with [`take_review`], in `review-slots-<provider>`
 //! folders next to the sandbox slots'). Unlike the other two it is never unset: the defaults are 1 for
 //! OpenAI, 1 for Google and 3 for Anthropic. Only a gate with [`Gate::review_slots`] takes one, so
@@ -43,7 +43,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{GlobalConfig, ReviewSlots};
+use crate::config::GlobalConfig;
 use crate::harness::Harness;
 use crate::shared::lock;
 use crate::shared::process::{Process, ProcessProbe, SystemProbe};
@@ -80,7 +80,7 @@ impl Provider {
         }
     }
 
-    /// Its key in `[resources.review_slots]`.
+    /// Its key in `[review_slots]`.
     pub fn name(self) -> &'static str {
         match self {
             Provider::OpenAi => "openai",
@@ -98,12 +98,12 @@ pub enum Pool {
     Local,
     /// `cloud_slots` (issue 599, decision 317).
     Cloud,
-    /// `[resources.review_slots]`, one pool per provider (issue 757).
+    /// `[review_slots]`, one pool per provider (issue 757).
     Review(Provider),
 }
 
 impl Pool {
-    /// The `[resources]` setting that sizes it.
+    /// The setting that sizes it.
     fn setting(self) -> &'static str {
         match self {
             Pool::Local => "sandbox_slots",
@@ -116,7 +116,7 @@ impl Pool {
     fn setting_is(self, count: u32) -> String {
         match self {
             Pool::Review(provider) => {
-                format!("[resources.review_slots] {} = {count}", provider.name())
+                format!("[review_slots] {} = {count}", provider.name())
             }
             pool => format!("{} = {count}", pool.setting()),
         }
@@ -142,11 +142,11 @@ impl Pool {
         }
     }
 
-    fn count(self, config: &GlobalConfig) -> Option<u32> {
+    /// The file that holds its setting, as a message names it.
+    fn file(self) -> &'static str {
         match self {
-            Pool::Local => config.resources.sandbox_slots,
-            Pool::Cloud => config.resources.cloud_slots,
-            Pool::Review(provider) => Some(config.review_slots(provider)),
+            Pool::Local => "config.toml",
+            Pool::Cloud | Pool::Review(_) => "lathe's config.toml",
         }
     }
 
@@ -156,9 +156,10 @@ impl Pool {
             .with_context(|| {
                 format!(
                     "cannot find the per-user local data folder the {}s live in; delete {} from \
-                     [resources] of config.toml to run without a limit",
+                     {} to run without a limit",
                     self.noun(),
-                    self.setting()
+                    self.setting(),
+                    self.file()
                 )
             })
     }
@@ -544,7 +545,15 @@ pub fn take(
 ) -> Result<Slot> {
     // On a cloud-only PC (decision 353) a wait would never end.
     config.require_local()?;
-    take_in(Pool::Local, true, config, gate, task, None, warn)
+    take_in(
+        Pool::Local,
+        true,
+        config.resources.sandbox_slots,
+        gate,
+        task,
+        None,
+        warn,
+    )
 }
 
 /// [`take`] for one step of a command, given back when the returned handle drops even while a
@@ -560,27 +569,35 @@ pub fn take_for_step(
     if config.cloud_only() {
         return Ok(Slot::none());
     }
-    take_in(Pool::Local, false, config, gate, task, None, warn)
+    take_in(
+        Pool::Local,
+        false,
+        config.resources.sandbox_slots,
+        gate,
+        task,
+        None,
+        warn,
+    )
 }
 
-/// [`take`] for a command that creates cloud sandboxes: a slot of `cloud_slots`, nothing when it
-/// is unset (issue 599).
+/// [`take`] for a command that creates cloud sandboxes: a slot of `count`, which is
+/// `cloud_slots`, nothing when it is `None` (issue 599).
 pub fn take_cloud(
-    config: &GlobalConfig,
+    count: Option<u32>,
     gate: &Gate,
     task: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
-    take_in(Pool::Cloud, true, config, gate, task, None, warn)
+    take_in(Pool::Cloud, true, count, gate, task, None, warn)
 }
 
 /// [`take`] for one review, in the pool of its reviewer's provider (issue 757): a slot of
-/// `[resources.review_slots]`, waiting in arrival order when they are all held. Given back when the
+/// `count`, the provider's `[review_slots]`, waiting in arrival order when they are all held. Given back when the
 /// returned handle drops, also inside a [`Hold`]. Nothing when `gate` doesn't take review slots.
 /// `resume` is the command that goes on with the task if the slot is refused (`--no-wait`). A stop
 /// ([`Gate::review_stop`]) ends only a wait, and the task is left as it is, to be resumed.
 pub fn take_review(
-    config: &GlobalConfig,
+    count: u32,
     gate: &Gate,
     harness: Harness,
     task: Option<&str>,
@@ -593,7 +610,7 @@ pub fn take_review(
     take_in(
         Pool::Review(Provider::of(harness)),
         false,
-        config,
+        Some(count),
         gate,
         task,
         Some(resume),
@@ -605,13 +622,13 @@ pub fn take_review(
 fn take_in(
     pool: Pool,
     kept_by_hold: bool,
-    config: &GlobalConfig,
+    count: Option<u32>,
     gate: &Gate,
     task: Option<&str>,
     resume: Option<&str>,
     warn: &mut dyn Write,
 ) -> Result<Slot> {
-    let Some(slots) = pool.count(config) else {
+    let Some(slots) = count else {
         return Ok(Slot(None));
     };
     if let Some(held) = HELD.with(|held| held.borrow()[held_index(pool)].upgrade()) {
@@ -864,17 +881,19 @@ impl Slots<'_> {
             .unwrap_or_else(|| "another command taking the last one".to_owned());
         if let Some(resume) = self.resume {
             bail!(
-                "no free {} ({} in config.toml): {why}; once it ends, continue this task with \
+                "no free {} ({} in {}): {why}; once it ends, continue this task with \
                  `{resume}` (without --no-wait, it waits for a slot)",
                 self.pool.noun(),
-                self.pool.setting_is(self.count)
+                self.pool.setting_is(self.count),
+                self.pool.file()
             )
         }
         bail!(
-            "no free {} ({} in config.toml): {why}; run this command again once it ends, or \
+            "no free {} ({} in {}): {why}; run this command again once it ends, or \
              without --no-wait to wait for a slot",
             self.pool.noun(),
-            self.pool.setting_is(self.count)
+            self.pool.setting_is(self.count),
+            self.pool.file()
         )
     }
 
@@ -1088,12 +1107,12 @@ fn status_line_in(pool: Pool, count: u32, gate: &Gate) -> String {
 /// Every provider's review slots in use, in one line for `sbxm status` (issue 757), and the
 /// tasks whose review waits for one: `review slots: openai 1 of 1, google 0 of 1, anthropic 0 of
 /// 3; waiting: issue-7 (openai)`. Reads only.
-pub fn review_status_line(counts: &ReviewSlots, gate: &Gate) -> String {
+pub fn review_status_line(counts: impl Fn(Provider) -> u32, gate: &Gate) -> String {
     let mut used = Vec::new();
     let mut waiting = Vec::new();
     for provider in Provider::ALL {
         let pool = Pool::Review(provider);
-        let count = counts.get(provider);
+        let count = counts(provider);
         let Ok(dir) = gate.dir(pool) else {
             used.push(format!(
                 "{} {count}, in a folder that can't be found",

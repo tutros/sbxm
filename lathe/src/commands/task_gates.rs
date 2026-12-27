@@ -138,8 +138,14 @@ pub fn run(
         },
     };
     // A cloud worker sandbox found gone is made again only once a cloud slot is held (issue 599).
-    let mut take_cloud_slot =
-        || slot::take_cloud(&global, &opts.disk.slot, Some(&id), &mut **out.borrow_mut());
+    let mut take_cloud_slot = || {
+        slot::take_cloud(
+            global.resources.cloud_slots,
+            &opts.disk.slot,
+            Some(&id),
+            &mut **out.borrow_mut(),
+        )
+    };
     let gated =
         pipeline::gate_on_demand_taking(&env, &mut prepared, opts.tiers, &mut take_cloud_slot);
     let out = out.into_inner();
