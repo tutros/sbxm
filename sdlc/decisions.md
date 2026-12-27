@@ -168,6 +168,10 @@ Decisions 371-372: `sdlc/decisions/` (`sdlc/retros/2026-12-16-retro.md`).
 
 Decisions 375-383: `sdlc/decisions/` (inside this repo first, by workers, with the history kept [375]; sbxm as a pinned git dependency [376]; command names, `status` and `doctor` [377]; config and visible names [378]; one loop for several repos, with the database milestone [379]; numbers, issues, docs and skills [380]; the proof and the way back [381]; the plan-level choices P1-P3 [382]; templates in use, added 2026-12-25 from PR 799's review [383]). The plan: `sdlc/milestone-7.md`.
 
+## Round 35: the 2026-12-26 retro (2026-12-26)
+
+Decisions 384-386: `sdlc/decisions/` (`sdlc/retros/2026-12-26-retro.md`).
+
 ## Open research spikes
 - **S1–S4:** Done 2026-09-24; see "Spike results" below.
 - **S6:** Done 2026-09-24 (partial); spec `sdlc/spikes/S6.md`, evidence `sdlc/spikes/S6-results.md`, conclusions in decisions 48 and 49.
