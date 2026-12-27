@@ -1,5 +1,5 @@
 //! The integration tests, built as one test binary (issue 473): one module per test file, so a
-//! test's name starts with its file's (`cargo test --test main <file>::` runs one file's tests).
+//! test's name starts with its file's (`cargo test -p lathe --test main <file>::` runs one file's tests).
 //! The files directly in `tests/` are binaries of their own: the real-`sbx` tests, and the tests
 //! that set state for their whole process (`test_layout` lists them).
 

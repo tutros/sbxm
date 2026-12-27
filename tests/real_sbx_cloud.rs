@@ -1,20 +1,12 @@
-//! Milestone 4 slice 9 (`sdlc/milestone-4.md`, work-order item 9; decisions 260, 267): the walk
-//! against the real Docker Cloud Sandboxes. It costs money, so every test is `#[ignore]`d **and**
-//! skipped (saying why) unless `SBXM_REAL_CLOUD=1` and `SBXM_REAL_BASE_DIR` are set. Run with:
-//! `SBXM_REAL_CLOUD=1 SBXM_REAL_BASE_DIR=<existing dir, not on C: (decision 56)> cargo test --test
-//! real_sbx_cloud -- --ignored`
-//! Needs `sbx` 0.55.2 or later logged in to the cloud (an account in deny-all), sbxm's buildx
-//! builder (`sbxm doctor` makes it), with the `anthropic` OAuth login stored
-//! there (`sbx secret set anthropic --oauth --cloud`). Every sandbox is on the small shape (2 CPUs,
-//! 4 GiB).
+//! Decision 267's first capture, against the real Docker Cloud Sandboxes: what `sbx` says when not
+//! logged in (milestone 4 slice 9; the walk itself is `lathe`'s, in `lathe/tests/real_sbx_cloud.rs`).
+//! The test is `#[ignore]`d **and** skipped (saying why) unless `SBXM_REAL_CLOUD=1`,
+//! `SBXM_REAL_BASE_DIR` and `SBXM_REAL_CLOUD_LOGGED_OUT=1` are set. Run it after `sbx logout`:
+//! `SBXM_REAL_CLOUD=1 SBXM_REAL_CLOUD_LOGGED_OUT=1 SBXM_REAL_BASE_DIR=<existing dir, not on C:
+//! (decision 56)> cargo test -p sbxm --test real_sbx_cloud -- --ignored`
 //!
-//! Decision 267's captures: [`cloud_walk_against_real_sbx`] writes any removal answer that says
-//! "temporarily unavailable" to `src/backend/fixtures/sbx-cloud-rm-unavailable.txt`, which replaces
-//! slice 3's S14-worded text (the `unavailable()` helpers in `tests/main/task_lifetime.rs`,
-//! `tests/main/task_cloud.rs` and the `UNAVAILABLE` constants of `tests/main/task_cloud_rm.rs` and
-//! `tests/main/task_cloud_finish.rs`); [`capture_not_logged_in`], run by hand after `sbx logout`
-//! with `SBXM_REAL_CLOUD_LOGGED_OUT=1`, writes `src/backend/fixtures/sbx-cloud-not-logged-in.txt`,
-//! which replaces slice 2's made-up `src/backend/fixtures/sbx-cloud-ls-not-logged-in-made-up.txt`.
+//! It writes `src/backend/fixtures/sbx-cloud-not-logged-in.txt`, which replaces slice 2's made-up
+//! `src/backend/fixtures/sbx-cloud-ls-not-logged-in-made-up.txt`; copy it to `lathe`'s fixtures too.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

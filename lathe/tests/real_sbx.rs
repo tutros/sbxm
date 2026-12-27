@@ -1,5 +1,5 @@
-//! Tests against the real `sbx`. Run with:
-//! `SBXM_REAL_BASE_DIR=<existing dir, not on C: (decision 56)> cargo test --test real_sbx -- --ignored`
+//! Tests against the real `sbx`. Run both crates' with:
+//! `SBXM_REAL_BASE_DIR=<existing dir, not on C: (decision 56)> cargo test --workspace --test real_sbx -- --ignored`
 //! Needs a logged-in `sbx` with the `anthropic` secret stored.
 
 #[path = "common/mod.rs"]

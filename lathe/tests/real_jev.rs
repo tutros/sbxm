@@ -1,6 +1,6 @@
 //! Issue 285 (decision 241) against the real `sbx`, both `#[ignore]`d:
 //!
-//! - `SBXM_REAL_BASE_DIR=<existing dir, not on C:> cargo test --test real_jev scoped -- --ignored`
+//! - `SBXM_REAL_BASE_DIR=<existing dir, not on C:> cargo test -p lathe --test real_jev scoped -- --ignored`
 //!   creates a custom secret scoped to one sandbox, from a helper printing a **fake** token, and
 //!   proves on a header-echo host (`httpbin.org`) that the proxy swaps the placeholder in a header
 //!   and nowhere else; then removes the sandbox and the secret. Needs `sbx` 0.46.0 or newer.

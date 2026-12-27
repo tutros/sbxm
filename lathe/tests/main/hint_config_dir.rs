@@ -18,7 +18,7 @@ const HEADER: &str = "to run the commands above as this one ran, first:\n";
 
 /// The review's reproduction (PR #588, Q-1) through the binary: a task command run with a relative
 /// `SBXM_CONFIG_DIR` away from the task's checkout prints a block whose lines, run as printed,
-/// load the same config (here `config profiles-dir` reads it), not `no config at ../config`.
+/// load the same config (here `task status --issue 41` reads it), not `no config at ../config`.
 #[cfg(unix)]
 #[test]
 fn the_binarys_block_loads_the_same_config_after_its_cd() {
