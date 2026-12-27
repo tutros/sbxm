@@ -1,10 +1,10 @@
 //! Several tasks at once (issue 615, milestone 5 slice 4; decisions 317(4), (6), 321): with
-//! `[resources] cloud_slots` set, the loop keeps up to `sandbox_slots` local and `cloud_slots`
+//! `cloud_slots` set, the loop keeps up to `sandbox_slots` local and `cloud_slots`
 //! cloud children running, each an issue task end to end as [`Loop::task`] runs one, and reacts to
 //! each child's end as it happens. With `cloud_slots` unset the loop is [`super::work`], one task
 //! at a time, as before (decision 321(5)).
 //!
-//! - **Routing:** with `[resources] placement = "cloud-first"` (issue 648, the default since
+//! - **Routing:** with `placement = "cloud-first"` (issue 648, the default since
 //!   decision 326 and issue 735) a free cloud slot takes the largest issue that may run there
 //!   ([`queue::largest_first`]), and a free local slot the first in the queue's order that may
 //!   run locally. With `placement = "local-first"` (317(4)) the next issue goes to the first free

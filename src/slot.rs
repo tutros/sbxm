@@ -20,16 +20,18 @@
 //! request ([`Gate::stop`], issue 570): a stop gives up the ticket, or the slot just taken, and
 //! the command fails with [`Stopped`], having created nothing.
 //!
-//! `cloud_slots = N` in lathe's config (issue 599, decision 317; its count is the caller's) limits the commands that create a
-//! cloud sandbox the same way, in a pool of its own ([`Pool::Cloud`], taken with [`take_cloud`]):
-//! its own folder next to the sandbox slots' ([`cloud_slots_dir`]), and its own held slot per
-//! thread, so a cloud command and a local one never wait on each other.
+//! `cloud_slots = N` in lathe's config (issue 599, decision 317; its count is the caller's)
+//! limits the commands that create a cloud sandbox the same way, in a pool of its own
+//! ([`Pool::Cloud`], taken with [`take_cloud`]): its own folder next to the sandbox slots'
+//! ([`cloud_slots_dir`]), and its own held slot per thread, so a cloud command and a local one
+//! never wait on each other.
 //!
-//! `[review_slots]` in lathe's config (issue 757, decision 371; the count is the caller's) limits the reviews of one provider the same
-//! way, a pool per provider ([`Pool::Review`], taken with [`take_review`], in `review-slots-<provider>`
-//! folders next to the sandbox slots'). Unlike the other two it is never unset: the defaults are 1 for
-//! OpenAI, 1 for Google and 3 for Anthropic. Only a gate with [`Gate::review_slots`] takes one, so
-//! tests never touch the machine's folder unless they ask.
+//! `[review_slots]` in lathe's config (issue 757, decision 371; the count is the caller's) limits
+//! the reviews of one provider the same way, a pool per provider ([`Pool::Review`], taken with
+//! [`take_review`], in `review-slots-<provider>` folders next to the sandbox slots'). Unlike the
+//! other two it is never unset: the defaults are 1 for OpenAI, 1 for Google and 3 for Anthropic.
+//! Only a gate with [`Gate::review_slots`] takes one, so tests never touch the machine's folder
+//! unless they ask.
 
 use std::cell::RefCell;
 use std::collections::HashMap;

@@ -161,7 +161,7 @@ pub enum TaskCommand {
         /// min_free_disk free.
         #[arg(long)]
         ignore_disk: bool,
-        /// When sandbox_slots in config.toml (cloud_slots for cloud sandboxes) has no free slot,
+        /// When sandbox_slots in config.toml (cloud_slots in lathe's config.toml for cloud sandboxes) has no free slot,
         /// refuse at once, naming its holder, instead of waiting for one.
         #[arg(long)]
         no_wait: bool,
@@ -227,7 +227,7 @@ pub enum TaskCommand {
         /// min_free_disk free.
         #[arg(long)]
         ignore_disk: bool,
-        /// When sandbox_slots in config.toml (cloud_slots for cloud sandboxes) has no free slot,
+        /// When sandbox_slots in config.toml (cloud_slots in lathe's config.toml for cloud sandboxes) has no free slot,
         /// refuse at once, naming its holder, instead of waiting for one.
         #[arg(long)]
         no_wait: bool,
@@ -249,7 +249,7 @@ pub enum TaskCommand {
         /// min_free_disk free.
         #[arg(long)]
         ignore_disk: bool,
-        /// When sandbox_slots in config.toml (cloud_slots for cloud sandboxes) has no free slot,
+        /// When sandbox_slots in config.toml (cloud_slots in lathe's config.toml for cloud sandboxes) has no free slot,
         /// refuse at once, naming its holder, instead of waiting for one.
         #[arg(long)]
         no_wait: bool,
@@ -297,7 +297,7 @@ pub enum TaskCommand {
         /// min_free_disk free.
         #[arg(long)]
         ignore_disk: bool,
-        /// When sandbox_slots in config.toml (cloud_slots for cloud sandboxes) has no free slot,
+        /// When sandbox_slots in config.toml (cloud_slots in lathe's config.toml for cloud sandboxes) has no free slot,
         /// refuse at once, naming its holder, instead of waiting for one.
         #[arg(long)]
         no_wait: bool,
@@ -324,7 +324,7 @@ pub enum TaskCommand {
         /// less than min_free_disk free.
         #[arg(long)]
         ignore_disk: bool,
-        /// When sandbox_slots in config.toml (cloud_slots for cloud sandboxes) has no free slot,
+        /// When sandbox_slots in config.toml (cloud_slots in lathe's config.toml for cloud sandboxes) has no free slot,
         /// refuse at once, naming its holder, instead of waiting for one.
         #[arg(long)]
         no_wait: bool,
@@ -399,7 +399,7 @@ pub enum TaskCommand {
         /// min_free_disk free.
         #[arg(long)]
         ignore_disk: bool,
-        /// When sandbox_slots in config.toml (cloud_slots for cloud sandboxes) has no free slot,
+        /// When sandbox_slots in config.toml (cloud_slots in lathe's config.toml for cloud sandboxes) has no free slot,
         /// refuse at once, naming its holder, instead of waiting for one.
         #[arg(long)]
         no_wait: bool,

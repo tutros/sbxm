@@ -70,7 +70,10 @@ fn run_cloud_with_cloud_slots_unset_is_a_skip_with_its_reason() {
         location::for_loop(&labels(&[RUN_CLOUD_LABEL]), None, false),
         Err(NEEDS_CLOUD_SLOTS.to_owned())
     );
-    assert_eq!(NEEDS_CLOUD_SLOTS, "run-cloud needs [resources] cloud_slots");
+    assert_eq!(
+        NEEDS_CLOUD_SLOTS,
+        "run-cloud needs cloud_slots in lathe's config.toml"
+    );
 }
 
 #[test]
@@ -364,12 +367,14 @@ fn the_loop_skips_a_run_cloud_issue_while_cloud_slots_is_unset_creating_nothing(
 
     assert!(calls.is_empty(), "{calls:?}");
     assert!(
-        out.contains("skipped #3 Fix 3: run-cloud needs [resources] cloud_slots\n"),
+        out.contains("skipped #3 Fix 3: run-cloud needs cloud_slots in lathe's config.toml\n"),
         "{out}"
     );
     // The report of the issues passed over says it too.
     assert!(
-        out.contains("passed over:\n  #3 Fix 3: run-cloud needs [resources] cloud_slots\n"),
+        out.contains(
+            "passed over:\n  #3 Fix 3: run-cloud needs cloud_slots in lathe's config.toml\n"
+        ),
         "{out}"
     );
     assert!(!record::task_dir(&env.base_dir(), "issue-3").exists());
@@ -417,7 +422,7 @@ fn check_says_a_run_cloud_issue_needs_cloud_slots() {
     assert!(!taken, "{out}");
     assert_eq!(
         out,
-        "#3 Fix 3: skip: run-cloud needs [resources] cloud_slots\n\
+        "#3 Fix 3: skip: run-cloud needs cloud_slots in lathe's config.toml\n\
          command: none, no issue would be taken\n"
     );
 }

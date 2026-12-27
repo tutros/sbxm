@@ -688,7 +688,7 @@ pub fn fetch(github: &dyn GitHubBackend, repo: &Result<String, String>, base: &P
 }
 
 /// [`fetch`], checking the issues of `listed` (a loop's `--issue` list still to come, issue 536)
-/// instead of the queue's when given, with `cloud_slots` as `[resources]` sets it (issue 600: a
+/// instead of the queue's when given, with `cloud_slots` as lathe's config sets it (issue 600: a
 /// `run-cloud` issue needs it).
 pub fn fetch_checking(
     github: &dyn GitHubBackend,
@@ -838,7 +838,7 @@ pub struct View {
     pub pause: loop_pause::State,
     /// The job files in the queue folder (issue 528), whether or not a loop runs.
     pub jobs: Jobs,
-    /// Whether the loop routes with `[resources] placement = "cloud-first"` (issue 648).
+    /// Whether the loop routes with `placement = "cloud-first"` (issue 648).
     pub cloud_first: bool,
     /// For a lock whose process is gone: what that loop left (issue 671).
     pub dead: Option<Dead>,

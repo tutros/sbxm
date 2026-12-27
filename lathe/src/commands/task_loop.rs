@@ -1,6 +1,6 @@
 //! `sbxm task loop [--cap N] [--issue N ...]` (issue 320, decision 245 (b) to (h)): works through
 //! the open issues labeled `ready-for-worker` one task at a time (several at once with
-//! `[resources] cloud_slots` set, [`parallel`], issue 615), end to end: `task run`, then
+//! `cloud_slots` set, [`parallel`], issue 615), end to end: `task run`, then
 //! `task finish` (a draft PR for a work stop), then `task file-findings --create` for a clean
 //! task; with `[loop] should_fix = "fix"` a clean task with should-fix findings sized S first gets
 //! one fix round on them, `task resume --rounds 1 --should-fix` (decision 306, issue 510). It
@@ -20,7 +20,7 @@
 //! [`TaskSteps`] runs the real commands: an issue task's `task run` and `task resume` as child
 //! `sbxm` processes ([`child`], issue 612), whose `outcome.json` and task record are all the loop
 //! reads of how they ended (decision 321(2)); the other steps in this process, except that with
-//! `[resources] cloud_slots` set the resolves, log-fixes and queued jobs run as children too
+//! `cloud_slots` set the resolves, log-fixes and queued jobs run as children too
 //! ([`job_children`], issue 633).
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -917,7 +917,7 @@ struct Loop<'a> {
     /// The notifier and the keys shown (issue 530); `None` with `[notify] toasts = false` or no
     /// notifier wired: nothing shown, nothing written.
     notify: Option<(&'a dyn Notifier, Shown)>,
-    /// `[resources] cloud_slots`: unset, the loop runs no issue in the cloud by its label (decision
+    /// `cloud_slots`: unset, the loop runs no issue in the cloud by its label (decision
     /// 317(3), issue 600).
     cloud_slots: Option<u32>,
     /// `sandbox_slots = 0`: nothing runs locally (decision 353).
