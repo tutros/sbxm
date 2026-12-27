@@ -1,6 +1,6 @@
 ---
 name: sdlc-issue-flow
-description: How one GitHub issue moves from open to merged and cleaned up in this project - ready the issue (open points, size, boundary cases, external facts), check the machine (disk, templates, secrets), run the sbxm task, the real check, the review loop and its stop rules, finish, merge or auto-merge, clean up, and record every promised follow-up on GitHub. Use whenever you take an issue (or a hand-made PR) through to merge, and as the checklist an orchestrator follows.
+description: How one GitHub issue moves from open to merged and cleaned up in this project - ready the issue (open points, size, boundary cases, external facts), check the machine (Docker Desktop, secrets), run the sbxm task, the real check, the review loop and its stop rules, finish, merge or auto-merge, clean up, and record every promised follow-up on GitHub. Use whenever you take an issue (or a hand-made PR) through to merge, and as the checklist an orchestrator follows.
 ---
 
 # Issue flow (decision 279, an experiment)
@@ -21,8 +21,8 @@ build sbxm tasks run with (a machine's own wrapper; never a fresh `cargo run`).
 - Decision 244: if the change has a limit, a size or an identity, the body lists the boundary cases. A change that
   takes a path lists relative, absolute and missing paths among them, and a fix round tests the exact variant a
   finding names (issue 455, an experiment).
-- Decision 332 (an experiment): for an issue that changes the loop or a task's stages, the boundary cases also list each new step failing, a loop restart in the middle of it, and each loop mode it runs in (in-process, child, cloud).
-- Decision 371 (an experiment): for an issue that adds a refusal or a new mode (a config value, a placement, a deferred feature), search the code for every caller of what is refused or changed, and for every message that names a command the change refuses; list each as an entry point with a test, or plan one shared up-front check and list its callers. Size it by entry points, not modules: more than 5 entry points is at least M.
+- Decision 332 (an experiment): for an issue that changes the loop or a task's stages, the boundary cases also list each new step failing, a loop restart in the middle of it, and each loop mode it runs in (in-process, child, cloud). Decision 385 (an experiment): the test of a restart or resume case saves the task, reopens it from disk and runs the real command. The issue's acceptance list asks the worker to remove the line each such test guards, see the test fail, put it back, and name the line in its result.
+- Decision 371 (an experiment): for an issue that adds a refusal or a new mode (a config value, a placement, a deferred feature), search the code for every caller of what is refused or changed, and for every message that names a command the change refuses; list each as an entry point with a test, or plan one shared up-front check and list its callers. Size it by entry points, not modules: more than 5 entry points is at least M. Decision 386 (an experiment): search for the refused command's name in every message, not only the ones near the change, and list what was searched and each hit in the issue, also when none is affected.
 - Decision 273: if it depends on an external tool's behavior a spike recorded, re-run that check by hand first.
   If its PR needs a real check that only runs on the host (an ignored real test, many runs on Windows), write a
   body line `**Real check:** <what to run; what counts as a pass>` (issue 547): the loop then never arms the PR,
@@ -62,18 +62,14 @@ build sbxm tasks run with (a machine's own wrapper; never a fresh `cargo run`).
 ## 3. Check the machine
 
 - Location first: `--local`/`--cloud`, else `[sandbox] location` in `sbxm-task.toml`. Every `sbx` command below
-  takes `--cloud` for a cloud task (`sbx --cloud secret ls`, `sbx --cloud rm`); disk and templates are local only.
-- Local: free space on the drive holding `sbx`'s state (`<sbxm> doctor`): a Rust worker needs about 15-20 GiB above
-  `min_free_disk` (about 19 GiB per worker in milestone 4, 2026-10-30 retro; issue 343's worker took about 15 GB on
-  2026-10-31 and its sandbox went read-only). Free it by removing finished workers' sandboxes (stage 4), never by
-  moving `sbx` state.
-- Local templates (G1), while profiles have a `[template]` section (decision 369 took it out of `sbxm-dev` for `sbx`
-  0.55): a strict template is stale when the profile changed since it was built; rebuild it:
-  `<sbxm> template build <profile> --harness <h> --warm <a clean checkout of main>`, one harness at a time (after a
-  profile change, `just deploy-profiles` first). When only `main`'s lock files changed, the first task rebuilds it
-  from `main` by itself (decision 290, about 4.5 min per harness). A task whose own branch changes `Cargo.lock`
-  stops with a "Needs a decision" hand-back (decision 291): the user approves the crate, it goes onto `main` in a
-  small PR of its own, then the task is resumed. Never warm a template from a worker's or a PR's commit.
+  takes `--cloud` for a cloud task (`sbx --cloud secret ls`, `sbx --cloud rm`).
+- Docker Desktop (decision 384, an experiment): before a task or a review starts, cloud included, `docker desktop
+  status` says running, because kits are built on this machine (decision 355, until #796 removes the need). If it
+  isn't, start it with `docker desktop start` and tell the user; starting it needs no question, stopping it or changing
+  its settings does. After 5 days or more without a Claude run in the cloud, ask the user to renew its cloud sign-in
+  first: `sbx --cloud secret ls` keeps showing an expired one.
+- A task whose own branch changes `Cargo.lock` stops with a "Needs a decision" hand-back (decision 291): the user
+  approves the crate, it goes onto `main` in a small PR of its own, then the task is resumed.
 - Secrets: each provider the task needs is listed (an OAuth login, not a stray API key).
 
 ## 4. Run
