@@ -43,6 +43,7 @@ mod host_gate_slot;
 mod lathe_config;
 mod lathe_config_entry;
 mod lathe_template;
+mod lathe_toml;
 mod main_stack;
 mod new_template;
 mod notify;
