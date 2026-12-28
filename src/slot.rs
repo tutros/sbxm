@@ -306,12 +306,28 @@ impl std::fmt::Debug for Gate {
     }
 }
 
-/// `sbxm` and this process's arguments.
+/// The running program's name and this process's arguments.
 fn command_line() -> String {
-    std::iter::once("sbxm".to_owned())
+    std::iter::once(program_name(std::env::current_exe().ok().as_deref()))
         .chain(std::env::args().skip(1))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The file name of the executable at `exe`, without its folder and without `.exe` in any case;
+/// `sbxm` when there is none to read.
+fn program_name(exe: Option<&Path>) -> String {
+    let name = exe.and_then(|exe| {
+        if exe
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+        {
+            exe.file_stem()
+        } else {
+            exe.file_name()
+        }
+    });
+    name.map_or_else(|| "sbxm".to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 /// What a slot file and a ticket hold.
@@ -1143,6 +1159,30 @@ pub fn review_status_line(counts: impl Fn(Provider) -> u32, gate: &Gate) -> Stri
         line.push_str(&format!("; waiting: {}", waiting.join(", ")));
     }
     line
+}
+
+#[cfg(test)]
+mod program_name_tests {
+    use super::*;
+
+    #[test]
+    fn a_program_is_named_by_its_file_without_folder_or_exe() {
+        for (file, name) in [
+            ("lathe", "lathe"),
+            ("lathe.exe", "lathe"),
+            ("LATHE.EXE", "LATHE"),
+            ("sbxm-95e2c1f.exe", "sbxm-95e2c1f"),
+            ("sbxm-1.2", "sbxm-1.2"),
+            ("sbxm-1.2.exe", "sbxm-1.2"),
+        ] {
+            assert_eq!(program_name(Some(Path::new(file))), name, "{file}");
+        }
+        let nested = Path::new("Program Files")
+            .join("my tools.d")
+            .join("lathe.exe");
+        assert_eq!(program_name(Some(&nested)), "lathe");
+        assert_eq!(program_name(None), "sbxm");
+    }
 }
 
 #[cfg(test)]
