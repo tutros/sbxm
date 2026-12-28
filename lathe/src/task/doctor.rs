@@ -38,6 +38,13 @@ pub fn check_settings(
 /// spreads the place, a source excerpt and the reason over several; the excerpt's source line is
 /// kept, since it names the setting.
 fn one_line(err: &anyhow::Error) -> String {
+    // The file couldn't be read at all (not UTF-8, a folder): the reason alone says no remedy.
+    if err.downcast_ref::<std::io::Error>().is_some() {
+        return format!(
+            "{err:#}; make that path a readable UTF-8 file, or move it aside and run \
+             `lathe config init`"
+        );
+    }
     let Some(parse) = err.downcast_ref::<toml::de::Error>() else {
         return format!("{err:#}");
     };

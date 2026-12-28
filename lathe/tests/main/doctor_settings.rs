@@ -256,3 +256,43 @@ fn the_binary_reports_a_missing_lathe_config_among_its_checks() {
     assert_eq!(lines(&text, "`lathe config init`").len(), 1, "{text}");
     assert!(!lines(&text, "sbx version").is_empty(), "{text}");
 }
+
+// --- PR 814 review of cb92117c, S-1: a file that can't be read has a remedy too ---
+
+/// Bytes that aren't UTF-8, and a folder where the file should be: each one `FAIL config:` line,
+/// naming the file and what to do about it.
+#[test]
+fn a_config_that_cannot_be_read_names_the_remedy() {
+    const REMEDY: &str = "make that path a readable UTF-8 file, or move it aside and run \
+                          `lathe config init`";
+    for folder in [false, true] {
+        let env = Env::new();
+        let path = env.dirs().lathe.join("config.toml");
+        std::fs::remove_file(&path).unwrap();
+        if folder {
+            std::fs::create_dir(&path).unwrap();
+        } else {
+            std::fs::write(&path, [0xff, 0xfe]).unwrap();
+        }
+        // What sbxm's checks print, before lathe adds its own.
+        let before = report_with(&env, Err(anyhow!("x")), &FakeBackend::default()).render();
+        let before: Vec<&str> = before.lines().filter(|l| *l != "FAIL config: x").collect();
+
+        let report = report(&env, &FakeBackend::default());
+
+        let text = report.render();
+        assert!(report.failed(), "{text}");
+        let all: Vec<&str> = text.lines().collect();
+        assert_eq!(all[..before.len()], before, "{text}");
+        let [line] = all[before.len()..] else {
+            panic!("one added line: {text}");
+        };
+        assert!(line.starts_with("FAIL config: "), "{line}");
+        assert!(line.contains(&path.display().to_string()), "{line}");
+        assert!(line.ends_with(&format!("; {REMEDY}")), "{line}");
+        if !folder {
+            assert!(line.contains("valid UTF-8"), "{line}");
+        }
+        assert!(!text.contains("network policy"), "{text}");
+    }
+}
