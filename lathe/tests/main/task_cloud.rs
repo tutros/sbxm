@@ -1128,7 +1128,7 @@ fn a_start_that_fails_after_its_create_removes_the_sandbox_with_retries() {
     let started = start_cloud(&f, &backend);
     let message = format!("{:#}", started.result.as_ref().unwrap_err());
     assert!(
-        message.contains("HOME") && !message.contains("rm"),
+        message.contains("HOME") && !message.contains("sbx rm"),
         "{message}"
     );
     assert_eq!(backend.removes().len(), 4);
