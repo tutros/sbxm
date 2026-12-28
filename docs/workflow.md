@@ -18,12 +18,12 @@ with only warns) and a running Docker Desktop, which builds sbxm's kits on your 
    you set too when `SBXM_CONFIG_DIR` is set (refuses to overwrite). `cloud_slots`, `placement`, `[review_slots]`,
    `[notify]` and `specs_dir` go there, not in sbxm's file. Then `lathe doctor`. README, *lathe's `config.toml`*, has
    the old and new place of each key.
-4. Store the provider secrets in `sbx` (`sbx secret ls`): `anthropic` for Claude, `openai` for Codex (also the default
+5. Store the provider secrets in `sbx` (`sbx secret ls`): `anthropic` for Claude, `openai` for Codex (also the default
    reviewer for a Claude worker), `google` for Antigravity. For `lathe task`, run `gh auth setup-git` once.
    For interactive Antigravity you can sign in inside the sandbox instead: `antigravity_auth = "login"` in
    `config.toml` (see "Antigravity, interactive" below); `lathe run` and `lathe task` still need `google`, and
    login mode refuses while `google` is stored globally, since `sbx` would inject it into the sandbox anyway.
-5. `just deploy-profiles` copies the repo's `profiles/*` into the folder `sbxm config profiles-dir` reports. It replaces
+6. `just deploy-profiles` copies the repo's `profiles/*` into the folder `sbxm config profiles-dir` reports. It replaces
    whole profiles, so deploy from an up-to-date `main`: a profile change that is still on an open PR is lost if you
    deploy from another branch.
 
