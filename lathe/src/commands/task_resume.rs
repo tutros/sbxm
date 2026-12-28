@@ -7,6 +7,7 @@
 //! `--pr N` (issue 485) resumes the `task fix --pr N` task of the PR's current head and, as
 //! `task fix` does, pushes its result onto the PR's branch once its gates pass.
 
+use crate::settings::Dirs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -75,7 +76,7 @@ impl Target {
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -104,7 +105,7 @@ pub fn run(
 
 #[allow(clippy::too_many_arguments)]
 fn run_unrecorded(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,

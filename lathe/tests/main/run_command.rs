@@ -491,9 +491,14 @@ fn run_without_a_config_asks_for_one() {
 
 #[test]
 fn run_with_a_missing_file_names_it_and_points_at_run_init() {
+    // Both configs load before the run file is read (issue 812).
+    let env = common::Env::new();
     let tmp = tempfile::TempDir::new().unwrap();
 
-    let output = cli(tmp.path(), &["run", "nope.toml"])
+    let output = common::lathe(&env.config_dir())
+        .current_dir(tmp.path())
+        .args(["run", "nope.toml"])
+        .assert()
         .failure()
         .get_output()
         .clone();
@@ -616,6 +621,10 @@ fn run_takes_ignore_disk() {
     let env = Env::new();
     let assert = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["run", "--ignore-disk", "missing.toml"])
         .assert()
         .failure();

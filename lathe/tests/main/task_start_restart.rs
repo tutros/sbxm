@@ -97,7 +97,7 @@ fn go(
 ) -> (anyhow::Result<()>, String) {
     let mut out = Vec::new();
     let result = task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         restart,
         backend,
@@ -1126,7 +1126,7 @@ fn a_batch_restart_runs_to_its_end_when_the_screen_stops_taking_output() {
     let mut out = FailsAfterLines(String::new(), 2);
 
     let result = task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options_for(&f, &[41, 42]),
         Some(&Restart {
             confirm: &confirm,
@@ -1198,7 +1198,7 @@ fn a_restore_whose_cleanup_fails_is_unchanged_when_the_screen_fails() {
     let mut out = FailsAfterLines(String::new(), 0);
 
     let result = task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(&f),
         Some(&Restart {
             confirm: &confirm,
@@ -1327,7 +1327,7 @@ fn a_combined_failure_names_the_preparation_restore_folder_and_output_failures()
         .join("issue-41");
 
     let result = task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(&f),
         Some(&Restart {
             confirm: &confirm,

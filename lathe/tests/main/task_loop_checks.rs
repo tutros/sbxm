@@ -312,7 +312,7 @@ fn run_loop(f: &Fixture, script: &Script, gh: &FakeGitHub) -> Ran {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &f.opts(),
         script,
         gh,
@@ -693,6 +693,10 @@ fn a_pause_the_user_cleared_is_not_set_again_for_the_same_run() {
 fn sbxm(f: &Fixture) -> Command {
     let mut cmd = common::lathe_command();
     cmd.env("SBXM_CONFIG_DIR", f.env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&f.env.config_dir()),
+        )
         .current_dir(&f.repo_root);
     cmd
 }

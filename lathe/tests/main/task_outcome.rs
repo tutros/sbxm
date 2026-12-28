@@ -78,7 +78,7 @@ fn options(f: &Fixture) -> Options {
 
 fn task_run(f: &Fixture, backend: &FakeBackend) -> anyhow::Result<()> {
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(f),
         None,
         backend,
@@ -191,7 +191,7 @@ fn a_command_refused_by_a_live_holder_leaves_the_tasks_outcome_to_the_holder() {
     plant_live_lock(&f);
 
     let e = lathe::commands::task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: lathe::commands::task_resume::Target::Issue(41),

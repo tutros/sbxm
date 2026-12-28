@@ -11,6 +11,7 @@ use crate::confirm::Terminal;
 use crate::entry::{exit, say};
 use crate::hint::{self, Local};
 use crate::screen::{self, Screen};
+use crate::settings::{self, Dirs};
 use crate::task;
 use crate::task::runlog::{RunLog, Tee};
 
@@ -158,6 +159,41 @@ fn finish_task_with(
     exit(code);
 }
 
+/// Both programs' config folders, from the environment: lathe's entry points are where they are
+/// looked up (issue 812).
+pub fn dirs() -> anyhow::Result<Dirs> {
+    Ok(Dirs {
+        sbxm: config::config_dir()?,
+        lathe: settings::config_dir()?,
+    })
+}
+
+/// The check at the start of every command that reads sbxm's config (issue 812): both files load,
+/// sbxm's first. It runs before the task log is opened, before `sbx` or `gh` is called and before
+/// anything is written.
+pub fn check_configs() -> anyhow::Result<()> {
+    config::GlobalConfig::load(&config::config_dir()?)?;
+    dirs()?.settings()?;
+    Ok(())
+}
+
+/// Whether `command` reads sbxm's config, and so needs both.
+fn needs_config(command: &FactoryCommand) -> bool {
+    match command {
+        FactoryCommand::Run(RunArgs {
+            command: Some(RunCommand::Init { .. }),
+            ..
+        }) => false,
+        FactoryCommand::Run(_) | FactoryCommand::Status { .. } => true,
+        FactoryCommand::Task { command } => match command {
+            TaskCommand::Init { .. } | TaskCommand::States | TaskCommand::RealCheck { .. } => false,
+            TaskCommand::FileFindings { issue, pr, .. } => issue.is_some() || pr.is_some(),
+            TaskCommand::ReadyCheck { judge, .. } => *judge,
+            _ => true,
+        },
+    }
+}
+
 /// Runs `command`; `matches` are the raw matches it was parsed from, which `task run` reads the
 /// order of its targets from.
 pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Result<()> {
@@ -167,6 +203,17 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
         .and_then(|value| task::record::parse_loop(&value))
     {
         task::record::started_by_loop(owner);
+    }
+    // `--cap` can be combined with `--wait` and `--issue`, and a cap of 0 ends both.
+    if let FactoryCommand::Task {
+        command: TaskCommand::Loop { cap, .. },
+    } = &command
+        && commands::task_loop::runs_nothing(*cap, &mut screen::stdout())?
+    {
+        return Ok(());
+    }
+    if needs_config(&command) {
+        check_configs()?;
     }
     match command {
         FactoryCommand::Run(RunArgs {
@@ -188,7 +235,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             no_wait,
         }) => {
             commands::run::run(
-                &config::config_dir()?,
+                &dirs()?,
                 &config_path,
                 &crate::disk::Guard::real(ignore_disk).no_wait(no_wait),
                 &SbxBackend::LOCAL,
@@ -203,7 +250,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             ..
         }) => {
             let text = commands::run_show::render(
-                &config::config_dir()?,
+                &dirs()?,
                 &run_id,
                 &commands::run_show::Options { full_diff: diff },
             )?;
@@ -220,10 +267,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
                 }),
             ..
         }) => {
-            screen::print(&commands::run_review::submit(
-                &config::config_dir()?,
-                &run_id,
-            )?);
+            screen::print(&commands::run_review::submit(&dirs()?, &run_id)?);
             Ok(())
         }
         FactoryCommand::Run(RunArgs {
@@ -232,8 +276,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             }),
             ..
         }) => {
-            let dir =
-                commands::run_review::prepare(&config::config_dir()?, &run_id, restart, &Terminal)?;
+            let dir = commands::run_review::prepare(&dirs()?, &run_id, restart, &Terminal)?;
             screen::println(&format!(
                 "Wrote the review of run {run_id} to {}",
                 dir.display()
@@ -269,7 +312,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             };
             // Read-only, like `task logs` (decision 189 (c)): it writes to no task's `run.log`,
             // so the dashboard's LOG column keeps each task's own last line (issue 576).
-            let global = config::GlobalConfig::load(&config::config_dir()?)?;
+            let global = config::GlobalConfig::load(&dirs()?)?;
             let (text, _ids) = commands::task_status::render(
                 &global.base_dir,
                 which,
@@ -306,7 +349,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, mut warn) = task_writers(ids, Some(&task::record::SystemProbe))?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_start::run_spec(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_start::SpecOptions {
                         repo_root: std::env::current_dir()?,
                         spec,
@@ -356,7 +399,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, mut warn) = task_writers(ids, Some(&task::record::SystemProbe))?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_start::run_with(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_start::Options {
                         repo_root: std::env::current_dir()?,
                         issues,
@@ -406,7 +449,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, warn) = task_writers(ids, None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_gates::run(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_gates::Options {
                         repo_root: std::env::current_dir()?,
                         issue,
@@ -453,12 +496,12 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let result = (|| -> anyhow::Result<()> {
                 let source = match (issue, pr, file) {
                     (Some(number), ..) => Source::Task {
-                        base_dir: config::GlobalConfig::load(&config::config_dir()?)?.base_dir,
+                        base_dir: config::GlobalConfig::load(&dirs()?)?.base_dir,
                         kind: task::record::Kind::Issue,
                         number,
                     },
                     (None, Some(number), _) => Source::Task {
-                        base_dir: config::GlobalConfig::load(&config::config_dir()?)?.base_dir,
+                        base_dir: config::GlobalConfig::load(&dirs()?)?.base_dir,
                         kind: task::record::Kind::Pr,
                         number,
                     },
@@ -503,7 +546,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, mut warn) = task_writers(Vec::new(), Some(&task::record::SystemProbe))?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_fix::run(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_fix::Options {
                         repo_root: std::env::current_dir()?,
                         pr,
@@ -562,7 +605,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, mut warn) = task_writers(ids, None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_review::run(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_review::Options {
                         repo_root: std::env::current_dir()?,
                         target,
@@ -621,7 +664,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, mut warn) = task_writers(ids, None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_resume::run(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_resume::Options {
                         repo_root: std::env::current_dir()?,
                         target,
@@ -686,7 +729,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, mut warn) = task_writers(ids, None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_run::run_list(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_run::ListOptions {
                         repo_root: std::env::current_dir()?,
                         worker_harness,
@@ -744,7 +787,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, warn) = task_writers(ids, None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_finish::run(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_finish::Options {
                         target,
                         repo_root: std::env::current_dir()?,
@@ -794,7 +837,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, warn) = task_writers(ids, None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_rm::run(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_rm::Options {
                         target,
                         yes,
@@ -819,7 +862,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
         } => {
             let (mut out, warn) = task_writers(Vec::new(), None)?;
             let result = (|| -> anyhow::Result<()> {
-                commands::task_loop::clear_pause(&config::config_dir()?, &mut out)
+                commands::task_loop::clear_pause(&dirs()?, &mut out)
             })();
             finish_task(result, out, warn)
         }
@@ -833,7 +876,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, mut warn) = task_writers(Vec::new(), None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_loop::pause_medium(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &std::env::current_dir()?,
                     None,
                     &why,
@@ -850,11 +893,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
         } => {
             let (mut out, warn) = task_writers(Vec::new(), None)?;
             let result = (|| -> anyhow::Result<()> {
-                commands::task_loop::stop(
-                    &config::config_dir()?,
-                    &task::record::SystemProbe,
-                    &mut out,
-                )
+                commands::task_loop::stop(&dirs()?, &task::record::SystemProbe, &mut out)
             })();
             finish_task(result, out, warn)
         }
@@ -883,7 +922,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, warn) = task_writers(Vec::new(), None)?;
             let result = (|| -> anyhow::Result<()> {
                 commands::task_queue::add(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_queue::Options {
                         repo_root: std::env::current_dir()?,
                         repo: None,
@@ -910,7 +949,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             let (mut out, warn) = task_writers(Vec::new(), None)?;
             let result = (|| -> anyhow::Result<bool> {
                 commands::task_loop::check(
-                    &config::config_dir()?,
+                    &dirs()?,
                     &commands::task_loop::Options {
                         repo_root: std::env::current_dir()?,
                         issues,
@@ -940,7 +979,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             // between tasks belong to none.
             let (mut out, mut warn) = task_writers(Vec::new(), None)?;
             let result = (|| -> anyhow::Result<()> {
-                let config_dir = config::config_dir()?;
+                let config_dir = dirs()?;
                 let repo_root = std::env::current_dir()?;
                 let github = crate::github::gh::GhBackend::default();
                 // Ctrl-C (the user's answer, 2026-11-02): the first press stops the loop after the
@@ -1027,7 +1066,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
             // Read-only (decided point 3): unlike every other `sbxm task` command, this one
             // never goes through `task_writers`/`RunLog`, so it never writes to the log it prints.
             commands::task_logs::run(
-                &config::config_dir()?,
+                &dirs()?,
                 &commands::task_logs::Options { target, follow },
                 &commands::task_logs::Env::real(),
                 // The log as it was written, by whichever command and executable wrote it.
@@ -1090,7 +1129,7 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
         } => {
             // Read-only (issue 593), like `task logs`: no `task_writers`/`RunLog`, no lock.
             commands::task_facts::run(
-                &config::config_dir()?,
+                &dirs()?,
                 &commands::task_facts::Options { since, until, json },
                 crate::run::results::now(),
                 &mut screen::stdout(),
@@ -1099,8 +1138,8 @@ pub fn run(command: FactoryCommand, matches: &clap::ArgMatches) -> anyhow::Resul
         }
         FactoryCommand::Run(_) => unreachable!("clap requires a config or a subcommand"),
         FactoryCommand::Status { watch, interval } => {
-            let global = config::GlobalConfig::load(&config::config_dir()?)?;
-            let env = commands::status::Env::real(&global);
+            let global = config::GlobalConfig::load(&dirs()?)?;
+            let env = commands::status::Env::real(&global, &dirs()?.settings()?);
             let watch = watch.then(|| std::time::Duration::from_secs(interval.unwrap_or(2)));
             // The Loop section reads the queue of this checkout's repo (decision 294).
             let github = crate::github::gh::GhBackend::default();

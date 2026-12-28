@@ -177,7 +177,7 @@ fn the_loops_conflict_resolve_takes_the_pr_of_a_task_it_started_and_a_hand_finis
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root,
             issues: Vec::new(),

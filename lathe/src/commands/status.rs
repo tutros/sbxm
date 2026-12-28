@@ -13,8 +13,9 @@ use std::time::Duration;
 use anyhow::Result;
 
 use crate::backend::SandboxBackend;
-use crate::config::{GlobalConfig, Placement, ReviewSlots};
+use crate::config::GlobalConfig;
 use crate::github::GitHubBackend;
+use crate::settings::{Placement, ReviewSlots, Settings};
 use crate::slot;
 use crate::status::{cloud, footer, looping, runs, sandboxes, tasks};
 use crate::task::record::ProcessProbe;
@@ -46,13 +47,13 @@ pub struct Env {
     /// The review slots (issue 757): one line names each provider's in use and the reviews
     /// waiting. [`Env::real`] always sets it, as the defaults apply when the config sets none.
     pub review_slots: Option<(ReviewSlots, slot::Gate)>,
-    /// `[resources] placement`: the Loop section names it when it is `cloud-first` and
+    /// `placement`: the Loop section names it when it is `cloud-first` and
     /// `cloud_slots` is set (issue 648).
     pub placement: Placement,
 }
 
 impl Env {
-    pub fn real(config: &GlobalConfig) -> Self {
+    pub fn real(config: &GlobalConfig, settings: &Settings) -> Self {
         Self {
             now: Box::new(crate::run::results::now),
             sleep: Box::new(std::thread::sleep),
@@ -68,12 +69,11 @@ impl Env {
                 .resources
                 .sandbox_slots
                 .map(|count| (count, slot::Gate::default())),
-            cloud_slots: config
-                .resources
+            cloud_slots: settings
                 .cloud_slots
                 .map(|count| (count, slot::Gate::default())),
-            placement: config.resources.placement,
-            review_slots: Some((config.resources.review_slots.clone(), slot::Gate::default())),
+            placement: settings.placement,
+            review_slots: Some((settings.review_slots.clone(), slot::Gate::default())),
         }
     }
 }
@@ -184,7 +184,10 @@ pub fn run_with(
             frame.section(&format!("{}\n", slot::cloud_status_line(*count, gate)))?;
         }
         if let Some((counts, gate)) = &env.review_slots {
-            frame.section(&format!("{}\n", slot::review_status_line(counts, gate)))?;
+            frame.section(&format!(
+                "{}\n",
+                slot::review_status_line(|p| counts.get(p), gate)
+            ))?;
         }
         let drives = footer::read(base, &env.disk);
         frame.section(&footer::render(&drives, env.disk.min_free_disk, width))?;

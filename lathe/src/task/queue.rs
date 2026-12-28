@@ -462,7 +462,7 @@ pub fn queue_order(open: &[Issue]) -> Vec<u32> {
     queue.into_iter().map(|i| i.number).collect()
 }
 
-/// The queue as a free cloud slot takes it with `[resources] placement = "cloud-first"` (issue
+/// The queue as a free cloud slot takes it with `placement = "cloud-first"` (issue
 /// 648): the issues of [`queue_order`], those labeled [`PRIORITY_LABEL`] still first (issue 486),
 /// then within each group size L, then M, then S, then unsized, and within a size the oldest first.
 pub fn largest_first(open: &[Issue]) -> Vec<u32> {

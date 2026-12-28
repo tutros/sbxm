@@ -200,7 +200,7 @@ fn stopped_row(cloud_slots: Option<u32>, fail: Fail) -> String {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &env.config_dir(),
+        env.dirs(),
         &Options {
             repo_root,
             issues: Vec::new(),

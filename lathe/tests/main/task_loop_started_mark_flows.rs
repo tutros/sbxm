@@ -90,7 +90,7 @@ fn a_loop_started_issue_task_resumed_by_hand_keeps_the_mark_and_its_pr_counts() 
     let host: &'static lathe::task::gates::FakeHostRunner = Box::leak(Box::default());
     let env = TaskEnv {
         progress: &pipeline::quiet,
-        config_dir: Box::leak(Box::new(f.env.config_dir())),
+        config_dir: Box::leak(Box::new(f.env.dirs().clone())),
         config: &f.config,
         backend: &backend,
         probe: &Gone,

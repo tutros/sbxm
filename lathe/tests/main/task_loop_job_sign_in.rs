@@ -109,7 +109,7 @@ fn task_loop_job_sign_in_printed_by_a_spec_run_stops_the_loop_with_exit_3() {
     fs::create_dir_all(&specs).unwrap();
     fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
     let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-    env.set_config(&format!("specs_dir = {value}"));
+    env.set_lathe_config(&format!("specs_dir = {value}"));
     let base = env.base_dir();
     let queue = jobs::queue_dir(&base);
     queue_job(
@@ -150,7 +150,7 @@ fn task_loop_job_sign_in_printed_by_a_spec_run_stops_the_loop_with_exit_3() {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &env.config_dir(),
+        env.dirs(),
         &opts,
         &script,
         &gh,

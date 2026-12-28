@@ -1,9 +1,11 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::backend::SkillsStore;
@@ -48,17 +50,10 @@ pub struct GlobalConfig {
     /// Where `sbx` keeps its sandboxes, overriding the platform default (decision 194).
     #[serde(default)]
     pub sandbox_state_dir: Option<PathBuf>,
-    /// The folder of the spec files a queued `spec` job names by file name (issue 524); unset
-    /// refuses every spec job.
-    #[serde(default)]
-    pub specs_dir: Option<PathBuf>,
     /// How an interactive Antigravity sandbox signs in (decision 281, issue 384). Account-level,
     /// so it's not in the config hash.
     #[serde(default)]
     pub antigravity_auth: AntigravityAuth,
-    /// `[notify]`: the loop's toasts (issue 530, decision 311).
-    #[serde(default)]
-    pub notify: Notify,
     /// Written by `config init` before decision 76 but never read; refused
     /// by [`GlobalConfig::load`] rather than silently ignored.
     #[serde(default)]
@@ -80,25 +75,6 @@ pub enum AntigravityAuth {
     Login,
 }
 
-/// `[notify]` of `config.toml` (issue 530, decision 311).
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Notify {
-    /// `toasts = false` turns the loop's toasts off on this machine; on when unset.
-    #[serde(default = "yes")]
-    pub toasts: bool,
-}
-
-impl Default for Notify {
-    fn default() -> Self {
-        Self { toasts: true }
-    }
-}
-
-fn yes() -> bool {
-    true
-}
-
 fn default_profile_name() -> String {
     "default".into()
 }
@@ -113,79 +89,6 @@ pub struct Resources {
     /// sandbox, so not part of any config hash.
     #[serde(default, skip_serializing)]
     pub sandbox_slots: Option<u32>,
-    /// How many commands that create a cloud sandbox may run on this machine at once (decisions
-    /// 304 and 317, issue 599); unset means no limit. Not per sandbox, so not part of any config
-    /// hash.
-    #[serde(default, skip_serializing)]
-    pub cloud_slots: Option<u32>,
-    /// Where the loop starts its next issue while `cloud_slots` is set (issue 648). Not per
-    /// sandbox, so not part of any config hash.
-    #[serde(default, skip_serializing)]
-    pub placement: Placement,
-    /// `[resources.review_slots]`: how many reviews per provider may run on this machine at
-    /// once (issue 757). Not per sandbox, so not part of any config hash.
-    #[serde(default, skip_serializing)]
-    pub review_slots: ReviewSlots,
-}
-
-/// `[resources.review_slots]` (issue 757): one count per provider, read as given so a 0 or a
-/// negative number can be refused naming its key ([`GlobalConfig::load`]). Unset keys keep their
-/// defaults: OpenAI and Google a basic pro subscription's one, Anthropic a large one's three.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields, default)]
-pub struct ReviewSlots {
-    pub openai: i64,
-    pub google: i64,
-    pub anthropic: i64,
-}
-
-impl ReviewSlots {
-    /// The count for `provider`; at least 1, as [`GlobalConfig::load`] refuses less.
-    pub fn get(&self, provider: crate::slot::Provider) -> u32 {
-        use crate::slot::Provider;
-        let count = match provider {
-            Provider::OpenAi => self.openai,
-            Provider::Google => self.google,
-            Provider::Anthropic => self.anthropic,
-        };
-        // [`GlobalConfig::load`] refused a count outside 1 to `u32::MAX`; only a value built by
-        // hand can be outside it, and gets the default's one.
-        u32::try_from(count).ok().filter(|&n| n > 0).unwrap_or(1)
-    }
-}
-
-impl Default for ReviewSlots {
-    fn default() -> Self {
-        ReviewSlots {
-            openai: 1,
-            google: 1,
-            anthropic: 3,
-        }
-    }
-}
-
-/// `[resources] placement`: which free slot the loop fills first with the next issue (issue
-/// 648); only read while `cloud_slots` is set. Unset means `cloud-first` (decision 326, issue
-/// 735); `local-first` is the off switch.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Placement {
-    /// The first free slot, local first, takes the first issue in the queue's order (decision
-    /// 317(4)).
-    LocalFirst,
-    /// A free cloud slot takes the largest issue that may run there, a free local slot the
-    /// first in the queue's order.
-    #[default]
-    CloudFirst,
-}
-
-impl Placement {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Placement::LocalFirst => "local-first",
-            Placement::CloudFirst => "cloud-first",
-        }
-    }
 }
 
 impl GlobalConfig {
@@ -199,8 +102,14 @@ impl GlobalConfig {
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?;
-        let mut config: Self =
-            toml::from_str(&text).with_context(|| format!("invalid config {}", path.display()))?;
+        let names = toml::from_str::<Names>(&text);
+        if let Ok(names) = &names {
+            refuse_moved_keys(names, &path)?;
+        }
+        let invalid = || format!("invalid config {}", path.display());
+        let mut config: Self = toml::from_str(&text).with_context(invalid)?;
+        // Where the names weren't read, nothing was checked for moved settings: never loaded.
+        names.with_context(invalid)?;
         if config.default_harness.is_some() {
             bail!(
                 "default_harness in {} isn't an sbxm setting (use --harness; the default is \
@@ -218,37 +127,11 @@ impl GlobalConfig {
                 )
             })?,
         };
-        if config.resources.cloud_slots == Some(0) {
-            bail!(
-                "cloud_slots = 0 in [resources] of {} leaves no command a cloud sandbox; set 1 or \
-                 more, or delete the line for no limit",
-                path.display()
-            );
-        }
-        let review = &config.resources.review_slots;
-        for (key, count) in [
-            ("openai", review.openai),
-            ("google", review.google),
-            ("anthropic", review.anthropic),
-        ] {
-            if !(1..=i64::from(u32::MAX)).contains(&count) {
-                bail!(
-                    "{key} = {count} in [resources.review_slots] of {} is out of range; set a number from 1 to {}, or delete the line for the default",
-                    path.display(),
-                    u32::MAX
-                );
-            }
-        }
         config
             .profiles_dir
             .get_or_insert_with(|| config_dir.join("profiles"));
         config.path = path;
         Ok(config)
-    }
-
-    /// How many reviews of `provider` may run on this machine at once (issue 757).
-    pub fn review_slots(&self, provider: crate::slot::Provider) -> u32 {
-        self.resources.review_slots.get(provider)
     }
 
     /// [`config_hash`] of `profile_name` merged with `project`'s
@@ -292,6 +175,176 @@ impl GlobalConfig {
             .as_deref()
             .expect("profiles_dir is set by GlobalConfig::load")
     }
+}
+
+/// The settings that moved to lathe's `config.toml` (issue 812, decision 378 (1)): the table
+/// each was in (`None`: the top level), its key, how a message names it, and its place there.
+const MOVED: [(Option<&str>, &str, &str, &str); 5] = [
+    (None, "specs_dir", "specs_dir", "specs_dir"),
+    (None, "notify", "[notify]", "[notify]"),
+    (
+        Some("resources"),
+        "cloud_slots",
+        "[resources] cloud_slots",
+        "cloud_slots",
+    ),
+    (
+        Some("resources"),
+        "placement",
+        "[resources] placement",
+        "placement",
+    ),
+    (
+        Some("resources"),
+        "review_slots",
+        "[resources.review_slots]",
+        "[review_slots]",
+    ),
+];
+
+/// The entries of a `resources` written as an array, in the order of the fields it had before
+/// the moves.
+const RESOURCES_ARRAY: [&str; 6] = [
+    "cpus",
+    "memory",
+    "sandbox_slots",
+    "cloud_slots",
+    "placement",
+    "review_slots",
+];
+
+/// What a `config.toml` names, without its values, so that a value no reader takes (an integer
+/// over `i64::MAX`) can't hide a name: the top level's keys, and what `resources` holds.
+struct Names {
+    top: Vec<String>,
+    resources: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for Names {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Top;
+
+        impl<'de> Visitor<'de> for Top {
+            type Value = Names;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a table")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Names, A::Error> {
+                let mut names = Names {
+                    top: Vec::new(),
+                    resources: Vec::new(),
+                };
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "resources" {
+                        names.resources = map.next_value::<ResourceNames>()?.0;
+                    } else {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                    names.top.push(key);
+                }
+                Ok(names)
+            }
+        }
+
+        deserializer.deserialize_map(Top)
+    }
+}
+
+/// The names `resources` gives: a table's keys, or those of the [`RESOURCES_ARRAY`] entries an
+/// array is long enough to reach (an array loads too, ignoring what follows the fields there are
+/// now). Any other type names nothing, and is the parser's to refuse.
+struct ResourceNames(Vec<String>);
+
+impl<'de> Deserialize<'de> for ResourceNames {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Any;
+
+        impl<'de> Visitor<'de> for Any {
+            type Value = ResourceNames;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("any value")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<ResourceNames, A::Error> {
+                let mut keys = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    map.next_value::<IgnoredAny>()?;
+                    keys.push(key);
+                }
+                Ok(ResourceNames(keys))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<ResourceNames, A::Error> {
+                let mut length = 0;
+                while seq.next_element::<IgnoredAny>()?.is_some() {
+                    length += 1;
+                }
+                let reached = RESOURCES_ARRAY.iter().take(length);
+                Ok(ResourceNames(
+                    reached.map(|name| (*name).to_owned()).collect(),
+                ))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_str<E>(self, _: &str) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+        }
+
+        deserializer.deserialize_any(Any)
+    }
+}
+
+/// Refuses every moved setting in one message, whatever its value, so the user edits once.
+fn refuse_moved_keys(names: &Names, path: &Path) -> Result<()> {
+    let found: Vec<String> = MOVED
+        .iter()
+        .filter(|(section, key, ..)| {
+            // The only table a moved key was in is `resources`.
+            let held = match section {
+                Some(_) => &names.resources,
+                None => &names.top,
+            };
+            held.iter().any(|name| name == key)
+        })
+        .map(|(_, _, old, new)| format!("{old} -> {new}"))
+        .collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "{} has settings that moved to lathe's config, ~/.config/lathe/config.toml (or \
+         config.toml in LATHE_CONFIG_DIR): {}; move each there and delete it here",
+        path.display(),
+        found.join(", ")
+    );
 }
 
 /// `<profiles_dir>/<name>/profile.toml`. Unknown keys are errors, so a typo
@@ -1014,9 +1067,6 @@ mod agent_kit_tests {
             cpus: 4,
             memory: "8g".into(),
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         };
         let hash = |kit| config_hash_with_kit("default", &profile, &resources, Harness::Pi, kit);
 
@@ -1032,9 +1082,6 @@ mod agent_kit_tests {
             cpus: 4,
             memory: "8g".into(),
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         };
         for harness in [Harness::Pi, Harness::Antigravity] {
             let toml = hash_input_toml("default", &profile, &resources, harness, false).unwrap();
@@ -1050,9 +1097,6 @@ mod agent_kit_tests {
             cpus: 4,
             memory: "8g".into(),
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         };
         for harness in [Harness::Claude, Harness::Codex] {
             let toml = hash_input_toml("default", &profile, &resources, harness, false).unwrap();

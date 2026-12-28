@@ -86,7 +86,7 @@ fn reviewed(f: &Fixture, review: &str) {
     let mut prepared = worked_task(f, &first);
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend: &first,
         probe: &Gone,
@@ -117,7 +117,7 @@ fn resume(f: &Fixture, rounds: Option<u32>, backend: &FakeBackend) -> anyhow::Re
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         backend,
         &lathe::github::fake::FakeGitHub::default(),
@@ -393,7 +393,7 @@ fn a_failed_should_fix_round_retried_by_a_plain_resume_is_given_the_s_only_again
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &retry,
         &lathe::github::fake::FakeGitHub::default(),

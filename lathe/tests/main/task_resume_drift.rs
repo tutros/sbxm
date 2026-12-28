@@ -134,7 +134,7 @@ impl record::ProcessProbe for Gone {
 fn resume_41(f: &Fixture, backend: &FakeBackend) -> (anyhow::Result<()>, String, String) {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: task_resume::Target::Issue(41),

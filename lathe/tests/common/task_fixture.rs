@@ -166,7 +166,7 @@ pub fn ctx_with_host<'a>(
 ) -> Ctx<'a> {
     Ctx {
         host,
-        config_dir: Box::leak(Box::new(f.env.config_dir())),
+        config_dir: Box::leak(Box::new(f.env.dirs().clone())),
         repo: "o/r",
         clone_source: source,
         base_branch: "main",

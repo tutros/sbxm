@@ -698,6 +698,15 @@ fn cloud_walk_against_real_sbx() {
     std::fs::write(target.join("worker.md"), WORKER_PROMPT).unwrap();
     std::fs::write(target.join("reviewer.md"), REVIEWER_PROMPT).unwrap();
 
+    // Lathe's own config, empty: every key is optional (issue 812).
+    let lathe_dir = config_dir.join("lathe");
+    std::fs::create_dir_all(&lathe_dir).unwrap();
+    std::fs::write(lathe_dir.join("config.toml"), "").unwrap();
+    let config_dir = lathe::settings::Dirs {
+        sbxm: config_dir,
+        lathe: lathe_dir,
+    };
+
     let started = std::time::Instant::now();
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_run::run_spec(

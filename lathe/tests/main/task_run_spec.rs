@@ -106,7 +106,7 @@ fn go(
 ) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         restart,
         backend,
@@ -351,7 +351,7 @@ fn restart_settles_after_preparation_even_if_printing_a_warning_fails() {
     );
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let first = run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &failing,
@@ -366,7 +366,7 @@ fn restart_settles_after_preparation_even_if_printing_a_warning_fails() {
     let gated = FakeBackend::with_secrets(&["anthropic", "openai"]);
     let mut out = Vec::new();
     let result = run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         Some(&Restart {
             confirm: &Yes,
@@ -1097,7 +1097,7 @@ fn restart_puts_the_old_task_back_even_when_the_screen_stops_taking_output() {
         .with_failing_create_for(&format!("sbxm-task-{id}-claude"));
     let mut out = FailsAfterFirstLine::default();
     let result = run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(&f, s.clone()),
         Some(&Restart {
             confirm: &Yes,

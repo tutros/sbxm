@@ -201,6 +201,10 @@ fn the_cli_command_never_writes_to_the_run_log_it_prints() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "logs", "--issue", "41"])
         .output()
         .unwrap();
@@ -221,6 +225,10 @@ fn the_cli_command_refuses_an_unknown_task_and_writes_nothing() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "logs", "--issue", "41"])
         .output()
         .unwrap();
@@ -241,6 +249,10 @@ fn the_cli_command_reports_a_missing_log_as_not_there_yet_and_exits_1() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "logs", "--issue", "41"])
         .output()
         .unwrap();
@@ -318,6 +330,10 @@ fn the_cli_command_reports_any_other_open_error_with_the_path_and_exits_1() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "logs", "--issue", "41"])
         .output()
         .unwrap();

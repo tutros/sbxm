@@ -98,6 +98,10 @@ fn doctor_task_the_binary_prints_the_tmp_warning_last() {
         .arg("doctor")
         .current_dir(&repo)
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .env("PATH", &empty)
         .output()
         .unwrap();

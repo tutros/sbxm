@@ -169,7 +169,7 @@ fn resume(
     forget: bool,
 ) -> anyhow::Result<()> {
     lathe::commands::task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: lathe::commands::task_resume::Target::Spec(spec.to_path_buf()),
@@ -707,7 +707,7 @@ fn start_with_secrets(
 ) -> anyhow::Result<()> {
     let options = common::cloud_task::run_options(f, spec.to_path_buf(), Some(Location::Cloud));
     lathe::commands::task_start::run_spec_with_seams(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_start::SpecOptions {
             repo_root: options.repo_root,
             spec: options.spec,
@@ -746,7 +746,7 @@ fn review_with_secrets(
     let who = identity();
     let env = lathe::task::pipeline::TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         config: &f.config,
         backend,
         probe: &common::task_fixture::Probe,

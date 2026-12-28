@@ -258,7 +258,7 @@ fn run_loop(
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         script,
         gh,
@@ -345,6 +345,10 @@ fn the_cli_refuses_wait_with_issue() {
     let env = TestEnv::new();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "loop", "--wait", "--issue", "5"])
         .output()
         .unwrap();
@@ -480,6 +484,10 @@ fn the_cli_stop_with_no_loop_running_says_so_and_exits_0() {
     let env = TestEnv::new();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "loop", "--stop"])
         .output()
         .unwrap();

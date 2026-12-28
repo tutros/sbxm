@@ -20,6 +20,9 @@ fn its_commands_are_the_factorys() {
     let mut own: Vec<String> = Cli::command()
         .get_subcommands()
         .map(|c| c.get_name().to_owned())
+        // The one command with no hints (issue 812): `sbxm config init` in lathe's output means
+        // sbxm's own command, and must stay as written.
+        .filter(|name| name != "config")
         .collect();
     let mut listed: Vec<String> = lathe::factory::COMMANDS
         .iter()

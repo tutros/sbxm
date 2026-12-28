@@ -1,6 +1,7 @@
 //! `sbxm task gates --issue N [--tier sandbox|host|all] [--dry-run]` (spec §4, §7): runs a task's
 //! gates on its current state, or with `--dry-run` says exactly what would run and where.
 
+use crate::settings::Dirs;
 use std::cell::RefCell;
 use std::io::Write;
 use std::path::PathBuf;
@@ -53,7 +54,7 @@ fn numbered(commands: &[String]) -> String {
 }
 
 pub fn run(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     probe: &dyn ProcessProbe,
@@ -138,8 +139,14 @@ pub fn run(
         },
     };
     // A cloud worker sandbox found gone is made again only once a cloud slot is held (issue 599).
-    let mut take_cloud_slot =
-        || slot::take_cloud(&global, &opts.disk.slot, Some(&id), &mut **out.borrow_mut());
+    let mut take_cloud_slot = || {
+        slot::take_cloud(
+            config_dir.settings()?.cloud_slots,
+            &opts.disk.slot,
+            Some(&id),
+            &mut **out.borrow_mut(),
+        )
+    };
     let gated =
         pipeline::gate_on_demand_taking(&env, &mut prepared, opts.tiers, &mut take_cloud_slot);
     let out = out.into_inner();

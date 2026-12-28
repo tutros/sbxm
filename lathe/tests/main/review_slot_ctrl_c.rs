@@ -139,7 +139,7 @@ fn review_wait(f: &Fixture, on_poll: impl Fn(usize) + Send + Sync + 'static) {
         .with_issue_text(issue_text(41))
         .with_open_issues(vec![open_issue(41, &["should-fix"], "")]);
     let _ = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,
@@ -213,12 +213,11 @@ fn child() {
             sigint_self();
         }
         "review_over" => {
-            let config = config(&f);
             hold(&review_pool(&f));
             let free = review_pool(&f).join("slot-1.json");
             let gate = gate(&f, move |_| std::fs::remove_file(&free).unwrap());
             let _slot = slot::take_review(
-                &config,
+                1,
                 &gate,
                 sbxm::harness::Harness::Codex,
                 Some("issue-41"),

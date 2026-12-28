@@ -112,7 +112,7 @@ fn run_loop(f: &Fixture, opts: &Options, script: &Script, gh: &FakeGitHub) -> (R
     };
     let mut out = Vec::new();
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         script,
         gh,
@@ -287,7 +287,7 @@ fn the_fake_has_the_branches_a_test_scripted() {
 /// Runs `task loop --check`; whether every issue would be taken, and its output.
 fn check(f: &Fixture, issues: &[u32], gh: &FakeGitHub) -> (Result<bool>, String) {
     let mut out = Vec::new();
-    let result = task_loop::check(&f.env.config_dir(), &opts(f, issues), gh, &Probe, &mut out);
+    let result = task_loop::check(f.env.dirs(), &opts(f, issues), gh, &Probe, &mut out);
     (result, String::from_utf8(out).unwrap())
 }
 
@@ -685,7 +685,11 @@ fn check_writes_nothing_and_runs_nothing() {
 fn sbxm(f: &Fixture) -> assert_cmd::Command {
     let mut cmd = common::lathe_command();
     cmd.current_dir(&f.repo_root)
-        .env("SBXM_CONFIG_DIR", f.env.config_dir());
+        .env("SBXM_CONFIG_DIR", f.env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&f.env.config_dir()),
+        );
     cmd
 }
 

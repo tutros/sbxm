@@ -128,11 +128,10 @@ const A_LINE: &str = "sbxm task run --issue 7 --cloud (task issue-7, process 420
 #[test]
 fn unset_lets_two_cloud_commands_run_at_once_writing_no_file() {
     let env = Env::new();
-    let config = config(&env, &[]);
     let (gate, sleeps) = gate(&env, vec![], |_| panic!("no wait without a limit"));
-    let first = slot::take_cloud(&config, &gate, Some("issue-1"), &mut Vec::new()).unwrap();
+    let first = slot::take_cloud(None, &gate, Some("issue-1"), &mut Vec::new()).unwrap();
     let second = std::thread::scope(|s| {
-        s.spawn(|| slot::take_cloud(&config, &gate, Some("issue-2"), &mut Vec::new()).unwrap())
+        s.spawn(|| slot::take_cloud(None, &gate, Some("issue-2"), &mut Vec::new()).unwrap())
             .join()
             .unwrap()
     });
@@ -145,9 +144,8 @@ fn unset_lets_two_cloud_commands_run_at_once_writing_no_file() {
 #[test]
 fn sandbox_slots_alone_leaves_cloud_commands_unlimited() {
     let env = Env::new();
-    let config = config(&env, &["sandbox_slots = 1"]);
     let (gate, _) = gate(&env, vec![], |_| panic!("no wait without a cloud limit"));
-    let cloud = slot::take_cloud(&config, &gate, None, &mut Vec::new()).unwrap();
+    let cloud = slot::take_cloud(None, &gate, None, &mut Vec::new()).unwrap();
     assert_eq!(cloud.path(), None);
     assert!(!env.tmp.path().join("local-data").exists());
 }
@@ -155,10 +153,9 @@ fn sandbox_slots_alone_leaves_cloud_commands_unlimited() {
 #[test]
 fn a_free_cloud_slot_is_taken_in_its_own_folder_and_given_back_on_drop() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let (gate, sleeps) = gate(&env, vec![], |_| panic!("a free slot doesn't wait"));
     let mut warn = Vec::new();
-    let slot = slot::take_cloud(&config, &gate, Some("issue-3"), &mut warn).unwrap();
+    let slot = slot::take_cloud(Some(1), &gate, Some("issue-3"), &mut warn).unwrap();
     let path = slot_file(&cloud_dir(&env), 1);
     assert_eq!(slot.path(), Some(path.as_path()));
     let held = read_holder(&path);
@@ -182,11 +179,10 @@ fn the_real_cloud_folder_is_next_to_the_sandbox_slots_folder() {
 #[test]
 fn a_cloud_command_already_holding_its_slot_never_waits_on_itself() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let (gate, _) = gate(&env, vec![], |_| panic!("waited on itself"));
     // A cloud `task run` going on to its review: the reviewer takes no second slot.
-    let outer = slot::take_cloud(&config, &gate, Some("issue-4"), &mut Vec::new()).unwrap();
-    let inner = slot::take_cloud(&config, &gate, Some("issue-4"), &mut Vec::new()).unwrap();
+    let outer = slot::take_cloud(Some(1), &gate, Some("issue-4"), &mut Vec::new()).unwrap();
+    let inner = slot::take_cloud(Some(1), &gate, Some("issue-4"), &mut Vec::new()).unwrap();
     assert_eq!(inner.path(), outer.path());
     drop(inner);
     let path = slot_file(&cloud_dir(&env), 1);
@@ -198,13 +194,13 @@ fn a_cloud_command_already_holding_its_slot_never_waits_on_itself() {
 #[test]
 fn a_local_and_a_cloud_command_run_at_once_in_separate_pools() {
     let env = Env::new();
-    let config = config(&env, &["sandbox_slots = 1", "cloud_slots = 1"]);
+    let config = config(&env, &["sandbox_slots = 1"]);
     let (gate, _) = gate(&env, vec![], |_| panic!("the pools mixed"));
     let local = slot::take(&config, &gate, Some("issue-5"), &mut Vec::new()).unwrap();
     // Another command, on another thread, at the same time.
     let cloud_path = std::thread::scope(|s| {
         s.spawn(|| {
-            let cloud = slot::take_cloud(&config, &gate, Some("issue-6"), &mut Vec::new()).unwrap();
+            let cloud = slot::take_cloud(Some(1), &gate, Some("issue-6"), &mut Vec::new()).unwrap();
             cloud.path().unwrap().to_owned()
         })
         .join()
@@ -220,10 +216,10 @@ fn a_local_and_a_cloud_command_run_at_once_in_separate_pools() {
 #[test]
 fn a_held_local_slot_is_not_a_cloud_slot_in_the_same_thread() {
     let env = Env::new();
-    let config = config(&env, &["sandbox_slots = 1", "cloud_slots = 1"]);
+    let config = config(&env, &["sandbox_slots = 1"]);
     let (gate, _) = gate(&env, vec![], |_| panic!("waited"));
     let local = slot::take(&config, &gate, None, &mut Vec::new()).unwrap();
-    let cloud = slot::take_cloud(&config, &gate, None, &mut Vec::new()).unwrap();
+    let cloud = slot::take_cloud(Some(1), &gate, None, &mut Vec::new()).unwrap();
     assert_ne!(local.path(), cloud.path());
     assert_eq!(cloud.path(), Some(slot_file(&cloud_dir(&env), 1).as_path()));
 }
@@ -231,7 +227,6 @@ fn a_held_local_slot_is_not_a_cloud_slot_in_the_same_thread() {
 #[test]
 fn a_second_cloud_command_waits_naming_the_holder_then_runs() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let dir = cloud_dir(&env);
     write(&slot_file(&dir, 1), &a_holder());
     let released = slot_file(&dir, 1);
@@ -241,7 +236,7 @@ fn a_second_cloud_command_waits_naming_the_holder_then_runs() {
         }
     });
     let mut warn = Vec::new();
-    let slot = slot::take_cloud(&config, &gate, None, &mut warn).unwrap();
+    let slot = slot::take_cloud(Some(1), &gate, None, &mut warn).unwrap();
     assert_eq!(
         String::from_utf8(warn).unwrap(),
         format!("waiting for a cloud slot: held by {A_LINE}\n")
@@ -257,16 +252,15 @@ fn a_second_cloud_command_waits_naming_the_holder_then_runs() {
 #[test]
 fn no_wait_with_no_free_cloud_slot_refuses_naming_the_holder_and_writes_nothing() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let dir = cloud_dir(&env);
     write(&slot_file(&dir, 1), &a_holder());
     let (mut gate, _) = gate(&env, vec![(A, 2000)], |_| panic!("--no-wait waited"));
     gate.no_wait = true;
-    let err = slot::take_cloud(&config, &gate, None, &mut Vec::new()).unwrap_err();
+    let err = slot::take_cloud(Some(1), &gate, None, &mut Vec::new()).unwrap_err();
     let err = format!("{err:#}");
     assert!(
         err.starts_with(&format!(
-            "no free cloud slot (cloud_slots = 1 in config.toml): held by {A_LINE}"
+            "no free cloud slot (cloud_slots = 1 in lathe's config.toml): held by {A_LINE}"
         )),
         "{err}"
     );
@@ -278,11 +272,10 @@ fn no_wait_with_no_free_cloud_slot_refuses_naming_the_holder_and_writes_nothing(
 #[test]
 fn two_cloud_slots_let_two_run_and_a_third_waits_behind_an_older_waiter() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 2"]);
     let dir = cloud_dir(&env);
     write(&slot_file(&dir, 1), &a_holder());
     let (gate2, _) = gate(&env, vec![(A, 2000)], |_| panic!("slot 2 was free"));
-    let second = slot::take_cloud(&config, &gate2, None, &mut Vec::new()).unwrap();
+    let second = slot::take_cloud(Some(2), &gate2, None, &mut Vec::new()).unwrap();
     assert_eq!(second.path(), Some(slot_file(&dir, 2).as_path()));
 
     // B came first and waits; the third command goes after it, first come first served.
@@ -306,7 +299,7 @@ fn two_cloud_slots_let_two_run_and_a_third_waits_behind_an_older_waiter() {
                 2 => std::fs::remove_file(&slot_path).unwrap(),
                 _ => {}
             });
-            let slot = slot::take_cloud(&config, &gate3, None, &mut Vec::new()).unwrap();
+            let slot = slot::take_cloud(Some(2), &gate3, None, &mut Vec::new()).unwrap();
             assert_eq!(sleeps.lock().unwrap().len(), 3);
             slot.path().unwrap().to_owned()
         })
@@ -319,7 +312,6 @@ fn two_cloud_slots_let_two_run_and_a_third_waits_behind_an_older_waiter() {
 #[test]
 fn a_cloud_slot_whose_holder_is_gone_is_taken_over_with_one_line() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let dir = cloud_dir(&env);
     write(
         &slot_file(&dir, 1),
@@ -332,7 +324,7 @@ fn a_cloud_slot_whose_holder_is_gone_is_taken_over_with_one_line() {
     );
     let (gate, sleeps) = gate(&env, vec![], |_| panic!("a gone holder was waited for"));
     let mut warn = Vec::new();
-    let slot = slot::take_cloud(&config, &gate, None, &mut warn).unwrap();
+    let slot = slot::take_cloud(Some(1), &gate, None, &mut warn).unwrap();
     assert!(sleeps.lock().unwrap().is_empty());
     assert_eq!(
         String::from_utf8(warn).unwrap(),
@@ -348,7 +340,6 @@ fn a_cloud_slot_whose_holder_is_gone_is_taken_over_with_one_line() {
 #[test]
 fn a_stop_while_waiting_for_a_cloud_slot_gives_up_with_nothing_created() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let dir = cloud_dir(&env);
     write(&slot_file(&dir, 1), &a_holder());
     let asked = Arc::new(AtomicBool::new(false));
@@ -357,7 +348,7 @@ fn a_stop_while_waiting_for_a_cloud_slot_gives_up_with_nothing_created() {
         ask.store(true, Ordering::SeqCst);
     });
     gate.stop = Some(Arc::new(move || asked.load(Ordering::SeqCst)));
-    let e = slot::take_cloud(&config, &gate, Some("issue-8"), &mut Vec::new()).unwrap_err();
+    let e = slot::take_cloud(Some(1), &gate, Some("issue-8"), &mut Vec::new()).unwrap_err();
     assert!(e.is::<slot::Stopped>(), "{e:#}");
     let e = format!("{e:#}");
     assert!(e.contains("nothing was created"), "{e}");
@@ -394,18 +385,17 @@ fn status_names_the_cloud_holders_in_one_line() {
 #[test]
 fn a_hold_keeps_a_step_s_slot_until_it_ends_and_the_next_step_reuses_it() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let (gate, _) = gate(&env, vec![], |_| {
         panic!("the next step waited on its own command")
     });
     let path = slot_file(&cloud_dir(&env), 1);
     let hold = slot::hold();
     // The start takes it after its own checks, and ends.
-    let start = slot::take_cloud(&config, &gate, Some("issue-1"), &mut Vec::new()).unwrap();
+    let start = slot::take_cloud(Some(1), &gate, Some("issue-1"), &mut Vec::new()).unwrap();
     drop(start);
     assert!(path.exists(), "kept between the steps");
     // The review finds it held.
-    let review = slot::take_cloud(&config, &gate, Some("issue-1"), &mut Vec::new()).unwrap();
+    let review = slot::take_cloud(Some(1), &gate, Some("issue-1"), &mut Vec::new()).unwrap();
     assert_eq!(review.path(), Some(path.as_path()));
     drop(review);
     assert!(path.exists());
@@ -416,13 +406,12 @@ fn a_hold_keeps_a_step_s_slot_until_it_ends_and_the_next_step_reuses_it() {
 #[test]
 fn without_a_hold_a_step_s_slot_goes_when_it_ends() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let (gate, _) = gate(&env, vec![], |_| panic!("waited"));
     let path = slot_file(&cloud_dir(&env), 1);
     {
         let _hold = slot::hold();
     }
-    let step = slot::take_cloud(&config, &gate, None, &mut Vec::new()).unwrap();
+    let step = slot::take_cloud(Some(1), &gate, None, &mut Vec::new()).unwrap();
     drop(step);
     assert!(!path.exists());
 }
@@ -430,12 +419,11 @@ fn without_a_hold_a_step_s_slot_goes_when_it_ends() {
 #[test]
 fn an_inner_hold_gives_back_nothing_the_outer_one_still_keeps() {
     let env = Env::new();
-    let config = config(&env, &["cloud_slots = 1"]);
     let (gate, _) = gate(&env, vec![], |_| panic!("waited"));
     let path = slot_file(&cloud_dir(&env), 1);
     let outer = slot::hold();
     let inner = slot::hold();
-    drop(slot::take_cloud(&config, &gate, None, &mut Vec::new()).unwrap());
+    drop(slot::take_cloud(Some(1), &gate, None, &mut Vec::new()).unwrap());
     drop(inner);
     assert!(path.exists(), "the outer hold keeps it");
     drop(outer);

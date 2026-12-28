@@ -43,6 +43,10 @@ fn an_error_names_its_command_by_the_executable_and_says_where_to_run_it() {
     let output = sbxm()
         .current_dir(&dir)
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "status", "--issue", "5"])
         .assert()
         .failure()
@@ -54,10 +58,14 @@ fn an_error_names_its_command_by_the_executable_and_says_where_to_run_it() {
         stderr,
         format!(
             "Error: no task issue-5; run `{} task status` to list the tasks\n\
-             to run the commands above as this one ran, first:\n  {}\n  {}\n",
+             to run the commands above as this one ran, first:\n  {}\n  {}\n  {}\n",
             program(),
             shell.cd(&dir.to_string_lossy()),
             shell.set_config_dir(&env.config_dir().to_string_lossy()),
+            shell.set_variable(
+                "LATHE_CONFIG_DIR",
+                &crate::common::lathe_dir(&env.config_dir()).to_string_lossy()
+            ),
         )
     );
 }
@@ -69,6 +77,10 @@ fn a_hint_on_the_screen_is_rewritten_and_the_block_follows_once() {
     let output = sbxm()
         .current_dir(&dir)
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "status"])
         .assert()
         .success()
@@ -98,6 +110,10 @@ fn json_output_is_not_rewritten() {
     let env = Env::new();
     let output = sbxm()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "status", "--json"])
         .assert()
         .success()
@@ -133,6 +149,10 @@ fn a_task_command_writes_the_rewritten_error_and_the_block_into_its_run_log() {
     sbxm()
         .current_dir(&here)
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "gates", "--issue", "41"])
         .assert()
         .failure();

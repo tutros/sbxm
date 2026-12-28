@@ -291,7 +291,7 @@ fn run_logged(f: &Fixture, backend: &FakeBackend) -> anyhow::Result<()> {
         .with_issue_text(issue_text(41))
         .with_open_issues(vec![open_issue(41, &["should-fix"], "")]);
     let result = task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &run_options(f),
         None,
         backend,

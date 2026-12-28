@@ -276,7 +276,7 @@ fn resume_rounds_or_not(
     }
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: lathe::commands::task_resume::Target::Spec(spec),
@@ -338,7 +338,7 @@ fn a_worker_sandbox_made_again_by_resume_is_warmed_at_the_base() {
 fn task_run_logged(f: &Fixture, spec: std::path::PathBuf, id: &str, backend: &FakeBackend) {
     let err = logged(f, id, |out, warn| {
         lathe::commands::task_run::run_spec(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &common::cloud_task::run_options(f, spec, Some(Location::Cloud)),
             None,
             backend,
@@ -551,7 +551,7 @@ fn a_spec_restart_whose_warm_up_fails_puts_the_old_task_back() {
     let run = |backend: &FakeBackend, restart: Option<&lathe::commands::task_start::Restart>| {
         logged(&f, &id, |out, warn| {
             lathe::commands::task_run::run_spec(
-                &f.env.config_dir(),
+                f.env.dirs(),
                 &common::cloud_task::run_options(&f, spec.clone(), Some(Location::Cloud)),
                 restart,
                 backend,
@@ -604,7 +604,7 @@ fn an_issue_restart_whose_warm_up_fails_puts_the_old_task_back() {
     let start = |backend: &FakeBackend, restart: Option<&lathe::commands::task_start::Restart>| {
         logged(&f, id, |out, warn| {
             lathe::commands::task_start::run_with(
-                &f.env.config_dir(),
+                f.env.dirs(),
                 &options,
                 restart,
                 backend,
@@ -636,7 +636,7 @@ fn a_restart_whose_failed_sandbox_cannot_be_removed_keeps_its_record_and_the_old
     let run = |backend: &FakeBackend, restart: Option<&lathe::commands::task_start::Restart>| {
         logged(&f, &id, |out, warn| {
             lathe::commands::task_run::run_spec(
-                &f.env.config_dir(),
+                f.env.dirs(),
                 &common::cloud_task::run_options(&f, spec.clone(), Some(Location::Cloud)),
                 restart,
                 backend,

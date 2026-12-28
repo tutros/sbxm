@@ -12,6 +12,7 @@ pub mod task_fixture;
 use std::path::{Path, PathBuf};
 
 use assert_cmd::Command;
+use lathe::settings::Dirs;
 use sbxm::hint::Shell;
 
 use sbxm::backend::{
@@ -30,10 +31,24 @@ pub fn lathe_command() -> Command {
     Command::new(lathe_exe())
 }
 
-/// `lathe` with its config in `config_dir`, never the real one.
+/// Lathe's config folder of a test whose sbxm config folder is `config_dir`.
+pub fn lathe_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("lathe")
+}
+
+/// Writes lathe's `config.toml` next to the sbxm config in `config_dir`.
+pub fn write_lathe_config(config_dir: &Path, contents: &str) {
+    let dir = lathe_dir(config_dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("config.toml"), contents).unwrap();
+}
+
+/// `lathe` with its configs in `config_dir` and [`lathe_dir`], never the real ones.
 pub fn lathe(config_dir: &Path) -> Command {
     let mut command = lathe_command();
-    command.env("SBXM_CONFIG_DIR", config_dir);
+    command
+        .env("SBXM_CONFIG_DIR", config_dir)
+        .env("LATHE_CONFIG_DIR", lathe_dir(config_dir));
     command
 }
 
@@ -62,15 +77,22 @@ pub fn program() -> String {
     Shell::HOST.program(&exe.to_string_lossy())
 }
 
-/// A temp dir holding `config/config.toml` whose `base_dir` is `base/`.
+/// A temp dir holding `config/config.toml` whose `base_dir` is `base/`, and lathe's empty
+/// `config.toml` in [`lathe_dir`].
 pub struct Env {
     pub tmp: TempDir,
+    dirs: Dirs,
 }
 
 impl Env {
     pub fn new() -> Self {
         let tmp = TempDir::new().unwrap();
-        let env = Env { tmp };
+        let sbxm = tmp.path().join("config");
+        let dirs = Dirs {
+            lathe: lathe_dir(&sbxm),
+            sbxm,
+        };
+        let env = Env { tmp, dirs };
         std::fs::create_dir_all(env.config_dir()).unwrap();
         std::fs::create_dir_all(env.base_dir()).unwrap();
         let base = toml::Value::String(env.base_dir().to_str().unwrap().to_owned());
@@ -83,6 +105,7 @@ impl Env {
             ),
         )
         .unwrap();
+        write_lathe_config(&env.config_dir(), "");
         env.write_profile("default", "description = \"test default\"\n");
         env
     }
@@ -105,6 +128,18 @@ impl Env {
         std::fs::write(&path, format!("{lines}\n{text}")).unwrap();
     }
 
+    /// Both config folders, as the library's entry points take them.
+    pub fn dirs(&self) -> &Dirs {
+        &self.dirs
+    }
+
+    /// Writes top-level `lines` into lathe's config, before anything already there.
+    pub fn set_lathe_config(&self, lines: &str) {
+        let path = self.dirs.lathe.join("config.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, format!("{lines}\n{text}")).unwrap();
+    }
+
     pub fn config_dir(&self) -> PathBuf {
         self.tmp.path().join("config")
     }
@@ -123,9 +158,10 @@ impl Env {
     /// The block that follows a hint of a command run in [`Self::work_dir`].
     pub fn block(&self) -> String {
         format!(
-            "to run the commands above as this one ran, first:\n  {}\n  {}\n",
+            "to run the commands above as this one ran, first:\n  {}\n  {}\n  {}\n",
             Shell::HOST.cd(&self.work_dir().to_string_lossy()),
             Shell::HOST.set_config_dir(&self.config_dir().to_string_lossy()),
+            Shell::HOST.set_variable("LATHE_CONFIG_DIR", &self.dirs.lathe.to_string_lossy()),
         )
     }
 

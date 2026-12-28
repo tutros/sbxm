@@ -76,7 +76,7 @@ fn host() -> &'static lathe::task::gates::FakeHostRunner {
 fn env<'a>(f: &'a Fixture, backend: &'a FakeBackend) -> TaskEnv<'a> {
     TaskEnv {
         progress: &lathe::task::pipeline::quiet,
-        config_dir: Box::leak(Box::new(f.env.config_dir())),
+        config_dir: Box::leak(Box::new(f.env.dirs().clone())),
         config: &f.config,
         backend,
         probe: &Gone,

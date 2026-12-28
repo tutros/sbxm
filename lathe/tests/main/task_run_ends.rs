@@ -71,7 +71,7 @@ fn resume(
 ) -> (anyhow::Result<()>, String) {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target,
@@ -114,7 +114,7 @@ fn worked_spec(f: &Fixture) -> (PathBuf, String) {
 fn review_spec(f: &Fixture, spec: &Path, backend: &FakeBackend) -> anyhow::Result<()> {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_review::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: task_review::Target::Spec(spec.to_owned()),

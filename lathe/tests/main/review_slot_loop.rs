@@ -67,7 +67,7 @@ fn github() -> FakeGitHub {
 
 fn steps<'a>(
     f: &'a Fixture,
-    config_dir: &'a std::path::Path,
+    config_dir: &'a lathe::settings::Dirs,
     gh: &'a FakeGitHub,
     backend: &'a FakeBackend,
     host: &'a FakeHostRunner,
@@ -93,7 +93,7 @@ fn a_job_run_in_the_loops_process_waits_on_the_loops_stop_request() {
     let f = fixture();
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let spawner = Recording(Mutex::default());
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let flag = Arc::new(StopFlag::default());
     let steps = steps(
         &f,
@@ -125,7 +125,7 @@ fn every_child_the_loop_starts_gets_the_stop_file_for_its_review_wait() {
     let f = fixture();
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let spawner = Recording(Mutex::default());
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = steps(&f, &config_dir, &gh, &backend, &host, &spawner, None);
 
     steps.run_task(3, None, &mut Vec::new(), &mut Vec::new());
@@ -140,7 +140,7 @@ fn every_child_the_loop_starts_gets_the_stop_file_for_its_review_wait() {
         assert!(
             child
                 .env
-                .contains(&(REVIEW_STOP_FILE_ENV.to_owned(), stop_file.clone())),
+                .contains(&(REVIEW_STOP_FILE_ENV.to_owned(), stop_file.clone().into())),
             "{:?}",
             child.env
         );
@@ -175,7 +175,7 @@ fn a_first_ctrl_c_writes_the_stop_file_for_a_child_whose_sandbox_wait_does_not_o
     let flag = Arc::new(StopFlag::default());
     let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
     let spawner = Pressing(&flag);
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let steps = steps(
         &f,
         &config_dir,

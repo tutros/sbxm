@@ -2,7 +2,7 @@
 //! resolves and its checks of the runs, the loop runs every job file in `<base>/.sbxm/queue/`,
 //! oldest first ([`jobs::pending`]), each ending with one result file. At its start it reports
 //! the jobs a stopped loop left in `queue/running/` as `interrupted`, without running them again.
-//! With `[resources] cloud_slots` set they run as children instead ([`Loop::start_jobs`], issue
+//! With `cloud_slots` set they run as children instead ([`Loop::start_jobs`], issue
 //! 633), and the loop goes on supervising its other children meanwhile.
 
 use std::io::Write;
@@ -578,10 +578,7 @@ impl Loop<'_> {
     /// The `--spec` flag of a spec job's `file` in `specs_dir`, when it is still `rec`'s spec
     /// (`specs_dir` may have changed since the job started).
     fn spec_flag_of(&self, file: &str, rec: &Record) -> Option<String> {
-        let spec = GlobalConfig::load(self.config_dir)
-            .ok()?
-            .specs_dir?
-            .join(file);
+        let spec = self.config_dir.settings().ok()?.specs_dir?.join(file);
         let (id, _) = record::spec_id(&spec).ok()?;
         (id == rec.id).then(|| spec_flag(&spec))
     }
@@ -849,10 +846,11 @@ impl Loop<'_> {
     /// A `spec` job's file `file` in `specs_dir` and its task's id; `Err`: how the job ends
     /// without running.
     fn spec_ready(&self, file: &str) -> std::result::Result<(PathBuf, String), Ended> {
-        let config = GlobalConfig::load(self.config_dir)
+        // sbxm's file first, as the start check reads them.
+        let settings = GlobalConfig::load(self.config_dir)
+            .and_then(|_| self.config_dir.settings())
             .map_err(|e| Ended::new(Outcome::Failed, format!("{e:#}")))?;
-        jobs::spec_file(self.config_dir, &config, file)
-            .map_err(|why| Ended::new(Outcome::Refused, why))
+        jobs::spec_file(&settings, file).map_err(|why| Ended::new(Outcome::Refused, why))
     }
 
     /// A spec job's task `id` of file `spec`, from its run to its PR or its stop.

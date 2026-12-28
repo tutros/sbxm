@@ -267,7 +267,7 @@ fn resume_rebuilds_a_cloud_worker_with_the_key_s_shape_and_records_it() {
 
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: lathe::commands::task_resume::Target::Spec(spec),
@@ -334,7 +334,7 @@ fn a_cloud_restart_with_no_shape_is_refused_before_the_old_task_is_discarded() {
 
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &common::cloud_task::run_options(&f, spec, Some(Location::Cloud)),
         Some(&lathe::commands::task_start::Restart {
             confirm: &Yes,

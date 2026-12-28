@@ -23,7 +23,12 @@ fn task_states_prints_what_sbxm_prints() {
 #[test]
 fn commands_lathe_lacks_are_unknown() {
     let tmp = TempDir::new().unwrap();
-    for args in [&["config", "show"][..], &["new", "x"], &["list"]] {
+    // `config` is lathe's own since issue 812, with `init` alone: there is no `config show`.
+    for (args, unknown) in [
+        (&["config", "show"][..], "show"),
+        (&["new", "x"], "new"),
+        (&["list"], "list"),
+    ] {
         let output = lathe(tmp.path())
             .args(args)
             .assert()
@@ -33,7 +38,7 @@ fn commands_lathe_lacks_are_unknown() {
 
         let stderr = text(&output.stderr);
         assert!(
-            stderr.contains(&format!("unrecognized subcommand '{}'", args[0])),
+            stderr.contains(&format!("unrecognized subcommand '{unknown}'")),
             "{args:?}: {stderr}"
         );
     }
@@ -145,7 +150,9 @@ fn task_rm_force_and_merged_conflict() {
 /// `--dry-run` only makes sense with `--merged`.
 #[test]
 fn task_rm_dry_run_requires_merged() {
-    let output = common::lathe_command()
+    // Both configs load first (issue 812), so the test has its own.
+    let env = common::Env::new();
+    let output = common::lathe(&env.config_dir())
         .args(["task", "rm", "--issue", "1", "--dry-run"])
         .assert()
         .failure()
@@ -175,6 +182,7 @@ fn task_review_force_needs_pr() {
     let tmp = tempfile::TempDir::new().unwrap();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", tmp.path())
+        .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(tmp.path()))
         .args(["task", "review", "--issue", "4", "--force"])
         .assert()
         .failure()
@@ -200,6 +208,7 @@ fn task_rm_and_resume_take_forget_ambiguous() {
     let tmp = tempfile::TempDir::new().unwrap();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", tmp.path())
+        .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(tmp.path()))
         .args(["task", "rm", "--merged", "--forget-ambiguous", "--dry-run"])
         .assert()
         .failure()
@@ -215,6 +224,7 @@ fn task_start_cloud_and_local_conflict() {
     let tmp = tempfile::TempDir::new().unwrap();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", tmp.path())
+        .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(tmp.path()))
         .args(["task", "start", "--spec", "idea.md", "--cloud", "--local"])
         .assert()
         .failure()
@@ -238,6 +248,7 @@ fn task_run_and_review_pr_cloud_and_local_conflict() {
         let tmp = tempfile::TempDir::new().unwrap();
         let output = common::lathe_command()
             .env("SBXM_CONFIG_DIR", tmp.path())
+            .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(tmp.path()))
             .args(args)
             .assert()
             .failure()
@@ -262,6 +273,7 @@ fn task_review_of_an_existing_task_takes_no_location_flag() {
         let tmp = tempfile::TempDir::new().unwrap();
         let output = common::lathe_command()
             .env("SBXM_CONFIG_DIR", tmp.path())
+            .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(tmp.path()))
             .args(args)
             .assert()
             .failure()

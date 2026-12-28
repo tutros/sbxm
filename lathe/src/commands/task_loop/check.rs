@@ -13,6 +13,7 @@ use anyhow::{Result, bail};
 use super::{Options, refused_reason, related_reason, unmerged_dependencies, waiting_reason};
 use crate::config::GlobalConfig;
 use crate::github::{GitHubBackend, Issue};
+use crate::settings::{Dirs, Settings};
 use crate::status::looping::{self, Lock};
 use crate::task::config::TaskConfig;
 use crate::task::finish::check_own_folder;
@@ -27,7 +28,7 @@ use super::super::task_start::resolve_repo;
 /// taken (an empty queue too), `Ok(false)` otherwise. A running loop is named on the first line,
 /// and the command then says a second loop waits for it.
 pub fn check(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     github: &dyn GitHubBackend,
     probe: &dyn ProcessProbe,
@@ -39,9 +40,10 @@ pub fn check(
     // What the loop itself would refuse on before its first issue.
     TaskConfig::load(&opts.repo_root)?;
     let global = GlobalConfig::load(config_dir)?;
-    needs_cloud_slots(&global)?;
+    let settings = config_dir.settings()?;
+    needs_cloud_slots(&global, &settings)?;
     let cloud_only = global.cloud_only();
-    let (base_dir, cloud_slots) = (global.base_dir, global.resources.cloud_slots);
+    let (base_dir, cloud_slots) = (global.base_dir, settings.cloud_slots);
     let repo = resolve_repo(opts.repo.as_deref(), &opts.repo_root)?;
     let tasks = record::tasks_root(&base_dir);
     if fs::symlink_metadata(&tasks).is_ok() {
@@ -117,18 +119,21 @@ pub fn check(
 
 /// The loop's refusal to start on a cloud-only PC with `cloud_slots` unset (decision 354): the
 /// cap on paid cloud time is written down, never a default.
-pub(super) fn needs_cloud_slots(global: &GlobalConfig) -> Result<()> {
-    if global.resources.cloud_slots.is_none()
+pub(super) fn needs_cloud_slots(global: &GlobalConfig, settings: &Settings) -> Result<()> {
+    if settings.cloud_slots.is_none()
         && let Err(why) = global.require_local()
     {
-        bail!("{why}, so the loop needs cloud_slots; set [resources] cloud_slots there");
+        bail!(
+            "{why}, so the loop needs cloud_slots; set cloud_slots in {}",
+            settings.path.display()
+        );
     }
     Ok(())
 }
 
 /// Why the loop would pass issue `number` over, every reason joined as `--check` prints it after
 /// `skip: `, or `None` when it would take it; `open` is the open issues and `cloud_slots` is
-/// `[resources] cloud_slots`. Also what `sbxm status` shows on a queued issue's line (issue 536).
+/// lathe's `cloud_slots`. Also what `sbxm status` shows on a queued issue's line (issue 536).
 pub(crate) fn skip_reason(
     base_dir: &Path,
     cloud_slots: Option<u32>,
@@ -147,7 +152,7 @@ pub(crate) fn skip_reason(
 
 /// [`reasons_in`] under the `base_dir` of the config in `config_dir`.
 pub(crate) fn reasons(
-    config_dir: &Path,
+    config_dir: &Dirs,
     repo: &str,
     github: &dyn GitHubBackend,
     open: &[Issue],
@@ -156,7 +161,7 @@ pub(crate) fn reasons(
     let global = GlobalConfig::load(config_dir)?;
     reasons_in(
         &global.base_dir,
-        global.resources.cloud_slots,
+        config_dir.settings()?.cloud_slots,
         global.cloud_only(),
         repo,
         github,

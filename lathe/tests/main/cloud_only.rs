@@ -176,7 +176,7 @@ fn start(
     backend: &FakeBackend,
 ) -> anyhow::Result<()> {
     task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_start::Options {
             repo_root: repo_root(f),
             issues: vec![41],
@@ -212,7 +212,7 @@ fn start_spec(
     let (path, _) = spec(f);
     let run = run_options(f, path, location);
     task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_start::SpecOptions {
             repo_root: run.repo_root,
             spec: run.spec,
@@ -246,7 +246,7 @@ fn run_list(
     let (path, _) = spec(f);
     let run = run_options(f, path.clone(), location);
     task_run::run_list(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_run::ListOptions {
             repo_root: run.repo_root,
             worker_harness: None,
@@ -281,7 +281,7 @@ fn review_pr(
     backend: &FakeBackend,
 ) -> anyhow::Result<()> {
     task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_review::Options {
             repo_root: repo_root(f),
             target: task_review::Target::Pr(7),
@@ -325,7 +325,7 @@ fn fix(
         .with_pr_comments(7, vec![common::fix_task::posted_review(&head)])
         .with_open_issues(vec![open_issue(9, &["run-local"], "Why\n")]);
     task_fix::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_fix::Options {
             repo_root: repo_root(f),
             pr: 7,
@@ -378,7 +378,7 @@ fn local_is_refused_by_a_review_of_an_issue() {
     let f = task_fixture();
     let backend = cloud_ready();
     let result = task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_review::Options {
             repo_root: repo_root(&f),
             target: task_review::Target::Issue(41),
@@ -419,7 +419,7 @@ fn a_local_spec_start_with_a_pr_sink_is_refused_before_github() {
     let (path, _) = spec(&f);
     let run = run_options(&f, path, Some(Location::Local));
     let result = task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_start::SpecOptions {
             repo_root: run.repo_root,
             spec: run.spec,
@@ -476,7 +476,7 @@ fn a_task_run_with_no_flag_finishes_in_the_cloud_with_or_without_cloud_slots() {
         opts.disk = disk;
 
         task_run::run_spec(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &opts,
             None,
             &backend,
@@ -544,7 +544,7 @@ fn a_config_error_during_spec_restart_restores_the_old_task() {
         location: None,
     };
     let first = task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &failing,
@@ -576,7 +576,7 @@ fn a_config_error_during_spec_restart_restores_the_old_task() {
         });
 
     let result = task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         Some(&task_start::Restart {
             confirm: &CorruptConfigThenYes {
@@ -651,7 +651,7 @@ fn old_local_task() -> (Fixture, &'static str) {
 
 fn gates(f: &Fixture, dry_run: bool, backend: &FakeBackend) -> anyhow::Result<()> {
     task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_gates::Options {
             repo_root: repo_root(f),
             issue: 41,
@@ -669,7 +669,7 @@ fn gates(f: &Fixture, dry_run: bool, backend: &FakeBackend) -> anyhow::Result<()
 
 fn resume(f: &Fixture, target: task_resume::Target, backend: &FakeBackend) -> anyhow::Result<()> {
     task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_resume::Options {
             repo_root: repo_root(f),
             target,
@@ -727,7 +727,7 @@ fn review_old_task(
     backend: &FakeBackend,
 ) -> anyhow::Result<()> {
     task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_review::Options {
             repo_root: repo_root(f),
             target,
@@ -764,7 +764,7 @@ fn resume_still_pushes_a_ready_local_fix() {
     let backend = cloud_ready().failing_list();
 
     task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_resume::Options {
             repo_root: repo_root(&f),
             target: task_resume::Target::Pr(7),
@@ -925,8 +925,9 @@ fn the_loop_skips_run_local_issues_and_takes_the_others_to_the_cloud() {
 /// The refusal of a loop with `cloud_slots` unset (decision 354).
 fn needs_cloud_slots(env: &Env) -> String {
     format!(
-        "{}, so the loop needs cloud_slots; set [resources] cloud_slots there",
-        refusal(env)
+        "{}, so the loop needs cloud_slots; set cloud_slots in {}",
+        refusal(env),
+        env.dirs().lathe.join("config.toml").display()
     )
 }
 
@@ -957,7 +958,7 @@ fn loop_opts(f: &several::Fixture) -> task_loop::Options {
 
 fn check(f: &several::Fixture, gh: &FakeGitHub) -> anyhow::Result<String> {
     let mut out = Vec::new();
-    task_loop::check(&f.env.config_dir(), &loop_opts(f), gh, &Probe, &mut out)?;
+    task_loop::check(f.env.dirs(), &loop_opts(f), gh, &Probe, &mut out)?;
     Ok(String::from_utf8(out).unwrap())
 }
 
@@ -1034,7 +1035,7 @@ fn a_queued_template_job_ends_instead_of_waiting_for_a_local_slot() {
 fn status_says_why_a_run_local_issue_waits() {
     let f = loop_fixture(Some(1));
     let config = load(&f.env);
-    let mut env = lathe::commands::status::Env::real(&config);
+    let mut env = lathe::commands::status::Env::real(&config, &f.env.dirs().settings().unwrap());
     env.terminal = false;
     let gh = labelled();
     let source = lathe::commands::status::LoopSource {

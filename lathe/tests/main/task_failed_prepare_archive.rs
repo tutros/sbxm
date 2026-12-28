@@ -230,7 +230,7 @@ fn github() -> FakeGitHub {
 
 fn start(f: &Fixture, restart: Option<&Restart>, backend: &FakeBackend) -> anyhow::Result<()> {
     task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(f),
         restart,
         backend,

@@ -1,5 +1,5 @@
 //! Jobs as children (issue 633, milestone 5 slice 5; decisions 317(7), (8), 321): with
-//! `[resources] cloud_slots` set, the loop's own resolves (decision 298) and log-fixes (decisions
+//! `cloud_slots` set, the loop's own resolves (decision 298) and log-fixes (decisions
 //! 299, 300) and its queued jobs (decision 309) run as child `sbxm` processes, supervised next to
 //! its task children, instead of in the loop's process one after another. `rm-merged` stays in
 //! the loop's process (it takes seconds). With `cloud_slots` unset nothing here runs: the loop

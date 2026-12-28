@@ -21,6 +21,7 @@ use super::merged::archive_root;
 use super::record::{self, Kind, Record};
 use crate::config::{GlobalConfig, Profile};
 use crate::harness::Harness;
+use crate::settings::Settings;
 
 /// One queued job (answers 1 and 2 of issue 525): its kind and its fields, nothing else.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,15 +207,14 @@ fn check_spec_name(file: &str) -> std::result::Result<(), String> {
 /// loop's check when it takes the job and `task queue spec`'s before it writes one. The error says
 /// why the job is refused.
 pub fn spec_file(
-    config_dir: &Path,
-    config: &GlobalConfig,
+    settings: &Settings,
     file: &str,
 ) -> std::result::Result<(PathBuf, String), String> {
-    let Some(dir) = &config.specs_dir else {
+    let Some(dir) = &settings.specs_dir else {
         return Err(format!(
             "no specs_dir is set in {}, so no spec job runs; set specs_dir to the folder of the \
              spec files",
-            config_dir.join("config.toml").display()
+            settings.path.display()
         ));
     };
     let spec = dir.join(file);
@@ -320,8 +320,8 @@ pub fn pending(base_dir: &Path) -> Result<Vec<PathBuf>> {
 
 /// The name of the file in `specs_dir` whose spec task is `id` (issue 727): the plain file whose
 /// [`spec_file`] id is `id`; `None` when there is none, or no `specs_dir`.
-pub fn spec_of(config_dir: &Path, config: &GlobalConfig, id: &str) -> Option<String> {
-    let dir = config.specs_dir.as_ref()?;
+pub fn spec_of(settings: &Settings, id: &str) -> Option<String> {
+    let dir = settings.specs_dir.as_ref()?;
     let mut names: Vec<String> = fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -329,7 +329,7 @@ pub fn spec_of(config_dir: &Path, config: &GlobalConfig, id: &str) -> Option<Str
     names.sort();
     names
         .into_iter()
-        .find(|name| spec_file(config_dir, config, name).is_ok_and(|(_, found)| found == id))
+        .find(|name| spec_file(settings, name).is_ok_and(|(_, found)| found == id))
 }
 
 /// Queues the spec job of spec task `id` released from its hold before review (issue 727):

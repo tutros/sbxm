@@ -285,7 +285,7 @@ fn run_loop(
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run_notifying(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         script,
         gh,
@@ -481,9 +481,7 @@ fn an_unreadable_notified_file_is_a_warning_and_read_as_empty() {
 #[test]
 fn toasts_false_notifies_nothing_and_writes_no_file() {
     let f = fixture();
-    let config = f.env.config_dir().join("config.toml");
-    let text = fs::read_to_string(&config).unwrap();
-    fs::write(&config, format!("{text}\n[notify]\ntoasts = false\n")).unwrap();
+    f.env.set_lathe_config("[notify]\ntoasts = false");
     let script = Script::new(&f.base(), Level::Medium);
     let notifier = FakeNotifier::default();
 
@@ -499,9 +497,7 @@ fn toasts_false_notifies_nothing_and_writes_no_file() {
 fn toasts_true_or_absent_notifies() {
     for setting in ["\n[notify]\ntoasts = true\n", ""] {
         let f = fixture();
-        let config = f.env.config_dir().join("config.toml");
-        let text = fs::read_to_string(&config).unwrap();
-        fs::write(&config, format!("{text}{setting}")).unwrap();
+        f.env.set_lathe_config(setting);
         let script = Script::new(&f.base(), Level::Medium);
         let notifier = FakeNotifier::default();
 
@@ -741,7 +737,7 @@ fn the_loop_without_a_notifier_writes_no_notified_file() {
     };
 
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &f.opts(),
         &script,
         &github(&[3], HEAD),

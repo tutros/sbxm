@@ -20,6 +20,7 @@ use super::task_start::resolve_repo;
 use crate::config::GlobalConfig;
 use crate::github::{GitHubBackend, PrState};
 use crate::run::results::format_timestamp;
+use crate::settings::Dirs;
 use crate::task::finish::check_own_folder;
 use crate::task::jobs::{self, Job, Running};
 use crate::task::lock::{self, ProcessLock};
@@ -44,7 +45,7 @@ pub struct Options {
 /// prints its path. Returns the path.
 #[allow(clippy::too_many_arguments)]
 pub fn add(
-    config_dir: &Path,
+    config_dir: &Dirs,
     opts: &Options,
     job: &Job,
     github: &dyn GitHubBackend,
@@ -100,7 +101,7 @@ pub fn add(
 
 /// The loop's own checks of `job` (issue 529, answer 3), each refusing with its reason.
 fn check(
-    config_dir: &Path,
+    config_dir: &Dirs,
     config: &GlobalConfig,
     opts: &Options,
     job: &Job,
@@ -136,7 +137,7 @@ fn check(
             }
         }
         Job::Spec { file } => {
-            jobs::spec_file(config_dir, config, file)
+            jobs::spec_file(&config_dir.settings()?, file)
                 .map_err(|why| anyhow!("{why}; not queued"))?;
         }
         Job::Template { profile, .. } => {

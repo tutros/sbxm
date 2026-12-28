@@ -237,6 +237,10 @@ fn push_unresolved_needs_spec() {
     let env = common::Env::new();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["task", "finish", "--issue", "1", "--push-unresolved"])
         .output()
         .unwrap();

@@ -452,7 +452,7 @@ mod pipeline_hold {
         let host: &'static FakeHostRunner = Box::leak(Box::default());
         TaskEnv {
             progress: &pipeline::quiet,
-            config_dir: Box::leak(Box::new(f.env.config_dir())),
+            config_dir: Box::leak(Box::new(f.env.dirs().clone())),
             config: &f.config,
             backend,
             probe: &Probe,
@@ -576,7 +576,7 @@ mod release {
         let host: &'static FakeHostRunner = Box::leak(Box::default());
         TaskEnv {
             progress: &pipeline::quiet,
-            config_dir: Box::leak(Box::new(f.env.config_dir())),
+            config_dir: Box::leak(Box::new(f.env.dirs().clone())),
             config: &f.config,
             backend,
             probe: &Gone,
@@ -1127,7 +1127,7 @@ mod looping {
         };
         let (mut out, mut warn) = (Vec::new(), Vec::new());
         let result = task_loop::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &f.opts(),
             script,
             gh,
@@ -1409,7 +1409,7 @@ mod cloud {
         let root = f.env.tmp.path().join("cloud-fs");
         let backend = cloud_backend(&root, &id, &[CLEAN]);
         lathe::commands::task_start::run_spec(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &lathe::commands::task_start::SpecOptions {
                 repo_root: f.env.tmp.path().join("target-repo"),
                 spec: spec.clone(),
@@ -1441,7 +1441,7 @@ mod cloud {
         let who = identity();
         let env = TaskEnv {
             progress: &pipeline::quiet,
-            config_dir: &f.env.config_dir(),
+            config_dir: f.env.dirs(),
             config: &f.config,
             backend: &backend,
             probe: &Gone,
@@ -1482,7 +1482,7 @@ mod cloud {
     ) -> (anyhow::Result<()>, String) {
         let (mut out, mut warn) = (Vec::new(), Vec::new());
         let result = task_resume::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &Options {
                 repo_root: f.env.tmp.path().join("target-repo"),
                 target: Target::Spec(spec),
@@ -1699,7 +1699,7 @@ mod spec_jobs {
             fs::create_dir_all(&specs).unwrap();
             fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
             let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-            env.set_config(&format!("specs_dir = {value}"));
+            env.set_lathe_config(&format!("specs_dir = {value}"));
             Self { env, repo_root }
         }
 
@@ -1753,7 +1753,7 @@ mod spec_jobs {
             };
             let (mut out, mut warn) = (Vec::new(), Vec::new());
             let result = task_loop::run(
-                &self.env.config_dir(),
+                self.env.dirs(),
                 &Options {
                     repo_root: self.repo_root.clone(),
                     issues: Vec::new(),

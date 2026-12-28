@@ -70,7 +70,7 @@ fn review_with(review: &str) -> (ReviewResult, String) {
     worked_task(&f, &backend);
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(&f),
         &backend,
         &FakeGitHub::default(),

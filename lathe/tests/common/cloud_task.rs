@@ -262,7 +262,7 @@ pub fn task_run(
 ) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &run_options(f, spec, location),
         None,
         backend,

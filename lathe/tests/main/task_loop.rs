@@ -446,7 +446,7 @@ fn run_loop_with(
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         script,
         gh,
@@ -1919,15 +1919,46 @@ fn task_loop_is_a_command_with_cap_and_issue() {
 
 #[test]
 fn task_loop_with_cap_0_runs_nothing_from_the_command_line() {
+    // It reads neither config file: with none, and with only sbxm's variable set.
+    for lathes_variable in [true, false] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let none = tmp.path().join("none");
+        let mut command = common::lathe_command();
+        command.env("SBXM_CONFIG_DIR", &none);
+        if lathes_variable {
+            command.env("LATHE_CONFIG_DIR", &none);
+        } else {
+            command.env_remove("LATHE_CONFIG_DIR");
+        }
+
+        let output = crate::lathe_config_entry::watched(command, tmp.path())
+            .args(["task", "loop", "--cap", "0"])
+            .output()
+            .unwrap();
+
+        assert!(output.status.success(), "{lathes_variable}: {output:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "--cap 0: no task runs\n"
+        );
+        assert!(!tmp.path().join("called").exists());
+        assert!(!none.exists());
+    }
+}
+
+#[test]
+fn task_loop_with_a_positive_cap_needs_both_files() {
     let f = fixture();
-    let output = common::lathe_command()
+    std::fs::remove_file(f.env.dirs().lathe.join("config.toml")).unwrap();
+
+    let output = common::lathe(&f.env.config_dir())
         .current_dir(&f.repo_root)
-        .env("SBXM_CONFIG_DIR", f.env.config_dir())
-        .args(["task", "loop", "--cap", "0"])
+        .args(["task", "loop", "--cap", "1"])
         .output()
         .unwrap();
-    assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("--cap 0: no task runs"));
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("lathe config init"));
 }
 
 // --- self-review fixes ---
@@ -2058,7 +2089,7 @@ fn the_issues_own_words_about_a_usage_limit_are_not_a_usage_limit() {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts(&f),
         &script,
         &gh,
@@ -2094,7 +2125,7 @@ fn the_real_file_findings_step_files_only_should_fix_findings() {
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.repo_root.clone(),
         repo: Some(REPO.into()),
         backend: &backend,
@@ -2138,7 +2169,7 @@ fn the_real_file_findings_step_files_nothing_for_a_review_without_should_fix() {
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.repo_root.clone(),
         repo: Some(REPO.into()),
         backend: &backend,
@@ -2183,7 +2214,7 @@ fn resume_locked(
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let children = common::child::InProcess::new(
-        f.env.config_dir(),
+        f.env.dirs().clone(),
         &backend,
         &gh,
         &Probe,
@@ -2191,7 +2222,7 @@ fn resume_locked(
         sbxm::disk::Guard::default(),
     );
     let steps = task_loop::TaskSteps {
-        config_dir: &f.env.config_dir(),
+        config_dir: f.env.dirs(),
         repo_root: f.repo_root.clone(),
         repo: Some(REPO.into()),
         backend: &backend,
@@ -2372,7 +2403,7 @@ fn watch_label(acts: &[Act]) -> Vec<(String, bool)> {
         stop_requested: &|| false,
     };
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &with_cap(&f, 1),
         &steps,
         &gh,

@@ -90,7 +90,7 @@ mod commands {
         let gh = FakeGitHub::default().with_pr(pr(150));
         let (backend, host) = (FakeBackend::default(), FakeHostRunner::default());
         let spawner = Instant::default();
-        let config_dir = env.config_dir();
+        let config_dir = env.dirs().clone();
         let steps = TaskSteps {
             config_dir: &config_dir,
             repo_root,
@@ -224,7 +224,7 @@ mod commands {
         let gh = FakeGitHub::default();
         let (backend, host) = (FakeBackend::default(), FakeHostRunner::default());
         let spawner = Instant::default();
-        let config_dir = env.config_dir();
+        let config_dir = env.dirs().clone();
         let steps = TaskSteps {
             config_dir: &config_dir,
             repo_root,
@@ -318,7 +318,7 @@ mod real_binary {
             FakeHostRunner::default(),
         );
         let spawner = ChildSpawner::new(common::lathe_exe());
-        let config_dir = env.config_dir();
+        let config_dir = env.dirs().clone();
         let steps = TaskSteps {
             config_dir: &config_dir,
             repo_root,
@@ -911,7 +911,7 @@ mod play {
         };
         let mut out = Vec::new();
         let result = task_loop::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &Options {
                 repo_root: f.repo_root.clone(),
                 issues: issues.to_vec(),
@@ -1367,7 +1367,7 @@ mod specs {
         fs::create_dir_all(&specs).unwrap();
         fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
         let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-        f.env.set_config(&format!("specs_dir = {value}"));
+        f.env.set_lathe_config(&format!("specs_dir = {value}"));
         f
     }
 
@@ -1521,7 +1521,7 @@ mod pr_cap {
         fs::create_dir_all(&specs).unwrap();
         fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
         let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-        f.env.set_config(&format!("specs_dir = {value}"));
+        f.env.set_lathe_config(&format!("specs_dir = {value}"));
         f.queue("s.json", r#"{"kind": "spec", "file": "retro.md"}"#, 1);
         let gh = awaiting(&f, github(&[(1, &[]), (2, &[])]), 3)
             .with_pr(pr(101))
@@ -1684,7 +1684,7 @@ mod review_slot_stop {
         std::fs::create_dir_all(&specs).unwrap();
         std::fs::write(specs.join("retro.md"), "# Retro\n").unwrap();
         let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-        f.env.set_config(&format!("specs_dir = {value}"));
+        f.env.set_lathe_config(&format!("specs_dir = {value}"));
         let spec = specs.join("retro.md");
         // The child saved its task and was stopped while its review waited.
         write_spec(&f.base(), &spec, "");

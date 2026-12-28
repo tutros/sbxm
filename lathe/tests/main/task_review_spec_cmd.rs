@@ -102,7 +102,7 @@ struct Out {
 fn go(f: &Fixture, opts: &Options, backend: &FakeBackend, github: &FakeGitHub) -> Out {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         backend,
         github,

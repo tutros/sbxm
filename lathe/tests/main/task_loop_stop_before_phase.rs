@@ -242,7 +242,7 @@ fn run_loop(f: &Fixture, script: &Script, gh: &FakeGitHub, on_sleep: &dyn Fn(&Sc
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.repo_root.clone(),
             issues: Vec::new(),

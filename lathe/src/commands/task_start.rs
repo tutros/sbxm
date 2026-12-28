@@ -1,6 +1,7 @@
 //! `sbxm task start (--issue N... | --workers N)` (spec §4, §5.1): resolves the repo, the base
 //! and the config (flags override the file), chooses the issues, and starts a task for each.
 
+use crate::settings::Dirs;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -282,7 +283,7 @@ fn with_restore_notes(message: String, notes: &[String]) -> anyhow::Error {
 /// Starts the tasks and prints one line per task to `out` and warnings to `warn`. Fails if any
 /// task failed (after printing everything).
 pub fn run(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -304,7 +305,7 @@ pub struct Restart<'a> {
 /// checked before any is deleted, and nothing is deleted if an input is wrong.
 #[allow(clippy::too_many_arguments)]
 pub fn run_with(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -327,7 +328,7 @@ pub fn run_with(
 
 #[allow(clippy::too_many_arguments)]
 fn start(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     restart: Option<&Restart>,
     backend: &dyn SandboxBackend,
@@ -949,7 +950,7 @@ fn check_pr_sink(
 /// of a `[finish] sink = "pr"` spec ([`check_pr_sink`]).
 #[allow(clippy::too_many_arguments)]
 pub fn run_spec(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &SpecOptions,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -974,7 +975,7 @@ pub fn run_spec(
 /// run_with_sleep` is for Jev's.
 #[allow(clippy::too_many_arguments)]
 pub fn run_spec_with_sleep(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &SpecOptions,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -1002,7 +1003,7 @@ pub fn run_spec_with_sleep(
 /// it with a fake value. No config key or flag reads one.
 #[allow(clippy::too_many_arguments)]
 pub fn run_spec_with_seams(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &SpecOptions,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -1055,7 +1056,7 @@ pub fn run_spec_with_seams(
 /// the worker or its gates, which a later failure of either must not undo.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_spec_from(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &SpecOptions,
     start: SpecStart,
     backend: &dyn SandboxBackend,

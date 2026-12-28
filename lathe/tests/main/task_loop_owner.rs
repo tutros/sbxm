@@ -171,7 +171,7 @@ fn each_child_is_given_the_loops_own_process() {
     let backend = sbxm::backend::FakeBackend::default();
     let host = lathe::task::gates::FakeHostRunner::default();
     let spawner = Kept::default();
-    let config_dir = env.config_dir();
+    let config_dir = env.dirs().clone();
     let steps = TaskSteps {
         config_dir: &config_dir,
         repo_root,
@@ -196,7 +196,7 @@ fn each_child_is_given_the_loops_own_process() {
         assert!(
             child
                 .env
-                .contains(&(record::LOOP_ENV.to_owned(), me.clone())),
+                .contains(&(record::LOOP_ENV.to_owned(), me.clone().into())),
             "{:?}",
             child.env
         );
@@ -442,7 +442,7 @@ fn restart(f: &Fixture, script: &Script) -> String {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.repo_root.clone(),
             issues: Vec::new(),

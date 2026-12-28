@@ -183,9 +183,6 @@ fn build_pairs(
             .clone()
             .unwrap_or_else(|| global.resources.memory.clone()),
         sandbox_slots: None,
-        cloud_slots: None,
-        placement: Default::default(),
-        review_slots: Default::default(),
     };
 
     // Every profile loads before anything is written, so an unknown one

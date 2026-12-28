@@ -228,7 +228,7 @@ fn task_run(
 ) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         None,
         backend,
@@ -278,7 +278,7 @@ fn task_start(
 ) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         None,
         backend,
@@ -317,7 +317,7 @@ fn review_options(f: &Fixture, issue: u32) -> lathe::commands::task_review::Opti
 fn task_review(f: &Fixture, issue: u32, backend: &FakeBackend, github: &FakeGitHub) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = lathe::commands::task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &review_options(f, issue),
         backend,
         github,
@@ -629,7 +629,7 @@ fn a_cloud_list_of_an_issue_and_a_spec_runs_both_to_ready() {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
 
     let result = run_list(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &ListOptions {
             repo_root: f.env.tmp.path().join("target-repo"),
             worker_harness: None,
@@ -722,7 +722,7 @@ fn an_issue_restart_of_a_cloud_issue_task_removes_its_sandbox_in_the_cloud_first
     reopen();
     let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &[id]);
     let started = lathe::commands::task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &start_options(&f, vec![41], None, Some(Location::Cloud)),
         Some(&restart),
         &backend,
@@ -738,7 +738,7 @@ fn an_issue_restart_of_a_cloud_issue_task_removes_its_sandbox_in_the_cloud_first
     reopen();
     let backend = cloud_backend(&f.env.tmp.path().join("cloud-fs"), &[id]);
     lathe::commands::task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &run_options(&f, 41, Some(Location::Cloud)),
         Some(&restart),
         &backend,
@@ -804,7 +804,7 @@ fn restart_of_a_local_issue_task_into_the_cloud(
 fn a_start_restart_of_a_local_issue_task_into_the_cloud_removes_it_here_first() {
     restart_of_a_local_issue_task_into_the_cloud(&|f, backend, gh| {
         lathe::commands::task_start::run_with(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &start_options(f, vec![41], None, Some(Location::Cloud)),
             Some(&lathe::commands::task_start::Restart {
                 confirm: &Yes,
@@ -824,7 +824,7 @@ fn a_start_restart_of_a_local_issue_task_into_the_cloud_removes_it_here_first() 
 fn a_run_restart_of_a_local_issue_task_into_the_cloud_removes_it_here_first() {
     restart_of_a_local_issue_task_into_the_cloud(&|f, backend, gh| {
         lathe::commands::task_run::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &run_options(f, 41, Some(Location::Cloud)),
             Some(&lathe::commands::task_start::Restart {
                 confirm: &Yes,
@@ -956,7 +956,7 @@ fn run_with_reviewer_limit(
 ) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let (config_dir, probe, host) = (
-        f.env.config_dir(),
+        f.env.dirs().clone(),
         common::task_fixture::Probe,
         lathe::task::gates::FakeHostRunner::default(),
     );
@@ -1014,7 +1014,7 @@ fn run_with_reviewer_limit(
 fn task_gates(f: &Fixture, backend: &FakeBackend) -> Ran {
     let mut out = Vec::new();
     let result = lathe::commands::task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_gates::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,
@@ -1328,7 +1328,7 @@ fn gates_dry_run_of_a_cloud_task_names_its_cloud_sandbox_and_recorded_clone() {
     let mut out = Vec::new();
 
     lathe::commands::task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_gates::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,

@@ -4,6 +4,7 @@
 //! and writes its outcome where the real child would. [`NoChild`] starts nothing.
 #![allow(dead_code)]
 
+use lathe::settings::Dirs;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -44,7 +45,7 @@ pub struct InProcess<'a> {
 
 /// What a child's command runs with.
 struct Fakes<'a> {
-    config_dir: PathBuf,
+    config_dir: Dirs,
     backend: &'a (dyn SandboxBackend + Sync),
     github: &'a (dyn GitHubBackend + Sync),
     probe: &'a (dyn ProcessProbe + Sync),
@@ -54,7 +55,7 @@ struct Fakes<'a> {
 
 impl<'a> InProcess<'a> {
     pub fn new(
-        config_dir: PathBuf,
+        config_dir: Dirs,
         backend: &'a (dyn SandboxBackend + Sync),
         github: &'a (dyn GitHubBackend + Sync),
         probe: &'a (dyn ProcessProbe + Sync),

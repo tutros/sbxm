@@ -14,12 +14,16 @@ with only warns) and a running Docker Desktop, which builds sbxm's kits on your 
 3. `sbxm doctor`: every line should start with `ok`. A `skip` line says what to set for a check to run (on macOS and
    Linux, `sandbox_state_dir` for the sandbox drive), and a `warn` line is a problem that doesn't fail `doctor` yet
    (the sandbox drive under `min_free_disk`). `doctor` also creates the `sbxm` buildx builder when it's missing.
-4. Store the provider secrets in `sbx` (`sbx secret ls`): `anthropic` for Claude, `openai` for Codex (also the default
+4. For `lathe`: `lathe config init` writes its own `config.toml` in `~/.config/lathe`, or in `LATHE_CONFIG_DIR`, which
+   you set too when `SBXM_CONFIG_DIR` is set (refuses to overwrite). `cloud_slots`, `placement`, `[review_slots]`,
+   `[notify]` and `specs_dir` go there, not in sbxm's file. Then `lathe doctor`. README, *lathe's `config.toml`*, has
+   the old and new place of each key.
+5. Store the provider secrets in `sbx` (`sbx secret ls`): `anthropic` for Claude, `openai` for Codex (also the default
    reviewer for a Claude worker), `google` for Antigravity. For `lathe task`, run `gh auth setup-git` once.
    For interactive Antigravity you can sign in inside the sandbox instead: `antigravity_auth = "login"` in
    `config.toml` (see "Antigravity, interactive" below); `lathe run` and `lathe task` still need `google`, and
    login mode refuses while `google` is stored globally, since `sbx` would inject it into the sandbox anyway.
-5. `just deploy-profiles` copies the repo's `profiles/*` into the folder `sbxm config profiles-dir` reports. It replaces
+6. `just deploy-profiles` copies the repo's `profiles/*` into the folder `sbxm config profiles-dir` reports. It replaces
    whole profiles, so deploy from an up-to-date `main`: a profile change that is still on an open PR is lost if you
    deploy from another branch.
 
@@ -28,7 +32,7 @@ with only warns) and a running Docker Desktop, which builds sbxm's kits on your 
 sbxm compiles a profile into v3 `sbx` kits, one common kit plus one per harness. Their images are built locally, so
 sbxm uses its own `sbxm` buildx builder, named to every `sbx` call with `BUILDX_BUILDER`. A cloud create passes the
 profile's whole allow list, plus the harness's provider hosts, as `--allow-network`, under the account's deny-all
-(`sbx --cloud policy init deny-all`); `sbxm doctor` checks that when `cloud_slots` is set. A cloud sandbox's `--ttl`
+(`sbx --cloud policy init deny-all`); `lathe doctor` checks that when `cloud_slots` is set in lathe's config. A cloud sandbox's `--ttl`
 is at most 24 hours. README, *Kits and the cloud*, has the details.
 
 ### A PC that runs cloud only
@@ -389,12 +393,12 @@ lathe status                            # the tasks, the running cloud sandboxes
 
 `[sandbox] location = "cloud"` in `sbxm-task.toml` makes the cloud a repo's default (`"local"`, or no key, keeps
 it here); `--cloud`/`--local` on `task start`, `task run`, `task review --pr N` and `task fix --pr N` override it
-for that command. The loop runs an issue labeled `run-cloud` in the cloud (only while `[resources] cloud_slots` is
-set; otherwise it skips the issue, saying `run-cloud needs [resources] cloud_slots`) and one labeled `run-local` here;
+for that command. The loop runs an issue labeled `run-cloud` in the cloud (only while `cloud_slots` is set in lathe's
+config; otherwise it skips the issue, saying `run-cloud needs cloud_slots in lathe's config.toml`) and one labeled `run-local` here;
 an issue with neither runs as the key says, and one with both is skipped (issue 600). A `task fix --pr N` without a
 flag runs where the PR's task ran, so the loop's resolves and log-fixes follow their task. With `cloud_slots` set the
 loop runs several tasks at once (issue 615): up to `sandbox_slots` (one when unset) local and `cloud_slots` cloud
-children. Unless a label pins it, `[resources] placement = "cloud-first"` (issue 648, the default since decision 326
+children. Unless a label pins it, `placement = "cloud-first"` (issue 648, the default since decision 326
 and issue 735) sends the largest queued issue to a free cloud slot and the smallest to the free local slot;
 `placement = "local-first"` is the off switch, each new issue in the first free slot, local first. An issue whose
 place is full keeps its place while the next that fits starts, and either way an issue labeled `priority:high` goes
@@ -542,7 +546,7 @@ writing nothing, as it does a job of the same kind and target already in `queue/
 writes the file as described next and prints its path. It is one command an allow rule can name. By hand, write a job
 file to `<base_dir>/.sbxm/queue/` and let `lathe task loop` run it (decision 309): `{"kind": "review", "pr": N}`, `{"kind":
 "fix", "pr": N}` (optionally `"check_run": ID`), `{"kind": "run", "issue": N}`, `{"kind": "rm-merged"}`, `{"kind":
-"spec", "file": "<name>.md"}` (a plain file name in `specs_dir`, set in `config.toml`; finished and armed like an
+"spec", "file": "<name>.md"}` (a plain file name in `specs_dir`, set in lathe's `config.toml`; finished and armed like an
 issue's task when it ends ready with 0 must-fix, else `stopped` with its next command) or `{"kind": "template",
 "profile": P}` (optionally `"harness": "codex"` or `"pi"`, and `"warm": true` to warm from the loop's checkout; the
 result names the new tag; issue 524). Write it as `<name>.json.tmp` and rename it, so the loop never reads half a
@@ -580,7 +584,7 @@ name): an `sbxm` built since the factory moved says `task` moved and exits 1.
    your merge (medium or high risk, a draft, or a low risk with checks not run; issue 555), a queued job that
    failed, stopped, was refused or interrupted, a stop that needs you, `main` red pausing auto-merge, a task's
    question. Each shows once (`<base_dir>\.sbxm\notified.json`)
-   and a click opens the PR or issue, or the loop's log. Turn them off with `[notify] toasts = false` in `config.toml`.
+   and a click opens the PR or issue, or the loop's log. Turn them off with `[notify] toasts = false` in lathe's `config.toml`.
 6. It also tells you when a retro is due (decision 330(4), issue 714): at an idle wait, at most once an hour, it
    counts the PRs merged since the end of the `Window:` line of the newest `sdlc/retros/*-retro.md` on the default
    branch (from the day after, UTC). At 10 or more (or with no retro record) it comments once on the open `loop-log`
@@ -622,8 +626,8 @@ Anything that publishes, deletes, writes or starts a sandbox still asks.
 
 The `sbxm` and `lathe` commands that only report (`status`, `task states`, `task logs`, `task facts`, `list`, `config show`,
 `config profiles-dir`, `run show`) are not in that file (decision 192): a recorded build's file name changes with
-every build and each call sets `SBXM_CONFIG_DIR` first, so a rule would need a wildcard in the middle of the command. Allow them on your own
-machine instead: a small wrapper script at a fixed path that sets the config dir and calls the current recorded
+every build and each call sets `SBXM_CONFIG_DIR` (and for `lathe`, `LATHE_CONFIG_DIR`) first, so a rule would need a wildcard in the middle of the command. Allow them on your own
+machine instead: a small wrapper script at a fixed path that sets the config dirs and calls the current recorded
 build, rewritten by whatever makes that build, and one allow rule per report command for that path in
 `.claude/settings.local.json`, which is not checked in because it names a path of one machine. Claude Code refuses
 to let an agent session edit its own permission settings, so you add the rules yourself. Whoever can edit the
@@ -637,7 +641,8 @@ issue 576 it only reads, and `lathe status` shows the same tasks).
 ## Practical notes
 
 - **Which config and which binary.** `task` commands only see the tasks of the config dir they were started with
-  (`SBXM_CONFIG_DIR`). If you run long jobs, use a recorded build of `lathe` (commit, `--locked`, hash) rather than
+  (`SBXM_CONFIG_DIR`), and `lathe` reads its own settings from `LATHE_CONFIG_DIR`, which must be set when
+  `SBXM_CONFIG_DIR` is. If you run long jobs, use a recorded build of `lathe` (commit, `--locked`, hash) rather than
   whatever is on `PATH`, so a result can be traced to the code that produced it.
 - **Disk.** `base_dir` only decides where the *workspace* lives. Each sandbox's own disk (about 20 GB for `/`, plus a
   Docker volume) lives in `sbx`'s state folder on the system drive, and `sbx` has no setting to move it. A debug build

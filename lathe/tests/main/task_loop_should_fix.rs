@@ -229,7 +229,7 @@ fn run_loop(f: &Fixture, script: &Script) -> (Result<()>, String) {
     };
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         script,
         &github(),

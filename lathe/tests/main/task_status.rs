@@ -337,6 +337,7 @@ fn the_cli_refuses_both_selectors_at_once() {
     let config = tempfile::tempdir().unwrap();
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", config.path())
+        .env("LATHE_CONFIG_DIR", crate::common::lathe_dir(config.path()))
         .args(["task", "status", "--issue", "1", "--pr", "2"])
         .output()
         .unwrap();

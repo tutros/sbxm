@@ -114,7 +114,7 @@ fn run_loop(f: &Fixture, opts: &Options, script: &Script, gh: &FakeGitHub) -> (R
     };
     let mut out = Vec::new();
     let result = task_loop::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         script,
         gh,
@@ -128,7 +128,7 @@ fn run_loop(f: &Fixture, opts: &Options, script: &Script, gh: &FakeGitHub) -> (R
 
 fn check(f: &Fixture, issues: &[u32], gh: &FakeGitHub) -> (Result<bool>, String) {
     let mut out = Vec::new();
-    let result = task_loop::check(&f.env.config_dir(), &opts(f, issues), gh, &Probe, &mut out);
+    let result = task_loop::check(f.env.dirs(), &opts(f, issues), gh, &Probe, &mut out);
     (result, String::from_utf8(out).unwrap())
 }
 

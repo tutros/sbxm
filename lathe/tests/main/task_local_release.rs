@@ -622,7 +622,7 @@ fn task_gates_cmd(
     disk: sbxm::disk::Guard,
 ) -> anyhow::Result<()> {
     lathe::commands::task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &lathe::commands::task_gates::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             issue: 41,

@@ -292,6 +292,10 @@ fn the_cli_warns_under_min_free_disk_on_the_state_drive() {
 
     let output = common::lathe_command()
         .env("SBXM_CONFIG_DIR", env.config_dir())
+        .env(
+            "LATHE_CONFIG_DIR",
+            crate::common::lathe_dir(&env.config_dir()),
+        )
         .args(["status"])
         .output()
         .unwrap();

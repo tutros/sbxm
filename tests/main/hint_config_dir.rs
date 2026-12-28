@@ -18,6 +18,7 @@ fn context(dir: &str, cwd: &str, config_dir: Option<&str>) -> Context {
         cwd: Some(PathBuf::from(cwd)),
         exe: Some(PathBuf::from("/opt/sbxm")),
         config_dir: config_dir.map(OsString::from),
+        own_config_dir: None,
     }
 }
 
@@ -170,6 +171,7 @@ fn the_printed_lines_select_the_same_config_through_dot_dot_and_a_link() {
         cwd: Some(t.start.clone()),
         exe: None,
         config_dir: Some(value.into()),
+        own_config_dir: None,
     };
     let printed = config_line(&ctx, Shell::Sh).unwrap();
     assert!(!printed.contains(&Shell::Sh.quote(value)), "{printed}");
@@ -190,6 +192,7 @@ fn the_printed_lines_select_the_same_config_when_the_cd_is_the_working_directory
         cwd: Some(t.start.clone()),
         exe: None,
         config_dir: Some("./cfg".into()),
+        own_config_dir: None,
     };
     assert_eq!(
         config_line(&ctx, Shell::Sh),

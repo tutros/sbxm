@@ -3,7 +3,8 @@
 //! setting isn't read.
 
 use lathe::github::fake::FakeGitHub;
-use sbxm::config::{GlobalConfig, Placement};
+use lathe::settings::Placement;
+use sbxm::config::GlobalConfig;
 
 use crate::common::Env;
 use crate::common::cloud_slot::set_placement;
@@ -138,7 +139,7 @@ fn task_loop_placement_default_status_reads_cloud_first_when_unset() {
     let env = Env::new();
     let config = GlobalConfig::load(&env.config_dir()).unwrap();
     assert_eq!(
-        lathe::commands::status::Env::real(&config).placement,
+        lathe::commands::status::Env::real(&config, &env.dirs().settings().unwrap()).placement,
         Placement::CloudFirst
     );
 }

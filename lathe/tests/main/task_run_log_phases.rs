@@ -102,7 +102,7 @@ fn run_logged(f: &Fixture, opts: &task_run::Options, backend: &FakeBackend) -> S
         let mut out = Tee::new(&mut screen, Arc::clone(&log));
         let mut warn = Tee::new(&mut warned, log);
         task_run::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             opts,
             None,
             backend,
@@ -317,7 +317,7 @@ fn a_fix_tasks_review_line_names_its_file() {
         let mut out = Tee::new(&mut screen, Arc::clone(&log));
         let mut warn = Tee::new(Vec::new(), log);
         task_fix::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &task_fix::Options {
                 repo_root: f.env.tmp.path().join("target-repo"),
                 pr: 7,
@@ -396,7 +396,7 @@ fn review_pr_logged(f: &Fixture, backend: &FakeBackend) -> (anyhow::Result<()>, 
         let mut out = Tee::new(&mut screen, Arc::clone(&log));
         let mut warn = Tee::new(Vec::new(), log);
         task_review::run(
-            &f.env.config_dir(),
+            f.env.dirs(),
             &task_review::Options {
                 repo_root: f.env.tmp.path().join("target-repo"),
                 target: task_review::Target::Pr(7),

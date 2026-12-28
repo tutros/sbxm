@@ -125,7 +125,7 @@ fn check_reason(f: &Fixture, gh: &FakeGitHub, number: u32) -> Option<String> {
         wait: false,
     };
     let mut out = Vec::new();
-    task_loop::check(&f.env.config_dir(), &opts, gh, &Probe, &mut out).unwrap();
+    task_loop::check(f.env.dirs(), &opts, gh, &Probe, &mut out).unwrap();
     let out = String::from_utf8(out).unwrap();
     let line = out
         .lines()

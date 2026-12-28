@@ -112,7 +112,7 @@ fn a_spec_job_run_in_the_loops_own_process_is_held_before_its_review() {
     fs::create_dir_all(&specs).unwrap();
     fs::write(specs.join("retro.md"), "Build a thing.\n").unwrap();
     let value = toml::Value::String(specs.to_str().unwrap().to_owned());
-    f.env.set_config(&format!("specs_dir = {value}"));
+    f.env.set_lathe_config(&format!("specs_dir = {value}"));
     let spec = fs::canonicalize(specs.join("retro.md")).unwrap();
     let (id, _) = record::spec_id(&spec).unwrap();
     let queue = jobs::queue_dir(&f.env.base_dir());
@@ -143,7 +143,7 @@ fn a_spec_job_run_in_the_loops_own_process_is_held_before_its_review() {
         });
     let github = open_loop_pr(&f);
     let host = FakeHostRunner::default();
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     // The loop's checkout: a clone of `o/r` whose `origin/HEAD` names `main`.
     let repo_root = f.env.tmp.path().join("target-repo");
     common::git(&repo_root, &["init", "-q", "-b", "main"]);

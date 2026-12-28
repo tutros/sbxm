@@ -121,6 +121,7 @@ fn context(config_dir: Option<&str>) -> Context {
         cwd: Some(PathBuf::from("/work/my repo")),
         exe: Some(PathBuf::from("/opt/sbxm")),
         config_dir: config_dir.map(OsString::from),
+        own_config_dir: None,
     }
 }
 
@@ -215,6 +216,7 @@ fn printed(shell: Shell, fx: &Fixture, config_dir: &str) -> String {
         cwd: None,
         exe: Some(fx.exe.clone()),
         config_dir: Some(config_dir.into()),
+        own_config_dir: None,
     };
     let block = hint::block(&context, shell);
     let command = hint::rewrite_for("sbxm task resume --issue 4", Some(&fx.exe), shell).unwrap();

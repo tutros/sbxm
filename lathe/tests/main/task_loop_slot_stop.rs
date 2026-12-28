@@ -61,7 +61,7 @@ fn run_loop(
     f: &Fixture,
     while_waiting: impl Fn(&std::path::Path, &StopFlag) + Send + Sync + 'static,
 ) -> Ended {
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let flag = Arc::new(StopFlag::default());
     let mut disk = common::slot::full(&f.env, false);
     let (pressed, dir) = (Arc::clone(&flag), config_dir.clone());
@@ -258,7 +258,7 @@ fn worked(review: Option<&str>) -> Fixture {
     if review.is_some() {
         let env = lathe::task::pipeline::TaskEnv {
             progress: &lathe::task::pipeline::quiet,
-            config_dir: &f.env.config_dir(),
+            config_dir: f.env.dirs(),
             config: &f.config,
             backend: &backend,
             probe: &Probe,
@@ -312,7 +312,7 @@ fn phase_stopped_while_waiting(
         .with_exec_output_matching("claude", ok(CLAUDE_DONE))
         .with_exec_output_matching("codex", ok(CODEX_DONE));
     let host = FakeHostRunner::default();
-    let config_dir = f.env.config_dir();
+    let config_dir = f.env.dirs().clone();
     let children = InProcess::new(
         config_dir.clone(),
         &backend,

@@ -4,6 +4,7 @@
 //! of any task, and whose result is pushed onto the PR's branch as a fast-forward, with that
 //! review posted as the new head's. Every refusal but the push's comes before any write.
 
+use crate::settings::Dirs;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -62,7 +63,7 @@ fn print_released(out: &mut dyn Write, warn: &mut dyn Write, said: &[lifetime::R
 
 #[allow(clippy::too_many_arguments)]
 pub fn run(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,
@@ -81,7 +82,7 @@ pub fn run(
 
 #[allow(clippy::too_many_arguments)]
 fn run_unrecorded(
-    config_dir: &std::path::Path,
+    config_dir: &Dirs,
     opts: &Options,
     backend: &dyn SandboxBackend,
     github: &dyn GitHubBackend,

@@ -49,7 +49,7 @@ fn options(f: &Fixture, spec: PathBuf) -> SpecOptions {
 fn run(f: &Fixture, opts: &SpecOptions, backend: &FakeBackend) -> anyhow::Result<()> {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         opts,
         backend,
         &FakeGitHub::default(),

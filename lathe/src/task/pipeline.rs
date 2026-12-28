@@ -47,6 +47,7 @@ use crate::headless::{self, HeadlessOpts, RunStatus};
 use crate::run::kits::{self, HarnessKits, Overrides};
 use crate::run::orchestrate::in_sandbox_path;
 use crate::run::results::now;
+use crate::settings::Dirs;
 use crate::template::{self, Locks};
 
 /// Folder inside the workspace for sbxm's files (the issue, the prompt, `result.md`, the bundle).
@@ -168,7 +169,7 @@ pub fn location_here(
 
 /// What every phase of a task needs; the command layer builds it from flags and the environment.
 pub struct Ctx<'a> {
-    pub config_dir: &'a Path,
+    pub config_dir: &'a Dirs,
     /// `owner/name`.
     pub repo: &'a str,
     /// What `repo.git` is cloned from: the GitHub URL (a local path in tests).
@@ -357,7 +358,7 @@ pub fn check_can_gate(task: &Record, probe: &dyn ProcessProbe) -> Result<()> {
 /// What running gates and reviews need from the outside world (less than a whole [`Ctx`]: no
 /// GitHub, no clone source).
 pub struct TaskEnv<'a> {
-    pub config_dir: &'a Path,
+    pub config_dir: &'a Dirs,
     pub config: &'a TaskConfig,
     /// The instance for the task's own location (decision 253).
     pub backend: &'a dyn SandboxBackend,
@@ -396,12 +397,17 @@ pub fn take_cloud_slot(env: &TaskEnv, record: &Record) -> Result<crate::slot::Sl
     if record.location != Location::Cloud {
         return Ok(crate::slot::Slot::none());
     }
-    let global = GlobalConfig::load(env.config_dir)?;
+    let settings = env.config_dir.settings()?;
     let mut lines = Lines {
         say: env.progress,
         line: Vec::new(),
     };
-    crate::slot::take_cloud(&global, &env.disk.slot, Some(&record.id), &mut lines)
+    crate::slot::take_cloud(
+        settings.cloud_slots,
+        &env.disk.slot,
+        Some(&record.id),
+        &mut lines,
+    )
 }
 
 /// The machine's sandbox slot for a cloud task's host-tier gates (decision 317(5)), held until
@@ -433,7 +439,7 @@ pub struct Makes {
 /// checks its other inputs before calling this, and the preparation checks again before it writes.
 #[allow(clippy::too_many_arguments)]
 pub fn take_cloud_slot_checked(
-    config_dir: &Path,
+    config_dir: &Dirs,
     backend: &dyn SandboxBackend,
     config: &TaskConfig,
     makes: Makes,
@@ -447,7 +453,8 @@ pub fn take_cloud_slot_checked(
     if makes.reviewer {
         check_reviewer_inputs(config_dir, backend, config, Location::Cloud)?;
     }
-    crate::slot::take_cloud(&GlobalConfig::load(config_dir)?, &guard.slot, task, warn)
+    let count = config_dir.settings()?.cloud_slots;
+    crate::slot::take_cloud(count, &guard.slot, task, warn)
 }
 
 /// The machine's review slot of the reviewer's provider (issue 757): waits in arrival order while
@@ -458,13 +465,14 @@ fn take_review_slot(env: &TaskEnv, record: &Record, resume: &str) -> Result<crat
     if !env.disk.slot.review_slots {
         return Ok(crate::slot::Slot::none());
     }
-    let global = GlobalConfig::load(env.config_dir)?;
+    let settings = env.config_dir.settings()?;
     let mut lines = Lines {
         say: env.progress,
         line: Vec::new(),
     };
+    let provider = crate::slot::Provider::of(env.config.reviewer.harness);
     crate::slot::take_review(
-        &global,
+        settings.review_slots.get(provider),
         &env.disk.slot,
         env.config.reviewer.harness,
         Some(&record.id),
@@ -2441,9 +2449,6 @@ fn worker_resources(record: &Record, worker: &Agent) -> Result<Resources> {
             cpus,
             memory,
             sandbox_slots: None,
-            cloud_slots: None,
-            placement: Default::default(),
-            review_slots: Default::default(),
         }),
         _ => Err(anyhow::anyhow!(
             "task {}'s record has no saved sandbox resources (it predates issue 118's resume \
@@ -2482,9 +2487,6 @@ fn current_resources(env: &TaskEnv, record: &Record) -> Result<Resources> {
         cpus: overrides.cpus.unwrap_or(global.resources.cpus),
         memory: overrides.memory.unwrap_or(global.resources.memory),
         sandbox_slots: None,
-        cloud_slots: None,
-        placement: Default::default(),
-        review_slots: Default::default(),
     })
 }
 

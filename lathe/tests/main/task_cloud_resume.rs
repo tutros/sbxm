@@ -72,7 +72,7 @@ fn resume(f: &Fixture, spec: PathBuf, backend: &FakeBackend) -> Ran {
 fn resume_rounds(f: &Fixture, spec: PathBuf, rounds: Option<u32>, backend: &FakeBackend) -> Ran {
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: Target::Spec(spec),

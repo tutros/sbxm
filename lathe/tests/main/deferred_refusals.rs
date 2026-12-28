@@ -360,7 +360,7 @@ fn a_restart_with_a_strict_profile_removes_nothing() {
     let backend = task_fixture::backend();
 
     let err = task_start::run_with(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options,
         Some(&task_start::Restart {
             confirm: &sbxm::confirm::Terminal,
@@ -529,7 +529,7 @@ fn task_run_with_a_codex_reviewer_override_reaches_the_review() {
     let mut warn = Vec::new();
 
     let result = task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -561,7 +561,7 @@ fn task_run_without_a_reviewer_override_refuses_the_antigravity_reviewer() {
     let opts = run_issue_options(&f, None);
 
     let err = task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -634,7 +634,7 @@ fn task_run_spec_with_a_codex_reviewer_override_reaches_the_review() {
     let mut warn = Vec::new();
 
     let result = task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -659,7 +659,7 @@ fn task_run_spec_without_a_reviewer_override_refuses_the_antigravity_reviewer() 
     let opts = run_spec_options(&f, spec, None);
 
     let err = task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -733,7 +733,7 @@ fn a_resume_that_needs_a_deferred_worker_is_refused_before_the_slot() {
     };
 
     let err = task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &backend,
         &FakeGitHub::default(),
@@ -768,7 +768,7 @@ fn gates_that_would_make_a_deferred_worker_are_refused_before_the_slot() {
     };
 
     let err = task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &backend,
         &Probe,
@@ -852,7 +852,7 @@ fn supported_backend(f: &Fixture, listed: bool) -> FakeBackend {
 
 fn resume_task(f: &Fixture, backend: &FakeBackend, disk: sbxm::disk::Guard) -> anyhow::Result<()> {
     task_resume::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &task_resume::Options {
             repo_root: f.env.tmp.path().join("target-repo"),
             target: task_resume::Target::Issue(41),
@@ -1019,7 +1019,7 @@ fn a_review_reuses_a_listed_worker_that_has_no_open_entry() {
     };
 
     task_review::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &backend,
         &FakeGitHub::default(),
@@ -1050,7 +1050,7 @@ fn gates_reuse_a_listed_worker_that_has_no_open_entry() {
     };
 
     task_gates::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &backend,
         &Gone,
@@ -1141,7 +1141,7 @@ fn an_antigravity_worker_on_an_issue_run_is_refused_before_taking_the_slot() {
     opts.disk = slot::full(&f.env, false);
 
     let err = task_run::run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -1175,7 +1175,7 @@ fn an_antigravity_worker_on_a_spec_run_is_refused_before_taking_the_slot() {
     opts.disk = slot::full(&f.env, false);
 
     let err = task_run::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         None,
         &backend,
@@ -1223,7 +1223,7 @@ fn an_antigravity_reviewer_on_a_standalone_spec_start_is_refused_before_taking_t
     };
 
     let err = task_start::run_spec(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &opts,
         &backend,
         &github,

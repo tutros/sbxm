@@ -150,7 +150,7 @@ fn run_into(
     warn: &mut dyn std::io::Write,
 ) -> anyhow::Result<()> {
     run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &options(f, 7),
         backend,
         github,
@@ -171,7 +171,7 @@ fn run_with_disk(
 ) -> (anyhow::Result<()>, String) {
     let mut warn = Vec::new();
     let result = run(
-        &f.env.config_dir(),
+        f.env.dirs(),
         &Options {
             disk,
             ..options(f, 7)

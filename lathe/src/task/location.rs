@@ -14,9 +14,9 @@ use crate::github::{GitHubBackend, PrInfo};
 pub const RUN_CLOUD_LABEL: &str = "run-cloud";
 /// The label that runs an issue's task on this machine.
 pub const RUN_LOCAL_LABEL: &str = "run-local";
-/// Why the loop skips a `run-cloud` issue while `[resources] cloud_slots` is unset: the cloud is
+/// Why the loop skips a `run-cloud` issue while `cloud_slots` is unset: the cloud is
 /// opt-in for the loop (decision 317(3)).
-pub const NEEDS_CLOUD_SLOTS: &str = "run-cloud needs [resources] cloud_slots";
+pub const NEEDS_CLOUD_SLOTS: &str = "run-cloud needs cloud_slots in lathe's config.toml";
 
 /// Why the loop skips a `run-local` issue on a cloud-only PC (decision 353).
 pub const NO_LOCAL_SANDBOXES: &str =

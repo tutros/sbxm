@@ -168,7 +168,7 @@ fn notified(env: &TestEnv, head: &str) -> Vec<Notification> {
     let notifier = FakeNotifier::default();
     let (mut out, mut warn) = (Vec::new(), Vec::new());
     task_loop::run_notifying(
-        &env.config_dir(),
+        env.dirs(),
         &opts,
         &Idle,
         &github(head),
