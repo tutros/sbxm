@@ -276,7 +276,7 @@ fn task_loop_child_output_what_the_real_binary_prints_reaches_its_log_masked() {
             .map(String::from)
             .to_vec(),
         dir: tmp.path().to_owned(),
-        env: vec![("SBXM_CONFIG_DIR".into(), config.display().to_string())],
+        env: vec![("SBXM_CONFIG_DIR".into(), config.into())],
         log: log.clone(),
     };
 

@@ -196,7 +196,7 @@ fn each_child_is_given_the_loops_own_process() {
         assert!(
             child
                 .env
-                .contains(&(record::LOOP_ENV.to_owned(), me.clone())),
+                .contains(&(record::LOOP_ENV.to_owned(), me.clone().into())),
             "{:?}",
             child.env
         );

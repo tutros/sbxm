@@ -140,7 +140,7 @@ fn every_child_the_loop_starts_gets_the_stop_file_for_its_review_wait() {
         assert!(
             child
                 .env
-                .contains(&(REVIEW_STOP_FILE_ENV.to_owned(), stop_file.clone())),
+                .contains(&(REVIEW_STOP_FILE_ENV.to_owned(), stop_file.clone().into())),
             "{:?}",
             child.env
         );

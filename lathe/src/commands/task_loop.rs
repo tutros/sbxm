@@ -5932,31 +5932,31 @@ impl TaskSteps<'_> {
         let mut env = vec![
             (
                 "SBXM_CONFIG_DIR".to_owned(),
-                self.config_dir.display().to_string(),
+                self.config_dir.as_os_str().to_owned(),
             ),
             // Always, also when the loop found both folders by default: a child with only
             // sbxm's variable is refused.
             (
                 crate::settings::DIR_ENV.to_owned(),
-                self.config_dir.lathe.display().to_string(),
+                self.config_dir.lathe.as_os_str().to_owned(),
             ),
             (
                 outcome::LOOP_FILE_ENV.to_owned(),
-                elsewhere.display().to_string(),
+                elsewhere.as_os_str().to_owned(),
             ),
             // The loop that owns the task, for the child to record (decision 322).
-            (record::LOOP_ENV.to_owned(), loop_process),
+            (record::LOOP_ENV.to_owned(), loop_process.into()),
         ];
         // Every child's review wait ends on the stop request, whether or not its sandbox and
         // cloud slot waits do (issue 757).
         env.push((
             slot::REVIEW_STOP_FILE_ENV.to_owned(),
-            stop_file.display().to_string(),
+            stop_file.as_os_str().to_owned(),
         ));
         if obey_stop {
             env.push((
                 child::STOP_FILE_ENV.to_owned(),
-                stop_file.display().to_string(),
+                stop_file.as_os_str().to_owned(),
             ));
         }
         let spec = child::Child {

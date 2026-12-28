@@ -663,10 +663,10 @@ fn the_childs_location_and_its_flags() {
         ]
     );
     let started = children.started.borrow();
-    let config = config_dir.display().to_string();
+    let config = config_dir.as_os_str().to_owned();
     // Both folders, set for a child whatever the loop itself was started with (issue 812): a
     // child with only sbxm's variable is refused.
-    let lathe = config_dir.lathe.display().to_string();
+    let lathe = config_dir.lathe.clone().into_os_string();
     for child in started.iter() {
         assert_eq!(child.dir, f.repo_root);
         assert!(
@@ -874,4 +874,64 @@ fn a_credential_in_what_a_child_says_reaches_neither_the_window_nor_the_log() {
         assert!(!f.log_text().contains(TOKEN), "{}", f.log_text());
         assert!(run.out.contains("[redacted]"), "{}", run.out);
     }
+}
+
+// --- PR 814 review of cb92117c, M-2: a child gets the loop's folders, byte for byte ---
+
+/// A folder name that isn't UTF-8 must not turn into the one with U+FFFD in its place. Linux
+/// only: macOS refuses such names.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_child_gets_config_folders_that_are_not_utf_8_unchanged() {
+    use std::ffi::{OsStr, OsString};
+    use std::os::unix::ffi::OsStringExt;
+
+    let f = fixture();
+    let folder = |name: &[u8], cloud_slots: u32| {
+        let dir = f.env.tmp.path().join(OsString::from_vec(name.to_vec()));
+        fs::create_dir(&dir).unwrap();
+        fs::write(
+            dir.join("config.toml"),
+            format!("cloud_slots = {cloud_slots}\n"),
+        )
+        .unwrap();
+        dir
+    };
+    let lathe = folder(b"lathe-\xff", 2);
+    folder("lathe-\u{fffd}".as_bytes(), 7);
+    let sbxm = f
+        .env
+        .tmp
+        .path()
+        .join(OsString::from_vec(b"sbxm-\xff".to_vec()));
+    fs::create_dir(&sbxm).unwrap();
+    fs::copy(
+        f.env.config_dir().join("config.toml"),
+        sbxm.join("config.toml"),
+    )
+    .unwrap();
+    let config_dir = lathe::settings::Dirs {
+        sbxm: sbxm.clone(),
+        lathe: lathe.clone(),
+    };
+    let (gh, backend, host) = (github(), FakeBackend::default(), FakeHostRunner::default());
+    let children = Children::new(&f.base(), &[Act::Ready]);
+    let steps = real_steps(&f, &config_dir, &gh, &backend, &host, &children);
+
+    steps.run_task(
+        ISSUE,
+        Some(Location::Local),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
+
+    let started = children.started.borrow();
+    let value = |name: &str| -> &OsStr {
+        let (_, value) = started[0].env.iter().find(|(k, _)| k == name).unwrap();
+        value
+    };
+    assert_eq!(value("LATHE_CONFIG_DIR"), lathe.as_os_str());
+    let settings = lathe::settings::Settings::load(Path::new(value("LATHE_CONFIG_DIR"))).unwrap();
+    assert_eq!(settings.cloud_slots, Some(2));
+    assert_eq!(value("SBXM_CONFIG_DIR"), sbxm.as_os_str());
 }

@@ -14,6 +14,7 @@
 //! stop file ([`STOP_FILE_ENV`]), which the loop writes on its first Ctrl-C, so a stop then
 //! ends the wait creating nothing (issue 570).
 
+use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -46,7 +47,7 @@ pub struct Child {
     pub dir: PathBuf,
     /// Its environment on top of the loop's: `SBXM_CONFIG_DIR`, and [`STOP_FILE_ENV`] for a phase
     /// whose slot wait obeys the loop's stop.
-    pub env: Vec<(String, String)>,
+    pub env: Vec<(String, OsString)>,
     /// The log its screen goes to, added to and masked (issue 667):
     /// `<base>/.sbxm/loop-logs/children/<task>.log`.
     pub log: PathBuf,
