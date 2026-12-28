@@ -71,6 +71,7 @@ mod sandbox_slot_stop;
 mod screen_closed;
 mod secrets;
 mod setup_install;
+mod slot_holder_name;
 mod stop;
 mod task_lifetime;
 mod task_loop_child_env;

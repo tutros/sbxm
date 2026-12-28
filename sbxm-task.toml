@@ -1,3 +1,6 @@
+# lathe reads lathe.toml; the pinned `sbxm` binary reads this file, sbxm-task.toml. A change goes into
+# both until the switch-over (milestone 7 slice 8).
+#
 # How `sbxm task` works on this repo: a worker agent takes a GitHub issue, gates check
 # its change, an independent reviewer reads it, and one fix round follows.
 # See what would run with: sbxm task gates --issue N --dry-run
