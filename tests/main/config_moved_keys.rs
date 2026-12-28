@@ -171,3 +171,81 @@ fn a_resources_array_that_reaches_the_moved_entries_is_refused() {
         }
     }
 }
+
+// --- PR 814 review of cb92117c, M-1: a large integer must not drop the moved settings ---
+
+/// Over `i64::MAX`, under `u64::MAX`: valid, but not every reader of TOML takes it.
+const LARGE: &str = "9223372036854775808";
+
+/// The result of loading a `config.toml` of exactly `text`, and that file's path.
+fn load_text(text: &str) -> (Result<GlobalConfig, String>, String) {
+    let tmp = TempDir::new().unwrap();
+    let path = tmp.path().join("config.toml");
+    std::fs::write(&path, text).unwrap();
+    let loaded = GlobalConfig::load(tmp.path()).map_err(|e| format!("{e:#}"));
+    (loaded, path.display().to_string())
+}
+
+#[test]
+fn a_resources_array_with_a_large_integer_still_has_its_moved_entries_refused() {
+    let (loaded, path) = load_text(&format!(
+        "base_dir = \"base\"\nresources = [4, \"8g\", 1, 2, \"local-first\", {{openai=2}}, {LARGE}]\n"
+    ));
+    assert_moved(
+        &loaded.unwrap_err(),
+        &path,
+        &[
+            ("[resources] cloud_slots", "cloud_slots"),
+            ("[resources] placement", "placement"),
+            ("[resources.review_slots]", "[review_slots]"),
+        ],
+    );
+
+    let (loaded, path) = load_text(&format!(
+        "base_dir = \"base\"\nresources = [4, \"8g\", 1, {LARGE}]\n"
+    ));
+    let err = loaded.unwrap_err();
+    assert_moved(&err, &path, &[("[resources] cloud_slots", "cloud_slots")]);
+    assert!(!err.contains("placement"), "{err}");
+    assert!(!err.contains("review_slots"), "{err}");
+}
+
+#[test]
+fn a_moved_key_with_a_large_integer_is_refused_by_name() {
+    let (err, path) = refusal("", &format!("cloud_slots = {LARGE}"));
+    assert_moved(&err, &path, &[("[resources] cloud_slots", "cloud_slots")]);
+
+    let (err, path) = refusal(&format!("specs_dir = {LARGE}"), "");
+    assert_moved(&err, &path, &[("specs_dir", "specs_dir")]);
+}
+
+#[test]
+fn a_resources_array_of_three_loads_only_with_values_that_fit() {
+    let (loaded, _) = load_text("base_dir = \"base\"\nresources = [4, \"8g\", 1]\n");
+    assert_eq!(loaded.unwrap().resources.sandbox_slots, Some(1));
+
+    let (loaded, _) = load_text(&format!(
+        "base_dir = \"base\"\nresources = [4, \"8g\", {LARGE}]\n"
+    ));
+    assert!(loaded.is_err());
+}
+
+#[test]
+fn an_integer_over_u64_never_loads() {
+    let (loaded, _) = load_text(
+        "base_dir = \"base\"\nresources = [4, \"8g\", 1, 2, \"local-first\", {openai=2}, \
+         99999999999999999999999999999999999999999]\n",
+    );
+    assert!(loaded.is_err(), "{loaded:?}");
+}
+
+#[test]
+fn text_that_is_not_toml_gives_the_parsers_error() {
+    let text = "base_dir = [\n";
+    let (loaded, path) = load_text(text);
+    let parse = toml::from_str::<GlobalConfig>(text).unwrap_err();
+    assert_eq!(
+        loaded.unwrap_err(),
+        format!("invalid config {path}: {parse}")
+    );
+}

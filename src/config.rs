@@ -1,9 +1,11 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::backend::SkillsStore;
@@ -100,9 +102,14 @@ impl GlobalConfig {
         }
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?;
-        refuse_moved_keys(&text, &path)?;
-        let mut config: Self =
-            toml::from_str(&text).with_context(|| format!("invalid config {}", path.display()))?;
+        let names = toml::from_str::<Names>(&text);
+        if let Ok(names) = &names {
+            refuse_moved_keys(names, &path)?;
+        }
+        let invalid = || format!("invalid config {}", path.display());
+        let mut config: Self = toml::from_str(&text).with_context(invalid)?;
+        // Where the names weren't read, nothing was checked for moved settings: never loaded.
+        names.with_context(invalid)?;
         if config.default_harness.is_some() {
             bail!(
                 "default_harness in {} isn't an sbxm setting (use --harness; the default is \
@@ -206,27 +213,126 @@ const RESOURCES_ARRAY: [&str; 6] = [
     "review_slots",
 ];
 
-/// Refuses every moved setting in one message, whatever its value, so the user edits once. A
-/// text that isn't TOML is left to the parser to report.
-fn refuse_moved_keys(text: &str, path: &Path) -> Result<()> {
-    let Ok(mut table) = toml::from_str::<toml::Table>(text) else {
-        return Ok(());
-    };
-    // An array loads too, ignoring what follows the fields there are now, so it is read by
-    // position as the table it stands for.
-    if let Some(toml::Value::Array(entries)) = table.get("resources") {
-        let named = RESOURCES_ARRAY.map(str::to_owned).into_iter();
-        let resources = named.zip(entries.iter().cloned()).collect();
-        table.insert("resources".to_owned(), toml::Value::Table(resources));
+/// What a `config.toml` names, without its values, so that a value no reader takes (an integer
+/// over `i64::MAX`) can't hide a name: the top level's keys, and what `resources` holds.
+struct Names {
+    top: Vec<String>,
+    resources: Vec<String>,
+}
+
+impl<'de> Deserialize<'de> for Names {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Top;
+
+        impl<'de> Visitor<'de> for Top {
+            type Value = Names;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a table")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Names, A::Error> {
+                let mut names = Names {
+                    top: Vec::new(),
+                    resources: Vec::new(),
+                };
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "resources" {
+                        names.resources = map.next_value::<ResourceNames>()?.0;
+                    } else {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                    names.top.push(key);
+                }
+                Ok(names)
+            }
+        }
+
+        deserializer.deserialize_map(Top)
     }
+}
+
+/// The names `resources` gives: a table's keys, or those of the [`RESOURCES_ARRAY`] entries an
+/// array is long enough to reach (an array loads too, ignoring what follows the fields there are
+/// now). Any other type names nothing, and is the parser's to refuse.
+struct ResourceNames(Vec<String>);
+
+impl<'de> Deserialize<'de> for ResourceNames {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct Any;
+
+        impl<'de> Visitor<'de> for Any {
+            type Value = ResourceNames;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("any value")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<ResourceNames, A::Error> {
+                let mut keys = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    map.next_value::<IgnoredAny>()?;
+                    keys.push(key);
+                }
+                Ok(ResourceNames(keys))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<ResourceNames, A::Error> {
+                let mut length = 0;
+                while seq.next_element::<IgnoredAny>()?.is_some() {
+                    length += 1;
+                }
+                let reached = RESOURCES_ARRAY.iter().take(length);
+                Ok(ResourceNames(
+                    reached.map(|name| (*name).to_owned()).collect(),
+                ))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+
+            fn visit_str<E>(self, _: &str) -> std::result::Result<ResourceNames, E> {
+                Ok(ResourceNames(Vec::new()))
+            }
+        }
+
+        deserializer.deserialize_any(Any)
+    }
+}
+
+/// Refuses every moved setting in one message, whatever its value, so the user edits once.
+fn refuse_moved_keys(names: &Names, path: &Path) -> Result<()> {
     let found: Vec<String> = MOVED
         .iter()
         .filter(|(section, key, ..)| {
-            let section = match section {
-                Some(name) => table.get(*name).and_then(toml::Value::as_table),
-                None => Some(&table),
+            // The only table a moved key was in is `resources`.
+            let held = match section {
+                Some(_) => &names.resources,
+                None => &names.top,
             };
-            section.is_some_and(|section| section.contains_key(*key))
+            held.iter().any(|name| name == key)
         })
         .map(|(_, _, old, new)| format!("{old} -> {new}"))
         .collect();
