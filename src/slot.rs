@@ -153,15 +153,27 @@ impl Pool {
     }
 
     fn real_dir(self) -> Result<PathBuf> {
-        dirs::data_local_dir()
+        self.dir_in(dirs::data_local_dir())
+    }
+
+    /// Its folder inside `local_data`, the per-user local data folder if there is one.
+    fn dir_in(self, local_data: Option<PathBuf>) -> Result<PathBuf> {
+        local_data
             .map(|dir| dir.join("sbxm").join(self.folder()))
             .with_context(|| {
+                // Without `[review_slots]` the default counts apply, so a review still needs
+                // its folder; the other two pools have no limit when their key is unset.
+                let fix = match self {
+                    Pool::Review(_) => "a review can't run without it".to_owned(),
+                    Pool::Local | Pool::Cloud => format!(
+                        "delete {} from {} to run without a limit",
+                        self.setting(),
+                        self.file()
+                    ),
+                };
                 format!(
-                    "cannot find the per-user local data folder the {}s live in; delete {} from \
-                     {} to run without a limit",
-                    self.noun(),
-                    self.setting(),
-                    self.file()
+                    "cannot find the per-user local data folder the {}s live in; {fix}",
+                    self.noun()
                 )
             })
     }
@@ -1235,5 +1247,34 @@ mod ctrl_c_tests {
         );
         drop(waiting);
         assert!(!interrupt_messages().iter().any(|l| l.contains(resume)));
+    }
+}
+
+#[cfg(test)]
+mod missing_data_folder_tests {
+    use super::*;
+
+    /// Issue 815: a review can't run without its slot folder, and deleting `[review_slots]` only
+    /// restores the default counts, so its pools never advise it.
+    #[test]
+    fn each_pool_says_what_to_do_without_a_local_data_folder() {
+        let lead = "cannot find the per-user local data folder the";
+        let review = format!("{lead} review slots live in; a review can't run without it");
+        let local = format!(
+            "{lead} sandbox slots live in; delete sandbox_slots from config.toml to run without a limit"
+        );
+        let cloud = format!(
+            "{lead} cloud slots live in; delete cloud_slots from lathe's config.toml to run without a limit"
+        );
+        for (pool, message) in [
+            (Pool::Local, &local),
+            (Pool::Cloud, &cloud),
+            (Pool::Review(Provider::OpenAi), &review),
+            (Pool::Review(Provider::Google), &review),
+            (Pool::Review(Provider::Anthropic), &review),
+        ] {
+            let error = pool.dir_in(None).unwrap_err();
+            assert_eq!(&error.to_string(), message, "{pool:?}");
+        }
     }
 }
