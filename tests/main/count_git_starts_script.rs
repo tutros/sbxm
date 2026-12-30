@@ -165,7 +165,7 @@ fn a_name_no_test_file_has_fails_before_the_run_and_never_passes_the_limit() {
 
 #[test]
 fn a_file_of_the_main_binary_runs_its_module() {
-    let (out, args) = run_test("task_merged", 3, 7, 3, Some("395"), false);
+    let (out, args) = run_test("run_workspace", 3, 7, 3, Some("395"), false);
 
     assert!(out.status.success(), "{}", stdout(&out));
     assert!(
@@ -174,12 +174,12 @@ fn a_file_of_the_main_binary_runs_its_module() {
         stdout(&out)
     );
     assert!(
-        args.contains("test --test main -- --list --format terse task_merged::"),
+        args.contains("test --test main -- --list --format terse run_workspace::"),
         "{args}"
     );
     assert!(
         args.lines()
-            .any(|line| line == "test --test main task_merged::"),
+            .any(|line| line == "test --test main run_workspace::"),
         "{args}"
     );
 }

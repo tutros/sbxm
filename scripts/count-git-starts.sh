@@ -1,12 +1,12 @@
 #!/bin/sh
 # Counts the `git` process starts of one test file, a module of tests/main (issues #444, #473).
 # Run by hand, never in CI:
-#   scripts/count-git-starts.sh task_merged        (or: just count-git-starts task_merged)
-#   scripts/count-git-starts.sh task_merged 395    (exits 1 when sbxm's own starts are over 395)
+#   sh scripts/count-git-starts.sh run_workspace        (or: just count-git-starts run_workspace)
+#   sh scripts/count-git-starts.sh run_workspace 395    (exits 1 when sbxm's own starts are over 395)
 # A counting `git` wrapper goes first on PATH and logs one line per start, then runs the real git.
 # Callers: GIT_AUTHOR_NAME "t" is a test fixture (tests/common/), anything else is sbxm's own code.
 set -eu
-test_name=${1:?usage: count-git-starts.sh <test file name, e.g. task_merged> [max sbxm starts]}
+test_name=${1:?usage: count-git-starts.sh <test file name, e.g. run_workspace> [max sbxm starts]}
 max=${2:-}
 case "$max" in
   ''|*[!0-9]*) if [ -n "$max" ]; then echo "max must be a number, not '$max'" >&2; exit 2; fi;;
