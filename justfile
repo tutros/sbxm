@@ -1,6 +1,6 @@
 # Representative sbxm commands. Run `just` to list the recipes.
 # Recipes run sbxm through `cargo run`, so they always use the current code.
-# Run `just install` for plain `sbxm` and `lathe` commands on your PATH.
+# Run `just install` for a plain `sbxm` command on your PATH.
 
 set shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 set windows-shell := ["pwsh.exe", "-NoLogo", "-NoProfile", "-Command"]
@@ -114,7 +114,7 @@ build:
 
 # Run the tests (no Docker needed).
 test:
-    cargo test --workspace
+    cargo test
 
 # Pester tests for the scripts in scripts/ (needs Pester 5: `Install-Module Pester -MinimumVersion 5 -Scope CurrentUser`).
 script-test:
@@ -127,21 +127,21 @@ count-git-starts test max="":
 # Everything that must pass before a commit.
 check:
     cargo fmt --all --check
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo test --workspace
+    cargo clippy --all-targets -- -D warnings
+    cargo test
     just script-test
 
 # Run the tests against the real sbx (needs `sbx login` and a base dir not on C:).
 real-test base_dir='H:\sbxm-it':
-    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --workspace --no-fail-fast --test real_sbx -- --ignored
+    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --no-fail-fast --test real_sbx -- --ignored
 
 # Run the real sbx tests on one thread, for slow machines where the parallel run clashes (issue 775).
 real-test-serial base_dir='H:\sbxm-it':
-    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --workspace --no-fail-fast --test real_sbx -- --ignored --test-threads=1
+    $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --no-fail-fast --test real_sbx -- --ignored --test-threads=1
 
-# Run the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see tests/real_sbx_cloud.rs and lathe/tests/real_sbx_cloud.rs).
+# Run the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see tests/real_sbx_cloud.rs).
 real-test-cloud base_dir='H:\sbxm-it':
-    $env:SBXM_REAL_CLOUD = '1'; $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --workspace --no-fail-fast --test real_sbx_cloud -- --ignored
+    $env:SBXM_REAL_CLOUD = '1'; $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --no-fail-fast --test real_sbx_cloud -- --ignored
 
 # Compare the pinned Pi and Antigravity kit tags in src/harness.rs with the newest dated tag on Docker Hub (M2a P8). Changes nothing; re-pinning is a manual step.
 kit-tags:
@@ -151,7 +151,6 @@ kit-tags:
 deploy-profiles:
     ./scripts/deploy-profiles.ps1 -ProfilesDirCommand { cargo run --quiet -- config profiles-dir }
 
-# Install `sbxm` and `lathe` on your PATH from this checkout.
+# Install `sbxm` on your PATH from this checkout.
 install:
     cargo install --path .
-    cargo install --path lathe

@@ -1,12 +1,12 @@
 //! Decision 267's first capture, against the real Docker Cloud Sandboxes: what `sbx` says when not
-//! logged in (milestone 4 slice 9; the walk itself is `lathe`'s, in `lathe/tests/real_sbx_cloud.rs`).
+//! logged in (milestone 4 slice 9; the walk itself is `lathe`'s, in `tutros/lathe`).
 //! The test is `#[ignore]`d **and** skipped (saying why) unless `SBXM_REAL_CLOUD=1`,
 //! `SBXM_REAL_BASE_DIR` and `SBXM_REAL_CLOUD_LOGGED_OUT=1` are set. Run it after `sbx logout`:
 //! `SBXM_REAL_CLOUD=1 SBXM_REAL_CLOUD_LOGGED_OUT=1 SBXM_REAL_BASE_DIR=<existing dir, not on C:
 //! (decision 56)> cargo test -p sbxm --test real_sbx_cloud -- --ignored`
 //!
 //! It writes `src/backend/fixtures/sbx-cloud-not-logged-in.txt`, which replaces slice 2's made-up
-//! `src/backend/fixtures/sbx-cloud-ls-not-logged-in-made-up.txt`; copy it to `lathe`'s fixtures too.
+//! `src/backend/fixtures/sbx-cloud-ls-not-logged-in-made-up.txt`; copy it to the fixtures in `tutros/lathe` too.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
