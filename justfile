@@ -139,7 +139,7 @@ real-test base_dir='H:\sbxm-it':
 real-test-serial base_dir='H:\sbxm-it':
     $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --no-fail-fast --test real_sbx -- --ignored --test-threads=1
 
-# Run the tests against the real Docker Cloud Sandboxes. Costs money; needs `sbx` logged in to the cloud (see tests/real_sbx_cloud.rs).
+# Capture what the real cloud says when logged out: run `sbx logout` and set SBXM_REAL_CLOUD_LOGGED_OUT=1 yourself, else the test is skipped (see tests/real_sbx_cloud.rs).
 real-test-cloud base_dir='H:\sbxm-it':
     $env:SBXM_REAL_CLOUD = '1'; $env:SBXM_REAL_BASE_DIR = '{{base_dir}}'; cargo test --no-fail-fast --test real_sbx_cloud -- --ignored
 

@@ -60,6 +60,7 @@ mod open;
 mod profile;
 mod project_config;
 mod project_reserved_prefixes;
+mod recipe_help;
 mod review_slot;
 mod rm;
 mod run_workspace;
