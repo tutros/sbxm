@@ -38,18 +38,17 @@ After each green (or refactor) step, and only when **all** of these pass:
 
 ```
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
 
 commit that step. One commit = one small, working change.
 
 A documentation-only change runs a smaller check (issue #632): a change is documentation-only when every changed file
-is a `.md` file and none is under `prompts/` (those are compiled into the binary by `src/task/prompts.rs`, so they are
-code). For such a step run `cargo fmt --check` and the docs tests, `cargo test --test main docs_` (the
+is a `.md` file. For such a step run `cargo fmt --check` and the docs tests, `cargo test --test main docs_` (the
 `tests/main/docs_*.rs` files read `README.md`, `AGENTS.md`, `docs/*.md` and `sdlc/*.md`, so a docs change can break
-them). Any other change (code, `prompts/`, config, scripts, anything not documentation) runs all three checks above.
-In an `sbxm task`, the gates after the worker still run the full list either way.
+them). Any other change (code, config, scripts, anything not documentation) runs all three checks above.
+In a `lathe task`, the gates after the worker still run the full list either way.
 
 - Commit message: imperative subject that says what behavior changed (`Reject reserved Windows names in project names`), plus a short body only if the reason isn't obvious.
 - Never commit with failing tests, lint errors or unformatted code. Never skip hooks.
@@ -104,7 +103,7 @@ and post a short report after each slice:
 
 Unattended work runs in a git worktree. Nothing lands on `main` from the session: every result goes to a branch and a
 PR, the independent reviewer checks it, and the user merges it (or GitHub's auto-merge does, for a low-risk PR, as
-`sdlc-issue-flow` stage 7 says; decisions 86, 187, 266, 280). The main session prepares that PR the same way every
+stage 7 of lathe's [`sdlc-issue-flow`](https://github.com/tutros/lathe/blob/main/.claude/skills/sdlc-issue-flow/SKILL.md) skill says; decisions 86, 187, 266, 280). The main session prepares that PR the same way every
 time.
 
 **Spike or research worktrees** (the worker doesn't commit):
@@ -117,14 +116,14 @@ time.
 **Coding worktrees** (the worker commits green TDD steps):
 1. PR-ready means: the spec's exit criteria are met, the branch is clean, and it doesn't touch `sdlc/decisions.md` or `sdlc/decisions/`, `docs/project.md` or `AGENTS.md` (the main session owns those).
 2. Bring the branch up to date with `main`. Before it is pushed, rebase, checking every commit:
-   `git rebase main --exec "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"`, and fix
+   `git rebase main --exec "cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test"`, and fix
    a conflict or a red commit in *that* commit, so each commit stays green. Once it is pushed, never rewrite it:
    merge `main` in instead.
 3. Push the branch and open a PR whose description lists the commits, the tests and any deferred items. Never push to
    `main`.
 4. Run the `#[ignore]` real-`sbx` tests if the work touched `sbx`, and give their result to the review. The
-   independent review is `sbxm task review --pr <n>`.
-5. Merging follows `sdlc-issue-flow` stages 7 and 8. After the merge, remove the worktree and the local branch.
+   independent review is `lathe task review --pr <n>`.
+5. Merging follows stages 7 and 8 of lathe's [`sdlc-issue-flow`](https://github.com/tutros/lathe/blob/main/.claude/skills/sdlc-issue-flow/SKILL.md) skill. After the merge, remove the worktree and the local branch.
 6. One PR per worktree. When one merges, bring each remaining branch up to date with the new `main` (step 2) before
    its review.
 
@@ -183,7 +182,7 @@ A milestone is built as one batch, reviewed once at the end, plus a parallel rev
 
 ## 9. Review your own change, and fix the kind of problem
 
-Added after the issue 206 experiment (`sdlc/issue-206-experiment-report.md`). The `sbxm task` worker and fix prompts
+Added after the issue 206 experiment (`sdlc/issue-206-experiment-report.md`). The `lathe task` worker and fix prompts
 carry the same text.
 
 **Before reporting a change done,** review it the way the reviewer will:

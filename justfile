@@ -67,45 +67,6 @@ demo project="just-demo":
     {{sbxm}} stop {{project}} --harness pi
     {{sbxm}} list
 
-# ---- Running tasks -----------------------------------------------------------
-
-# Long task runs use a recorded build of sbxm, not `cargo run` (docs/workflow.md): set SBXM_TASK_BIN
-# to it (an .exe or a wrapper script); without it, the `lathe` on PATH runs. PowerShell reads the
-# variable itself, so a path with a quote or a space in it is never pasted into the command.
-
-# Run `lathe task loop` over the ready-for-worker issues, from this checkout; extra flags pass through.
-task-loop *flags:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task loop {{flags}}
-
-# Show every task at once, e.g. `just status --watch`.
-status *flags:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) status {{flags}}
-
-# Print one task's run.log, e.g. `just logs --issue 574` (also `--pr N`, `--spec FILE`).
-logs *flags:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task logs {{flags}}
-
-# Queue a job for the loop, e.g. `just queue run --issue 594` or `just queue spec --file NAME`.
-queue *args:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task queue {{args}}
-
-# Register the scheduled task `sbxm task loop`, which runs the loop at logon (decision 310; scripts/loop-trigger.ps1).
-loop-register:
-    ./scripts/loop-trigger.ps1 -Register
-
-# Start the registered loop now, outside any terminal.
-loop-start:
-    Start-ScheduledTask -TaskName 'sbxm task loop'
-
-# Stop the loop: after its current task, or within 5 minutes while it waits.
-loop-stop:
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) task loop --stop
-
-# Rebuild both warm templates of a profile from this checkout, claude then codex, one at a time.
-templates profile="sbxm-dev":
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) template build {{profile}} --harness claude --warm .
-    & $(if ($env:SBXM_TASK_BIN) { $env:SBXM_TASK_BIN } else { 'lathe' }) template build {{profile}} --harness codex --warm .
-
 # ---- Developing sbxm --------------------------------------------------------
 
 # Build the debug binary.

@@ -1,5 +1,5 @@
 //! Issue #821 review (S-1, S-2): the help and examples of the recipes and scripts must still fit
-//! the repo after `lathe/` was deleted.
+//! the repo after the factory crate was removed.
 
 use std::fs;
 use std::path::PathBuf;

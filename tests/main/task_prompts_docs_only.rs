@@ -1,8 +1,6 @@
-//! Issue #632: a documentation-only change runs a smaller check in the worker. The worker prompt
-//! and the `sdlc-implementation` skill say the same thing: every changed file is a `.md` file and
-//! none is under `prompts/` (those are compiled into the binary), so the worker runs
-//! `cargo fmt --check` and the `tests/main/docs_*.rs` tests; any other change runs the full gate
-//! list.
+//! Issue #632: a documentation-only change runs a smaller check. The `sdlc-implementation` skill
+//! says: every changed file is a `.md` file, so the worker runs `cargo fmt --check` and the
+//! `tests/main/docs_*.rs` tests; any other change runs the full gate list.
 
 use std::fs;
 use std::path::Path;
@@ -26,13 +24,12 @@ fn unwrapped(text: &str) -> String {
 fn assert_states_the_docs_only_rule(name: &str, text: &str) {
     let text = unwrapped(text);
     for needle in [
-        // Only `.md` files outside `prompts/` make a change documentation-only.
-        "documentation-only",
-        "every changed file is a `.md` file and none is under `prompts/`",
+        // Only `.md` files, with no exception: the whole sentence, up to its period.
+        "a change is documentation-only when every changed file is a `.md` file.",
         // The smaller check, with a command that selects the docs test targets.
         "`cargo fmt --check`",
         DOCS_TESTS,
-        // A `prompts/*.md` file or any non-`.md` file keeps the full gate list.
+        // Any non-`.md` file keeps the full gate list.
         "Any other change",
     ] {
         assert!(text.contains(needle), "{name} lacks {needle:?}:\n{text}");
