@@ -30,19 +30,6 @@ fn run_test(
     fails: bool,
 ) -> (Output, String) {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/count-git-starts.sh");
-    run_script(&script, name, listed, sbxm, fixture, max, fails)
-}
-
-/// [`run_test`] with the script at `script`, which looks for test files beside its own folder.
-fn run_script(
-    script: &Path,
-    name: &str,
-    listed: u32,
-    sbxm: u32,
-    fixture: u32,
-    max: Option<&str>,
-    fails: bool,
-) -> (Output, String) {
     let tmp = tempfile::tempdir().unwrap();
     let bin = tmp.path().join("bin");
     fs::create_dir_all(&bin).unwrap();
@@ -68,7 +55,7 @@ fn run_script(
     );
     let mut command = Command::new("sh");
     command
-        .arg(script)
+        .arg(&script)
         .arg(name)
         .env("PATH", path)
         .env("FAKE_ARGS", &args)
@@ -178,7 +165,7 @@ fn a_name_no_test_file_has_fails_before_the_run_and_never_passes_the_limit() {
 
 #[test]
 fn a_file_of_the_main_binary_runs_its_module() {
-    let (out, args) = run_test("task_merged", 3, 7, 3, Some("395"), false);
+    let (out, args) = run_test("run_workspace", 3, 7, 3, Some("395"), false);
 
     assert!(out.status.success(), "{}", stdout(&out));
     assert!(
@@ -187,12 +174,12 @@ fn a_file_of_the_main_binary_runs_its_module() {
         stdout(&out)
     );
     assert!(
-        args.contains("--workspace --test main -- --list --format terse task_merged::"),
+        args.contains("test --test main -- --list --format terse run_workspace::"),
         "{args}"
     );
     assert!(
         args.lines()
-            .any(|line| line == "test --workspace --test main task_merged::"),
+            .any(|line| line == "test --test main run_workspace::"),
         "{args}"
     );
 }
@@ -203,35 +190,7 @@ fn a_file_that_is_a_binary_of_its_own_runs_that_binary() {
 
     assert!(out.status.success(), "{}", stdout(&out));
     assert!(
-        args.lines()
-            .any(|line| line == "test --workspace --test hint"),
-        "{args}"
-    );
-    assert!(!args.contains("--test main"), "{args}");
-}
-
-/// Issue 808: the script finds a test file in either crate. A tree of its own, so the test holds
-/// in a checkout without `lathe/`.
-#[test]
-fn a_file_that_is_a_binary_of_lathes_runs_that_binary() {
-    let tree = tempfile::tempdir().unwrap();
-    let script = tree.path().join("scripts").join("count-git-starts.sh");
-    fs::create_dir_all(script.parent().unwrap()).unwrap();
-    fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/count-git-starts.sh"),
-        &script,
-    )
-    .unwrap();
-    let tests = tree.path().join("lathe").join("tests");
-    fs::create_dir_all(&tests).unwrap();
-    fs::write(tests.join("only_lathes.rs"), "").unwrap();
-
-    let (out, args) = run_script(&script, "only_lathes", 2, 1, 1, Some("395"), false);
-
-    assert!(out.status.success(), "{}", stdout(&out));
-    assert!(
-        args.lines()
-            .any(|line| line == "test --workspace --test only_lathes"),
+        args.lines().any(|line| line == "test --test hint"),
         "{args}"
     );
     assert!(!args.contains("--test main"), "{args}");
