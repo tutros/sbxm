@@ -24,9 +24,8 @@ fn unwrapped(text: &str) -> String {
 fn assert_states_the_docs_only_rule(name: &str, text: &str) {
     let text = unwrapped(text);
     for needle in [
-        // Only `.md` files make a change documentation-only, with no exception.
-        "documentation-only",
-        "every changed file is a `.md` file",
+        // Only `.md` files, with no exception: the whole sentence, up to its period.
+        "a change is documentation-only when every changed file is a `.md` file.",
         // The smaller check, with a command that selects the docs test targets.
         "`cargo fmt --check`",
         DOCS_TESTS,
@@ -34,10 +33,6 @@ fn assert_states_the_docs_only_rule(name: &str, text: &str) {
         "Any other change",
     ] {
         assert!(text.contains(needle), "{name} lacks {needle:?}:\n{text}");
-    }
-    // No prompts are compiled into this binary (issue #823), so no folder is an exception.
-    for stale in ["`prompts/`", "and none is under"] {
-        assert!(!text.contains(stale), "{name} still says {stale:?}");
     }
 }
 
